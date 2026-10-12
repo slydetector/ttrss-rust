@@ -98,6 +98,18 @@ build: ## build the debug Rust server + harness (for tests / the differential ha
 build-server: ## build the server in $(PROFILE) (used by `run`)
 	cargo build $(CARGO_PROF) -p ttrss --bin ttrss
 
+# --- React UI (docs/22) -----------------------------------------------------
+# The React app builds to web/dist and is served from the docroot's web/
+# subdirectory (next to the frozen classic UI: /tt-rss/ classic, /tt-rss/web/
+# React). The build output is synced into tt-rss/web/ (untracked inside the
+# reference submodule; the superproject status stays clean).
+.PHONY: web
+web: ## build the React UI (web/) and sync it into tt-rss/web/
+	cd web && npm install --no-fund --no-audit && npm run build
+	rm -rf tt-rss/web
+	cp -r web/dist tt-rss/web
+	@echo "React UI served at $(BASE_URL)/web/"
+
 .PHONY: clean
 clean: ## remove build + temp files (target/ via cargo clean; demo log/pid; *.rs.bk)
 	cargo clean

@@ -120,7 +120,10 @@ known mitigation, and even that is a promise, not a guarantee.
   the classic UI — decision 5). Vite `base: '/tt-rss/web/'` so assets, the
   PWA manifest, and the i18n catalog paths are absolute and correct.
 - **Transport**: `fetch` form-encoded POST to the same RPC endpoints
-  (one ~40-line client module replacing `xhr`).
+  (one ~40-line client module replacing `xhr`). The classic shell embeds
+  `csrf_token` in PHP; the static React app gets it from a port-only
+  bootstrap route `GET <base>/web/csrf.json` (session required, additive,
+  classic UI untouched).
 - **State**: no Redux. The feed tree + counters are server-driven JSON;
   React state + a small module-level store suffices. The tree is *not*
   client-side state — it's a remote, paged structure.
@@ -175,8 +178,9 @@ known mitigation, and even that is a promise, not a guarantee.
 1. **Target scope**: **v1 first** (phases 0–3: shell, feed tree, headlines,
    dialogs/toolbar + hotkeys) to judge feasibility and feel; full parity
    (phases 4–6) after the v1 verdict.
-2. **TypeScript**: pending (lean: out — plain JSX, reviewable against the
-   reference, no TS tradition in the repo).
+2. **TypeScript**: **in** (user decision). The new client is written in
+   `.tsx` with `strict` mode; it is the only TypeScript in the repo,
+   confined to `web/`.
 3. **Plugin JS**: **port** the 8 shipped plugins (after v1; small set).
 4. **Themes at v1**: **one** (light); the other 4 in the parity phase.
 5. **Coexistence**: the React build lives **inside the same docroot** as a

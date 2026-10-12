@@ -69,6 +69,7 @@ pub fn build_router(state: &AppState) -> Router<AppState> {
         .route("/prefs.php", get(prefs_page))
         .route("/public.php", get(public_handler).post(public_handler))
         .route("/backend.php", get(rpc::handler).post(rpc::handler))
+        .route("/web/csrf.json", get(web_csrf))
         .route("/api/index.php", post(api::handler))
         // M5a.1: the tt-rss-android client POSTs to the bare directory URL
         // (`<ttrss_url>/api/`); Apache resolves it to `api/index.php` via
@@ -118,6 +119,28 @@ async fn healthz() -> impl IntoResponse {
         .header(header::CONTENT_TYPE, "text/plain;charset=UTF-8")
         .body(Body::from("OK"))
         .expect("valid response")
+}
+
+/// GET `/web/csrf.json` — bootstrap for the React UI (docs/22): returns the
+/// session's csrf token. The classic shell PHP-embeds the token in index.php;
+/// the static React app has no PHP, so the port serves it here. Additive —
+/// no classic-UI surface exists at this path in the docroot.
+async fn web_csrf(Extension(sess): Extension<session::Sess>) -> Response {
+    let data = sess.data();
+    if !data.is_logged_in() {
+        return (StatusCode::UNAUTHORIZED, r#"{"csrf_token":""}"#).into_response();
+    }
+    let csrf = data.csrf_token().unwrap_or("");
+    let json = format!(
+        r#"{{"csrf_token":"{}"}}"#,
+        csrf.replace('\\', "\\\\").replace('"', "\\\"")
+    );
+    (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json; charset=UTF-8")],
+        json,
+    )
+        .into_response()
 }
 
 /// GET `/` and `/index.php` — the authenticated SPA shell, or the login page
@@ -1159,6 +1182,13 @@ async fn static_handler(State(state): State<AppState>, req: Request) -> axum::re
         state.config.docroot.as_path()
     };
     let candidate = base.join(rel);
+    // Apache `DirectoryIndex`: a directory URL serves its `index.html`
+    // (the classic docroot's asset-dir index.html files are 0-byte
+    // placeholders; the React UI's web/ dir is a real one — docs/22).
+    let candidate = match fs::metadata(&candidate).await {
+        Ok(m) if m.is_dir() => candidate.join("index.html"),
+        _ => candidate,
+    };
     // Resolve and confine to the base dir (defends against path traversal).
     match (
         fs::canonicalize(&candidate).await,
