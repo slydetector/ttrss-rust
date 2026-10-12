@@ -166,6 +166,14 @@ known mitigation, and even that is a promise, not a guarantee.
    (DirectoryIndex). `make web` builds + syncs into `tt-rss/web/`.
 1. **Shell + feed tree** — panes, splitter, tree (lazy, counters,
    context menus), notifications.
+   **DONE** (this branch): toolbar + leading tree pane + placeholder
+   center; the tree renders the real `getfeedtree` store doc with
+   material icons, unread/aux/marked/published counter badges,
+   expand/collapse persisted to the same "feedTree" localStorage key the
+   classic uses, and the four classic context menus (regular feed /
+   special feed / category / special category) wired to the same RPCs
+   (`RPC/catchupFeed` with reply counters, `opensite`, `updatedebugger`).
+   Verified in a real browser with a live-subscribed feed.
 2. **Headlines** — list, article rows, expand/collapse, scroll rules,
    selection, view modes. (The deep end; allow the slack.)
 3. **Dialogs + toolbar** — subscribe/edit/filter/label dialogs,
