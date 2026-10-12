@@ -727,3 +727,68 @@ a.feed_title:hover { color: var(--accent); }
 .prefsPluginList .pluginRow.system .description { color: var(--fg-muted); }
 
 .otpQr { width: 25%; display: block; margin-bottom: 10px; }
+
+/* --- phase 5: theme application ----------------------------------------
+   The user's theme (USER_CSS_THEME) is loaded as the classic's
+   `themes/<name>.css` (link#theme_css, injected by App.tsx); that file
+   scopes its rules to body.ttrss_main (the React body carries the classic
+   index/prefs body classes) and re-styles the content classes the React
+   rows reuse (.cdm, .post, .tree, …). The shell parts the theme file does
+   not cover (toolbar, feed pane chrome, dialogs) get their palette from
+   these per-theme variable overrides. */
+:root[data-theme="night"],
+:root[data-theme="night_blue"],
+:root[data-theme="compact_night"] {
+	--fg: #ccc;
+	--fg-muted: #999;
+	--bg: #333;
+	--bg-pane: #222;
+	--border: #444;
+	--accent: #6ea8d8;
+}
+
+/* --- phase 5: plugin behaviors ------------------------------------------ */
+/* toggle_sidebar — the feed pane hidden state (the classic hides
+   #feeds-holder via Element.hide). */
+.feedsHolder.paneHidden { display: none; }
+
+/* share — the shared article's link icon (the classic share.css). */
+.cdm .footer i.material-icons.icon-share.is-shared { color: #0a0; }
+
+/* note — the row's note block (the classic note.css). */
+.article-note[data-note-for] {
+	cursor: pointer;
+	padding: 4px 8px;
+	border-bottom: 1px solid var(--border);
+	background: var(--bg);
+}
+.article-note .body { display: inline; }
+
+/* shorten_expanded — the expand prompt (the classic init.css). */
+.expand-prompt {
+	margin-top: 16px;
+	font: inherit;
+	padding: 4px 10px;
+	border: 1px solid var(--border);
+	background: var(--bg-pane);
+	cursor: pointer;
+}
+
+/* the toolbar's plugin buttons (the classic main toolbar slot). */
+.toolbarPlugins { display: inline-flex; align-items: center; }
+.toolbarPlugins button {
+	font: inherit;
+	padding: 4px 8px;
+	border: 1px solid var(--border);
+	background: var(--bg-pane);
+	cursor: pointer;
+}
+
+/* af_psql_trgm's related-articles list (the classic dialog's panel). */
+.panel.panel-scrollable {
+	max-height: 60vh;
+	overflow-y: auto;
+	margin: 0;
+	padding-left: 18px;
+}
+.panel.panel-scrollable li { padding: 4px 0; }

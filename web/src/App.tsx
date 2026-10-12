@@ -3,7 +3,14 @@
  * pane. Layout mirrors the classic BorderContainer shell (index.php).
  */
 import {useCallback, useEffect, useState} from "react";
-import {initCsrf, rpc} from "./api";
+import {enabledPlugins, initCsrf, rpc, toolbarPluginButtons, uiThemeName} from "./api";
+import {
+	PluginDialogs,
+	installPluginGlobals,
+	setPluginDialogOpener,
+	setPluginFeedOpener,
+	type PluginDialog,
+} from "./plugins";
 import type {CounterEntry, FeedTreeDoc, Selection} from "./feeds";
 import {applyCounters, loadExpanded, normalizeDoc, saveExpanded, findNode, FEED} from "./feeds";
 import {FeedTree} from "./components/FeedTree";
@@ -44,6 +51,15 @@ export default function App() {
 		| null
 	>(null);
 	const [hotkeyMap, setHotkeyMap] = useState<HotkeyMap | null>(null);
+	// the user's CSS theme ("" = default) — from the csrf.json bootstrap;
+	// a prefs save (theme change) updates it via PrefsView's onTheme.
+	const [uiReady, setUiReady] = useState(false);
+	const [liveTheme, setLiveTheme] = useState("");
+	// the active plugins (the bootstrap's list) — gates the ported
+	// plugin behaviors + the row's plugin buttons.
+	const [activePlugins, setActivePlugins] = useState<string[]>([]);
+	const [toolbarPlugins, setToolbarPlugins] = useState("");
+	const [pluginDialog, setPluginDialog] = useState<PluginDialog | null>(null);
 
 	const loadTree = useCallback(async (treeFilter?: string) => {
 		try {
@@ -95,11 +111,49 @@ export default function App() {
 				await initCsrf();
 				await loadTree();
 				setHotkeyMap(await loadHotkeyMap());
+				setActivePlugins(enabledPlugins());
+				setToolbarPlugins(toolbarPluginButtons());
+				installPluginGlobals();
+				setUiReady(true);
 			} catch (e) {
 				setBoot({kind: "error", message: String(e)});
 			}
 		})();
 	}, [loadTree]);
+
+	// The classic index.php `<body class="flat ttrss_main ttrss_index">`
+	// (prefs.php: `ttrss_prefs`) + the `USER_CSS_THEME`
+	// `<link id="theme_css" href="themes/<name>">`. The theme CSS is written
+	// for the classic markup (scoped `body.ttrss_main …`), which the React
+	// rows/tree reuse; the shell parts keep the base palette, re-tinted per
+	// theme via the html[data-theme] variable overrides in styles.css.
+	useEffect(() => {
+		if (!uiReady) return;
+		const b = document.body;
+		b.classList.add("ttrss_main");
+		if (view === "prefs") {
+			b.classList.add("ttrss_prefs");
+			b.classList.remove("ttrss_index");
+		} else {
+			b.classList.remove("ttrss_prefs");
+			b.classList.add("ttrss_index");
+		}
+		const theme = liveTheme || uiThemeName();
+		if (theme) {
+			document.documentElement.dataset.theme = theme.replace(/\.css$/, "");
+			let link = document.getElementById("theme_css") as HTMLLinkElement | null;
+			if (!link) {
+				link = document.createElement("link");
+				link.id = "theme_css";
+				link.rel = "stylesheet";
+				document.head.appendChild(link);
+			}
+			if (link.href !== `../themes/${theme}`) link.href = `../themes/${theme}`;
+		} else {
+			delete document.documentElement.dataset.theme;
+			document.getElementById("theme_css")?.remove();
+		}
+	}, [uiReady, view, liveTheme]);
 
 	useEffect(() => {
 		if (boot.kind === "ready") loadCounters(boot.doc);
@@ -137,6 +191,11 @@ export default function App() {
 		})();
 	}, [bootDoc, applyCountersToDoc]);
 
+	useEffect(() => {
+		setPluginDialogOpener(setPluginDialog);
+		setPluginFeedOpener((feed) => setSelected({feed: Number(feed) || 0, is_cat: false}));
+	}, []);
+
 	const headlines = useHeadlines({
 		selected,
 		onNewCounters: onNewCounters,
@@ -145,7 +204,18 @@ export default function App() {
 		enabled: boot.kind === "ready",
 		search,
 		cancelSearch: () => setSearch(null),
+		// the note plugin's row edit entry (the classic's note.js click
+		// handler) — null when the plugin is not active.
+		onEditNote: activePlugins.includes("note")
+			? (id) => setPluginDialog({kind: "note", id})
+			: null,
 	});
+
+	// The note plugin's save reply patches the row's note (the classic's
+	// note.js updates `div[data-note-for]` in place).
+	const onNoteSaved = useCallback((id: number, note: string) => {
+		headlines.patchArticle?.(id, (a) => ({...a, note}));
+	}, [headlines]);
 
 	// App.onActionSelected (tt-rss/js/App.js) — the qmc* switch.
 	const onAction = (action: string) => {
@@ -297,7 +367,7 @@ export default function App() {
 		return (
 			<>
 				<Notify />
-				<PrefsView onExit={() => setView("index")} />
+				<PrefsView onExit={() => setView("index")} onTheme={setLiveTheme} />
 			</>
 		);
 
@@ -307,6 +377,7 @@ export default function App() {
 			<div id="main" className="main">
 				<Toolbar
 				onAction={onAction}
+				pluginButtons={toolbarPlugins}
 				center={
 					boot.kind === "ready" ? (
 						<>
@@ -374,6 +445,12 @@ export default function App() {
 				/>
 			)}
 			{dialog?.kind === "hkhelp" && <HotkeyHelpDialog onClose={() => setDialog(null)} />}
+			<PluginDialogs
+				dialog={pluginDialog}
+				onClose={() => setPluginDialog(null)}
+				onNoteSaved={onNoteSaved}
+				onShareChanged={() => {}}
+			/>
 			{cmdline && <div id="cmdline">{cmdline}</div>}
 		</>
 	);

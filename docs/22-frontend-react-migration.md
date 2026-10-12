@@ -253,6 +253,37 @@ known mitigation, and even that is a promise, not a guarantee.
    survival, the main shell intact after exit.
 5. **Themes (4 remaining) + plugin JS** — visual parity, then the 8
    shipped plugins.
+   **DONE** (this branch):
+   - *Themes*: no new CSS — the user's classic theme file
+     (`tt-rss/themes/<USER_CSS_THEME>`) links in as-is (`<link id="theme_css">`),
+     because the React rows/tree reuse the classic class names the theme CSS
+     targets; the shell parts re-tint via `html[data-theme]` variable
+     overrides. Verified: `night.css` applies the dark palette in the React
+     app (all 6 shipped themes work this way).
+   - *Plugin JS*: `web/src/plugins.tsx` ports the shipped plugins that
+     attach to the article UI — **note** (row note bar + edit dialog,
+     `PluginHandler` `editnote`; the row patches in place on save),
+     **share** (share dialog with the URL + the "Generate new share URL?"
+     confirm + unshare), **af_psql_trgm** (related-articles dialog; an
+     empty reply is a valid "no related articles" body),
+     **af_zz_vidmute** (mutes all `video` elements after each render),
+     **shorten_expanded** (rows ≥ 1.5× window height get an "Expand
+     article" prompt), and **toggle_sidebar** (the classic's main-toolbar
+     chevron button, toggling the feed pane). The plugin row buttons come
+     from the server-rendered view HTML (`buttons`/`buttons_left`), the
+     main-toolbar buttons from a new `csrf.json` field
+     (`toolbar_plugins` — `HOOK_MAIN_TOOLBAR_BUTTON`); both keep the
+     classic `Plugins.*`/`Feeds.open` onclick globals, which
+     `installPluginGlobals` routes into the React dialogs. `csrf.json`
+     also now carries the user's active plugin list (the gate for the
+     ported behaviors, mirroring the classic's per-plugin `<script>`
+     loading). Deferred (in-code `TODO(port)`): the hotkey tweaks
+     (hotkeys_force_top/noscroll/swap_jk — need the article cursor keys),
+     the three plugin prefs surfaces (af_psql_trgm tab, share's
+     "Unshare all", …). Verified in a real browser (MCP chrome): toggle
+     sidebar, note edit→save→DB, share dialog + URL, related-articles
+     dialog, identical surfaces to the classic UI (25/25/25 note/share/
+     related), all themes via the shared CSS.
 6. **Parity pass + cutover** — `diff_rpc_surface`, browser parity
    (`docs/07`), flip the default docroot, keep the old one served at a
    path for rollback.
@@ -266,7 +297,14 @@ known mitigation, and even that is a promise, not a guarantee.
    `.tsx` with `strict` mode; it is the only TypeScript in the repo,
    confined to `web/`.
 3. **Plugin JS**: **port** the 8 shipped plugins (after v1; small set).
+   **Done in phase 5** — the 6 article-attached plugins are ported (note,
+   share, af_psql_trgm, af_zz_vidmute, shorten_expanded, toggle_sidebar;
+   see the phase 5 entry); the 3 `hotkeys_*` plugins stay deferred — they
+   tweak article-cursor navigation, which needs the n/p/r cursor keys (phase
+   6 / post-cutover).
 4. **Themes at v1**: **one** (light); the other 4 in the parity phase.
+   **Superseded in phase 5**: all themes work from the start — the classic
+   theme files link in as-is (shared class names), no per-theme CSS needed.
 5. **Coexistence**: the React build lives **inside the same docroot** as a
    subdirectory — `/tt-rss/` serves the frozen classic Dojo UI byte-for-byte,
    `/tt-rss/web/` serves the React SPA. Same server, same config, same RPC

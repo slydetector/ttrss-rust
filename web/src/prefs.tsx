@@ -76,7 +76,7 @@ function saveParams(values: Record<string, string>, boot: PrefsBoot): Record<str
 	return p;
 }
 
-export function PrefsView({onExit}: {onExit: () => void}) {
+export function PrefsView({onExit, onTheme}: {onExit: () => void; onTheme: (t: string) => void}) {
 	const [boot, setBoot] = useState<PrefsBoot | null>(null);
 	const [error, setError] = useState("");
 	const [busy, setBusy] = useState(false);
@@ -85,12 +85,22 @@ export function PrefsView({onExit}: {onExit: () => void}) {
 		try {
 			const res = await fetch("prefs.json", {credentials: "same-origin"});
 			if (!res.ok) throw new Error(`prefs bootstrap failed: HTTP ${res.status}`);
-			setBoot((await res.json()) as PrefsBoot);
+			const b = (await res.json()) as PrefsBoot;
+			setBoot(b);
+			// A saved theme change (PREFS_NEED_RELOAD) re-applies the
+			// `<link id="theme_css">` in the shell (the classic reloads the
+			// page; the React app swaps the stylesheet).
+			const theme =
+				b.sections
+					.flatMap((sec) => sec.items)
+					.find((i): i is PrefField => i.kind === "field" && i.name === "USER_CSS_THEME")
+					?.value ?? "";
+			onTheme(theme);
 			setError("");
 		} catch (e) {
 			setError(String(e));
 		}
-	}, []);
+	}, [onTheme]);
 
 	useEffect(() => {
 		void load();

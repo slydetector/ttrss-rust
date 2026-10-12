@@ -10,9 +10,12 @@ interface Props {
 	onAction: (action: string) => void;
 	/** the #toolbar-headlines + #toolbar-main sections (phase 2) */
 	center?: ReactNode;
+	/** the HOOK_MAIN_TOOLBAR_BUTTON plugins' buttons (phase 5),
+	    server-rendered (e.g. the toggle-sidebar chevron). */
+	pluginButtons?: string;
 }
 
-export function Toolbar({onAction, center}: Props) {
+export function Toolbar({onAction, center, pluginButtons}: Props) {
 	const [open, setOpen] = useState(false);
 
 	const item = (label: string, action: string, key: string) => (
@@ -34,6 +37,9 @@ export function Toolbar({onAction, center}: Props) {
 				<span className="logoTitle">tt-rss</span>
 			</a>
 			{center}
+			{pluginButtons && (
+				<span className="toolbarPlugins" dangerouslySetInnerHTML={{__html: pluginButtons}} />
+			)}
 			<span className="toolbarSpacer"></span>
 			<div className="actionChooser">
 				<button className="actionButton" onClick={() => setOpen((v) => !v)} title={__("Actions...")}>

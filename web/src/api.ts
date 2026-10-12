@@ -9,18 +9,48 @@
 const BACKEND = "../backend.php";
 
 let csrf = "";
+let uiTheme = "";
+let uiPlugins: string[] = [];
+let toolbarPlugins = "";
 
 /** the session csrf token (set by initCsrf) — for non-`rpc` requests */
 export function csrfToken(): string {
 	return csrf;
 }
 
-/** Fetch the session's csrf token; call once before any mutating RPC. */
+/** The user's CSS theme filename ("" = the default theme) — from the
+    bootstrap; the classic index.php renders it as `<link id="theme_css">`. */
+export function uiThemeName(): string {
+	return uiTheme;
+}
+
+/** The plugin names active for this user — the gate list for the ported
+    plugin behaviors (the classic loads each active plugin's JS). */
+export function enabledPlugins(): string[] {
+	return uiPlugins;
+}
+
+/** The `HOOK_MAIN_TOOLBAR_BUTTON` plugins' button row (the classic's main
+    toolbar slot) — "" when no plugin contributes one. */
+export function toolbarPluginButtons(): string {
+	return toolbarPlugins;
+}
+
+/** Fetch the session's csrf token + the theme/plugin bootstrap; call once
+    before any mutating RPC. */
 export async function initCsrf(): Promise<void> {
 	const res = await fetch("csrf.json", {credentials: "same-origin"});
 	if (!res.ok) throw new Error(`csrf bootstrap failed: HTTP ${res.status}`);
-	const data = (await res.json()) as {csrf_token: string};
+	const data = (await res.json()) as {
+		csrf_token: string;
+		theme?: string;
+		plugins?: string[];
+		toolbar_plugins?: string;
+	};
 	csrf = data.csrf_token;
+	uiTheme = data.theme ?? "";
+	uiPlugins = data.plugins ?? [];
+	toolbarPlugins = data.toolbar_plugins ?? "";
 }
 
 /** Scalar values encode as-is; arrays append one form field per element

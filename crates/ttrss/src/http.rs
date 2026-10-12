@@ -122,19 +122,31 @@ async fn healthz() -> impl IntoResponse {
         .expect("valid response")
 }
 
-/// GET `/web/csrf.json` — bootstrap for the React UI (docs/22): returns the
-/// session's csrf token. The classic shell PHP-embeds the token in index.php;
-/// the static React app has no PHP, so the port serves it here. Additive —
-/// no classic-UI surface exists at this path in the docroot.
-async fn web_csrf(Extension(sess): Extension<session::Sess>) -> Response {
+/// GET `/web/csrf.json` — bootstrap for the React UI (docs/22): the
+/// session's csrf token, the user's CSS theme (the classic index.php
+/// server-renders `<link id="theme_css">` from `USER_CSS_THEME`; the static
+/// React app applies it client-side) and the plugin names active for this
+/// user (the classic loads each active plugin's JS; the React app gates its
+/// ported plugin behaviors on this list). Additive — no classic-UI surface
+/// exists at this path in the docroot.
+async fn web_csrf(
+    State(state): State<AppState>,
+    Extension(sess): Extension<session::Sess>,
+) -> Response {
     let data = sess.data();
     if !data.is_logged_in() {
         return (StatusCode::UNAUTHORIZED, r#"{"csrf_token":""}"#).into_response();
     }
     let csrf = data.csrf_token().unwrap_or("");
     let json = format!(
-        r#"{{"csrf_token":"{}"}}"#,
-        csrf.replace('\\', "\\\\").replace('"', "\\\"")
+        r#"{{"csrf_token":"{}","theme":"{}","plugins":{},"toolbar_plugins":"{}"}}"#,
+        csrf.replace('\\', "\\\\").replace('"', "\\\""),
+        web_theme(&state, &sess).await,
+        web_enabled_plugins(&state, &sess).await,
+        main_toolbar_buttons(&state, &sess)
+            .await
+            .replace('\\', "\\\\")
+            .replace('"', "\\\""),
     );
     (
         StatusCode::OK,
@@ -142,6 +154,63 @@ async fn web_csrf(Extension(sess): Extension<session::Sess>) -> Response {
         json,
     )
         .into_response()
+}
+
+/// The user's CSS theme filename (the classic index.php:
+/// `if ($theme && theme_exists("$theme"))`), JSON-escaped; `""` when the
+/// pref is empty or the theme file is missing (the default theme).
+async fn web_theme(state: &AppState, sess: &session::Sess) -> String {
+    let data = sess.data();
+    let uid = data.uid().unwrap_or(0);
+    let profile = data.profile().map(|p| p as i32);
+    let rows = crate::prefs::load_rows(&state.db, uid, profile).await;
+    let theme_pref = crate::prefs::resolve(crate::prefs::USER_CSS_THEME, &rows, profile);
+    let theme = theme_pref.as_str();
+    let theme = theme.trim();
+    let exists = !theme.is_empty()
+        && (state.config.docroot.join("themes").join(theme).exists()
+            || state
+                .config
+                .data_dir
+                .join("themes.local")
+                .join(theme)
+                .exists());
+    if exists {
+        theme.replace('\\', "\\\\").replace('"', "\\\"")
+    } else {
+        String::new()
+    }
+}
+
+/// The plugin names active for this session (system + user-enabled, existing
+/// in the registry) as a JSON array of escaped strings — the gate list for
+/// the React app's ported plugin behaviors.
+async fn web_enabled_plugins(state: &AppState, sess: &session::Sess) -> String {
+    let data = sess.data();
+    let uid = data.uid().unwrap_or(0);
+    let profile = data.profile().map(|p| p as i32);
+    let rows = crate::prefs::load_rows(&state.db, uid, profile).await;
+    let enabled_pref = crate::prefs::resolve(crate::prefs::_ENABLED_PLUGINS, &rows, profile);
+    let enabled = enabled_pref.as_str();
+    let mut names: Vec<String> = state
+        .config
+        .plugins
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    for s in enabled.split(',') {
+        let s = s.trim().to_string();
+        if !s.is_empty() && !names.contains(&s) {
+            names.push(s);
+        }
+    }
+    let items: Vec<String> = names
+        .into_iter()
+        .filter_map(|n| state.plugins.get_plugin(&n).map(|_| n))
+        .map(|n| format!("\"{}\"", n.replace('\\', "\\\\").replace('"', "\\\"")))
+        .collect();
+    format!("[{}]", items.join(","))
 }
 
 /// GET `/web/prefs.json` — the React UI (docs/22, phase 4) Prefs bootstrap:

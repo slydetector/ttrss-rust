@@ -31,6 +31,11 @@ export interface ArticleView {
 	lang?: string;
 	num_enclosures: number;
 	hide_images: boolean;
+	/** The HOOK_ARTICLE_BUTTON plugins' row buttons (note/share/trgm icons,
+	    server-rendered `onclick="Plugins.…"`); "" when none active. */
+	buttons: string;
+	/** The HOOK_ARTICLE_LEFT_BUTTON plugins' buttons (the footer's left). */
+	buttons_left: string;
 }
 
 export interface HeadlinesToolbar {
@@ -38,6 +43,9 @@ export interface HeadlinesToolbar {
 	title: string;
 	error: string;
 	last_updated: string;
+	/** The HOOK_MAIN_TOOLBAR_BUTTON plugins' toolbar buttons (e.g. the
+	    toggle-sidebar chevron), server-rendered. */
+	plugin_buttons: string;
 }
 
 /** The `Feeds::view` reply shape. */

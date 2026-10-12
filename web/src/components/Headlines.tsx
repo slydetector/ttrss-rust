@@ -19,6 +19,7 @@ import {viewHeadlines, catchupSelected, markSelected, publishSelected, deleteArt
 import {rpc} from "../api";
 import {notify, NOTIFY_ERROR} from "../notify";
 import {__, ngettext} from "../i18n";
+import {NoteBlock, muteArticleVideos, shortenExpandedRow} from "../plugins";
 
 const PAGE_LIMIT = 30; // Prefs::_DEFAULT_VIEW_LIMIT
 
@@ -45,6 +46,8 @@ interface Props {
 	search: {query: string; search_language: string} | null;
 	/* the classic's cancelSearch — App clears the query, the view re-runs */
 	cancelSearch: () => void;
+	/* the note plugin's edit-dialog opener (null when disabled) */
+	onEditNote: ((id: number) => void) | null;
 }
 
 /** The select-articles dropdown actions (renderToolbar's switch), batch
@@ -118,6 +121,14 @@ export interface HeadlinesCtrl {
 	onTogglePub: (a: ArticleView) => void;
 	onToggleSelect: (a: ArticleView) => void;
 	onOpenFeed: (feed: number) => void;
+	/** Open the note plugin's edit dialog (null when the plugin is
+	    disabled — the row's note block is then inert, like the classic). */
+	onEditNote: ((id: number) => void) | null;
+	/** The view toolbar's HOOK_MAIN_TOOLBAR_BUTTON plugins' buttons
+	    (rendered in the app's main toolbar). */
+	pluginButtons: string;
+	/** Patch one row's local state (the note plugin's in-place note update). */
+	patchArticle: (id: number, patch: (a: ArticleView) => ArticleView) => void;
 	activeId: number | null;
 	selectedIds: Set<number>;
 }
@@ -125,7 +136,7 @@ export interface HeadlinesCtrl {
 /** All headlines state/actions, shared between the toolbar section and
     the article frame (the classic splits these across App/Feeds/Headlines
     globals). */
-export function useHeadlines({selected, onNewCounters, openFeed, refreshCounters, enabled, search, cancelSearch}: Props): HeadlinesCtrl {
+export function useHeadlines({selected, onNewCounters, openFeed, refreshCounters, enabled, search, cancelSearch, onEditNote}: Props): HeadlinesCtrl {
 	const [buf, setBuf] = useState<Buffer | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -310,6 +321,17 @@ export function useHeadlines({selected, onNewCounters, openFeed, refreshCounters
 		setActiveId(null);
 	}, []);
 
+	/** Patch one row's local state (the note plugin's save updates the
+	    row's note in place, like the classic's note.js). */
+	const patchArticle = useCallback(
+		(id: number, patch: (a: ArticleView) => ArticleView) => {
+			setBuf((p) =>
+				p ? {...p, articles: p.articles.map((x) => (x.id === id ? patch(x) : x))} : p,
+			);
+		},
+		[],
+	);
+
 	const toggleMark = useCallback(
 		(a: ArticleView) => {
 			const cmode: CMode = a.marked ? 0 : 1;
@@ -440,6 +462,9 @@ export function useHeadlines({selected, onNewCounters, openFeed, refreshCounters
 		onTogglePub: togglePub,
 		onToggleSelect,
 		onOpenFeed: openFeed,
+		onEditNote,
+		pluginButtons: tb?.plugin_buttons ?? "",
+		patchArticle,
 		activeId,
 		selectedIds: effectiveSelection,
 	};
@@ -587,6 +612,15 @@ export function HeadlinesToolbarForm({ctrl}: {ctrl: HeadlinesCtrl}) {
 
 /** The classic's `#headlines-frame` — the scrollable article list. */
 export function HeadlinesFrame({ctrl}: {ctrl: HeadlinesCtrl}) {
+	// The article-rendered hook passes (the classic's HOOK_ARTICLE_RENDERED
+	// _CDM chain): mute videos (af_zz_vidmute) + shorten over-long content
+	// (shorten_expanded) after each render.
+	useEffect(() => {
+		const frame = ctrl.frameRef.current;
+		muteArticleVideos(frame);
+		frame?.querySelectorAll<HTMLElement>(".cdm").forEach(shortenExpandedRow);
+	}, [ctrl.articles, ctrl.frameRef]);
+
 	return (
 		<div id="headlines-frame" ref={ctrl.frameRef} className="headlinesFrame" onScroll={ctrl.onScroll}>
 			{ctrl.error && <div className="whiteBox">{__("Error")}: {ctrl.error}</div>}
@@ -607,6 +641,7 @@ export function HeadlinesFrame({ctrl}: {ctrl: HeadlinesCtrl}) {
 					onTogglePub={() => ctrl.onTogglePub(a)}
 					onToggleSelect={() => ctrl.onToggleSelect(a)}
 					onOpenFeed={() => ctrl.onOpenFeed(a.feed_id)}
+					onEditNote={ctrl.onEditNote}
 				/>
 			))}
 			{ctrl.articles.length === 0 && !ctrl.empty_html && !ctrl.loading && !ctrl.error && (
@@ -632,6 +667,7 @@ interface RowProps {
 	onTogglePub: () => void;
 	onToggleSelect: () => void;
 	onOpenFeed: () => void;
+	onEditNote: ((id: number) => void) | null;
 }
 
 function Row({
@@ -646,6 +682,7 @@ function Row({
 	onTogglePub,
 	onToggleSelect,
 	onOpenFeed,
+	onEditNote,
 }: RowProps) {
 	const cls = [
 		"cdm",
@@ -753,6 +790,7 @@ function Row({
 			</div>
 
 			<div className="content" onClick={onBodyClick}>
+				<NoteBlock id={a.id} note={a.note} onEdit={onEditNote} />
 				<div
 					className="content-inner"
 					lang={a.lang || "en"}
@@ -760,10 +798,17 @@ function Row({
 				/>
 				<div className="footer" onClick={(e) => e.stopPropagation()}>
 					<div className="left">
+						{a.buttons_left && (
+							<span dangerouslySetInnerHTML={{__html: a.buttons_left}} />
+						)}
 						<i className="material-icons">label_outline</i>
 						{a.tags.length > 0 && <span className="tags">{a.tags.join(", ")}</span>}
 					</div>
-					<div className="right"></div>
+					<div className="right">
+						{a.buttons && (
+							<span dangerouslySetInnerHTML={{__html: a.buttons}} />
+						)}
+					</div>
 				</div>
 			</div>
 		</div>
