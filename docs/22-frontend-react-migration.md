@@ -155,10 +155,15 @@ known mitigation, and even that is a promise, not a guarantee.
   no plugin JS) is realistic at **~6–10 weeks** and enough to judge
   feasibility and feel.
 
-## 6. Suggested phases (if approved)
+## 6. Phases
 
 0. **Scaffold** — `web/` Vite app, RPC client, `__` shim, served alongside
    the Dojo docroot behind a flag; login → empty shell.
+   **DONE** (`43621e1`): `web/` vite+react+ts scaffold; `api.ts` RPC client
+   verified against the real backend (browser: login on the classic UI →
+   React app renders the `getAllCounters` result); the port serves
+   `<base>/web/csrf.json` (session token bootstrap) and `web/index.html`
+   (DirectoryIndex). `make web` builds + syncs into `tt-rss/web/`.
 1. **Shell + feed tree** — panes, splitter, tree (lazy, counters,
    context menus), notifications.
 2. **Headlines** — list, article rows, expand/collapse, scroll rules,
