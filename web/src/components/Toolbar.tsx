@@ -1,16 +1,18 @@
 /**
- * The main toolbar — the Actions dropdown of the classic shell
- * (index.php .action-chooser, App.onActionSelected qmc* actions).
- * Headline-related controls (view mode, sort, catchup) land with phase 2.
+ * The main toolbar — the classic shell's flex row (index.php #toolbar):
+ * logo, the headlines toolbar sections (order 10/20, passed as `center`),
+ * and the Actions dropdown (.action-chooser, App.onActionSelected qmc*).
  */
-import {useState} from "react";
+import {useState, type ReactNode} from "react";
 import {__} from "../i18n";
 
 interface Props {
 	onAction: (action: string) => void;
+	/** the #toolbar-headlines + #toolbar-main sections (phase 2) */
+	center?: ReactNode;
 }
 
-export function Toolbar({onAction}: Props) {
+export function Toolbar({onAction, center}: Props) {
 	const [open, setOpen] = useState(false);
 
 	const item = (label: string, action: string, key: string) => (
@@ -31,6 +33,7 @@ export function Toolbar({onAction}: Props) {
 			<a className="toolbarLogo" href="../" title={__("Classic UI")}>
 				<span className="logoTitle">tt-rss</span>
 			</a>
+			{center}
 			<span className="toolbarSpacer"></span>
 			<div className="actionChooser">
 				<button className="actionButton" onClick={() => setOpen((v) => !v)} title={__("Actions...")}>

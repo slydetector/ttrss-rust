@@ -18,7 +18,12 @@ export async function initCsrf(): Promise<void> {
 	csrfToken = data.csrf_token;
 }
 
-export type RpcParams = Record<string, string | number | boolean | null | undefined>;
+/** Scalar values encode as-is; arrays append one form field per element
+    (the classic's repeated-key params, e.g. `ids[]`). */
+export type RpcParams = Record<
+	string,
+	string | number | boolean | (string | number)[] | null | undefined
+>;
 
 let seq = 0;
 
@@ -32,7 +37,9 @@ export async function rpc<T = unknown>(
 	body.set("op", op);
 	body.set("method", method);
 	for (const [key, value] of Object.entries(params)) {
-		if (value !== null && value !== undefined) body.set(key, String(value));
+		if (value === null || value === undefined) continue;
+		if (Array.isArray(value)) for (const v of value) body.append(key, String(v));
+		else body.set(key, String(value));
 	}
 	body.set("csrf_token", csrfToken);
 	body.set("seq", String(++seq));

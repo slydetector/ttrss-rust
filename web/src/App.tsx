@@ -4,10 +4,11 @@
  */
 import {useCallback, useEffect, useState} from "react";
 import {initCsrf, rpc} from "./api";
-import type {FeedNode, FeedTreeDoc, Selection} from "./feeds";
+import type {CounterEntry, FeedTreeDoc, Selection} from "./feeds";
 import {applyCounters, loadExpanded, normalizeDoc, saveExpanded, FEED} from "./feeds";
 import {FeedTree} from "./components/FeedTree";
 import {Toolbar} from "./components/Toolbar";
+import {useHeadlines, HeadlinesToolbarSection, HeadlinesToolbarForm, HeadlinesFrame} from "./components/Headlines";
 import {Notify, notify} from "./notify";
 import {__} from "./i18n";
 
@@ -30,24 +31,26 @@ export default function App() {
 		}
 	}, []);
 
-	const refreshCounters = useCallback((doc: FeedTreeDoc, counters: Parameters<typeof applyCounters>[1]) => {
-		applyCounters(doc, counters);
-		// Re-render with the mutated tree (a new reference).
-		setBoot({kind: "ready", doc: {...doc}});
-	}, []);
+	const applyCountersToDoc = useCallback(
+		(doc: FeedTreeDoc, counters: CounterEntry[]) => {
+			applyCounters(doc, counters);
+			// Re-render with the mutated tree (a new reference).
+			setBoot({kind: "ready", doc: {...doc}});
+		},
+		[],
+	);
 
 	const loadCounters = useCallback(async (doc: FeedTreeDoc) => {
 		try {
-			const data = await rpc<{counters: Parameters<typeof applyCounters>[1]}>(
-				"RPC",
-				"getAllCounters",
-				{feed_id_count: -1, label_id_count: -1},
-			);
-			refreshCounters(doc, data.counters);
+			const data = await rpc<{counters: CounterEntry[]}>("RPC", "getAllCounters", {
+				feed_id_count: -1,
+				label_id_count: -1,
+			});
+			applyCountersToDoc(doc, data.counters);
 		} catch {
 			/* counters are cosmetic; the tree already carries initial values */
 		}
-	}, [refreshCounters]);
+	}, [applyCountersToDoc]);
 
 	const onNewCounters = useCallback((counters: Parameters<typeof applyCounters>[1]) => {
 		setBoot((prev) => {
@@ -86,6 +89,32 @@ export default function App() {
 		setSelected({feed, is_cat});
 	}, []);
 
+	const bootDoc = boot.kind === "ready" ? boot.doc : null;
+
+	// refresh the tree counters on demand (batch article ops)
+	const refreshCounters = useCallback(() => {
+		if (!bootDoc) return;
+		void (async () => {
+			try {
+				const data = await rpc<{counters: CounterEntry[]}>("RPC", "getAllCounters", {
+					feed_id_count: -1,
+					label_id_count: -1,
+				});
+				applyCountersToDoc(bootDoc!, data.counters);
+			} catch {
+				/* counters are cosmetic */
+			}
+		})();
+	}, [bootDoc, applyCountersToDoc]);
+
+	const headlines = useHeadlines({
+		selected,
+		onNewCounters: onNewCounters,
+		openFeed: (feed) => setSelected({feed, is_cat: false}),
+		refreshCounters,
+		enabled: boot.kind === "ready",
+	});
+
 	const onAction = (action: string) => {
 		if (action === "qmcLogout") {
 			// public.php logout (the classic's qmcLogout → App.logout).
@@ -114,24 +143,24 @@ export default function App() {
 			</div>
 		);
 	} else {
-		const sel = selected
-			? findName(boot.doc, `${selected.is_cat ? "CAT" : "FEED"}:${selected.feed}`)
-			: null;
-		center = (
-			<div className="centerPane">
-				<div className="whiteBox">
-					<strong>{sel ?? __("Feeds")}</strong>
-					<div className="centerHint">{__("Headlines arrive in phase 2.")}</div>
-				</div>
-			</div>
-		);
+		center = <HeadlinesFrame ctrl={headlines} />;
 	}
 
 	return (
 		<>
 			<Notify />
 			<div id="main" className="main">
-				<Toolbar onAction={onAction} />
+				<Toolbar
+				onAction={onAction}
+				center={
+					boot.kind === "ready" ? (
+						<>
+							<HeadlinesToolbarSection ctrl={headlines} />
+							<HeadlinesToolbarForm ctrl={headlines} />
+						</>
+					) : undefined
+				}
+			/>
 				<div className="body">
 					<div id="feeds-holder" className="feedsHolder">
 						{boot.kind === "loading" && (
@@ -160,12 +189,4 @@ export default function App() {
 	);
 }
 
-function findName(doc: FeedTreeDoc, id: string): string | null {
-	let found: string | null = null;
-	const walk = (n: FeedNode) => {
-		if (n.id === id) found = n.name;
-		n.items?.forEach(walk);
-	};
-	doc.items.forEach(walk);
-	return found;
-}
+

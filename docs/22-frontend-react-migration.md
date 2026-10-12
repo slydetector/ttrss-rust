@@ -176,6 +176,25 @@ known mitigation, and even that is a promise, not a guarantee.
    Verified in a real browser with a live-subscribed feed.
 2. **Headlines** — list, article rows, expand/collapse, scroll rules,
    selection, view modes. (The deep end; allow the slack.)
+   **DONE** (this branch): CDM article rows (the classic's
+   `COMBINED_DISPLAY_MODE` default view) over `Feeds::view` — toolbar
+   sections (`#toolbar-headlines` feed title/site/last-updated/error +
+   select-articles dropdown; `#toolbar-main` view mode / sort / catchup
+   dropdowns), row chrome (checkbox, star, publish, title, author, feed
+   badge, relative time), article content with server-sanitized HTML,
+   per-article mark-as-read on title click (opens the original in a new
+   tab, cdm_expanded default), star/publish toggles, checkbox selection
+   with the "N articles selected" prompt and the classic dropdown ops
+   (all/unread/invert/none, toggle unread/starred/published, mark as
+   read, delete), infinite scroll (30/page, `skip`+`fid`), the
+   server-rendered empty-state box, scroll-to-top on new load, ForceUpdate
+   re-open semantics. Verified in a real browser: feed switch, view-mode
+   switch (adaptive/all/starred/published/unread), catchup dropdown,
+   batch ops, special feeds + categories. Ported row CSS targets the
+   classic class names (`.cdm`, `.Unread`, `.active`, `.Selected`, …).
+   Deferred to later phases (the classic's extras, not the core loop):
+   sticky headers, score UI, tags/labels editing, notes, enclosures,
+   vfeed grouping, keyboard hotkeys, three-panel `.hl` view mode.
 3. **Dialogs + toolbar** — subscribe/edit/filter/label dialogs,
    toolbar actions, hotkeys.
 4. **Prefs** — tabs + forms (the largest *surface* area, lowest
