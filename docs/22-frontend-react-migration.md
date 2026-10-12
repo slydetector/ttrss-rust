@@ -1,0 +1,181 @@
+# Frontend: migrating the Dojo UI to React (investigation)
+
+Branch: `feat/react-frontend-investigation`. Investigation only — no code in
+this branch yet. The inventory below is measured against the pinned `tt-rss/`
+reference (the spec).
+
+## 1. What the current frontend is
+
+### Scale (measured)
+
+| piece | size |
+|---|---|
+| app JS (`js/*.js`, excludes the Dojo lib) | **~9.6k lines** (25 files) |
+| Dojo itself | 1.17.3, tt-rss's own patched build (`lib/dojo-src/` + `tt-rss.profile.js`) |
+| themes | 5 (light, night, night_blue, compact, high-contrast) — LESS + compiled CSS |
+| PWA | `manifest.webmanifest` + installable standalone mode |
+
+Largest app files: `App.js` (2.0k), `Headlines.js` (1.7k), `PrefHelpers.js`
+(838), `Feeds.js` (754), `CommonDialogs.js` (707), `PrefFeedTree.js` (563),
+`FeedTree.js` (516), `Article.js` (478).
+
+### Dojo API surface actually used
+
+| API | uses | role |
+|---|---|---|
+| `dijit.byId` / `getEnclosingWidget` | 126 | widget lookup everywhere |
+| `dijit.MenuItem` / `Menu` / `Toolbar` / `Popup*` | 60+ | all context menus + toolbars |
+| `dijit.form.*` (Button, TextBox, ValidationTextBox, CheckBox, Form) | 60+ | every dialog form |
+| `dijit.layout.*` (BorderContainer, ContentPane, TabContainer) | 15 | the page shell + prefs tabs |
+| `dijit.Tree` (`fox.FeedTree` subclass) + `dojo.data.ItemFileWriteStore` | 4 | **the feed tree** (lazy, server-paged) |
+| `dojo.xhrPost` + `objectToQuery` | ~10 | the entire RPC transport |
+| `dojo.parser.parse` | 8 | declarative widget boot (dialogs, shell) |
+| `dojo.connect` / `create` / `query` | ~35 | event wiring + DOM building |
+
+### What is *not* coupled to Dojo (and therefore survives the migration as-is)
+
+1. **The RPC contract.** Everything talks to `backend.php` (or the port's
+   `/tt-rss/backend.php` shim) via **form-encoded POST** (`op`, `method`,
+   params, `csrf_token`) returning JSON. `js/common.js::xhr` is a ~60-line
+   Promise wrapper over `dojo.xhrPost` — the protocol is
+   framework-independent. **Zero backend changes** for a React client; the
+   Rust port already speaks exactly this protocol.
+2. **i18n.** `__(msg)` / `ngettext(s1, s2, n)` resolve to `App.l10n.*`
+   (a gettext JS catalog). A React app needs only a two-line `__` shim over
+   the same catalogs.
+3. **The server-rendered surfaces we keep**: the login page, the feed-update
+   debugger page, prefs *forms* are PHP/JS hybrids (see risks).
+
+### The Dojo-coupled core (what must be rewritten, not swapped)
+
+- **The feed tree** — `dijit.Tree` subclass with lazy loading from
+  `op=Pref_Feeds&method=getfeedtree`, localStorage-persisted expanded state,
+  delegated context menus, unread counters, filtering.
+- **The headlines list** (`Headlines.js` + `Article.js`, ~2.2k lines) — the
+  most complex surface in the app: imperative DOM building, scroll
+  management (scroll-to-top rules, "move on expand"), **sticky headers via
+  IntersectionObserver**, selection model, pagination via `since_id`,
+  view modes (unread/starred/published/…), keyboard navigation + hotkey
+  actions, pull-to-refresh (phone). This is modern JS *style* (ES2017+,
+  IntersectionObserver, template literals) wrapped around Dojo — a port,
+  not a translation.
+- **Dialogs** (`CommonDialogs.js`, `SingleUseDialog.js`) — `dijit.Dialog`
+  shells injected via innerHTML; ~10 dialogs (subscribe, edit feed, filters,
+  labels, share, …).
+- **Preferences screens** — mostly PHP-rendered HTML + Dojo widget
+  enhancement (`dojo.parser.parse`), plus JS-side stores for the
+  feed/filter/label trees on the prefs tabs.
+- **The page shell** — `dijit.layout.BorderContainer` (feed pane splitter,
+  content wrap, toolbar regions), loading overlay, notification toasts
+  (`Notify`), the `cmdline` prompt.
+
+### The plugin-JS compatibility surface
+
+`js/PluginHost.js` exposes **19 JS hook points** (article rendered, feed
+activated, counters received, scroll handler, …). **8 shipped plugins carry
+JS** (`note`, `share`, `toggle_sidebar`, `hotkeys_force_top`,
+`shorten_expanded`, `af_psql_trgm`, `af_zz_vidmute`, plus share prefs).
+These are the Zimbra-zimlet problem: third-party JS that assumes the
+`App`/`Headlines`/`PluginHost` globals and the current DOM. A React cutover
+breaks them; a compat bridge (same global names + a DOM hook surface) is the
+known mitigation, and even that is a promise, not a guarantee.
+
+## 2. Findings
+
+1. **The migration is a rewrite of ~10k lines of first-party JS, not a
+   library swap.** There is no "React adapter for dijit" that maps cleanly;
+   the imperative DOM code in Headlines/Article doesn't decompose into
+   widgets 1:1. Plan for a port, guided by the RPC protocol + i18n catalogs
+   as the stable contract.
+2. **The backend is untouched.** `backend.php` RPC + csrf + the port's
+   existing shim are the contract. The Rust port's `browser/diff_rpc_surface.py`
+   (diffs the app's RPC calls against the backend dispatch) is directly
+   reusable as the parity harness for the new client.
+3. **The themes must be ported, not reused.** 5 distinct `.dijit*` selector
+   families (58 selectors) plus dijit-generated DOM structure that the LESS
+   leans on (tree rows, menus, dialogs, layout splitters). The *color
+   system* (5 palettes) and the app-class CSS are reusable; the
+   widget-structure CSS is not. Realistic read: rewrite the widget CSS per
+   component, keep the palettes.
+4. **The headline list is the schedule risk.** It encodes the app's most
+   subtle behaviors (scroll anchoring, sticky headers, selection +
+   hotkeys, phone pull-to-refresh). Budget the depth accordingly; it is
+   where "looks done" lies.
+5. **Coexistence is the proven pattern** (Mendix, Zimbra — see the
+   migration research): build the React client as a *second* docroot
+   variant and cut over by serving it, keeping the Dojo docroot
+   available. Cutover is cheap here (one docroot swap) precisely because the
+   RPC contract is stable; the expensive part is the parity pass, not the
+   switch.
+6. **Plugin JS is the compatibility tax.** 8 shipped plugins + 19 hooks.
+   Options: (a) port their JS to the new client (small set — feasible),
+   (b) define a compat bridge exposing the legacy globals, (c) accept the
+   break and document it (the Zimbra path). The Rust port's plugin system
+   is unaffected (server-side).
+
+## 3. Proposed shape of the new client
+
+- **Tooling**: Vite + React 18 (TS optional — the codebase has no TS
+  tradition; plain JSX keeps the diff reviewable). Build output = a docroot
+  (e.g. `web/` in the repo → `ttrss-rust-web` docroot) served by the port
+  unchanged (it serves any docroot byte-for-byte).
+- **Transport**: `fetch` form-encoded POST to the same RPC endpoints
+  (one ~40-line client module replacing `xhr`).
+- **State**: no Redux. The feed tree + counters are server-driven JSON;
+  React state + a small module-level store suffices. The tree is *not*
+  client-side state — it's a remote, paged structure.
+- **Components** (top-down): `Shell` (panes/splitter/toolbar/notifications)
+  → `FeedTree` → `Headlines` (+`Article` row, sticky headers, selection)
+  → `Dialogs` (one generic dialog shell replacing `dijit.Dialog`) →
+  `Prefs` (tabs; PHP-rendered forms become React forms hitting the same
+  RPCs) → `Hotkeys` (port the hcc-style action table).
+- **i18n**: reuse the existing catalogs via the `__` shim.
+- **Themes**: new LESS/CSS per component, reusing the 5 palette definitions.
+
+## 4. Risks
+
+| risk | severity | mitigation |
+|---|---|---|
+| Headline-list behavioral parity (scroll/anchor/sticky/keys) | high | port incrementally behind the docroot flag; browser-level parity checks (`docs/07`) |
+| 5-theme CSS port | medium | palettes reusable; component CSS written once per component |
+| plugin JS breakage (8 plugins) | medium | small set — port them (option a); document the break for the long tail |
+| "byte-for-byte docroot" policy ends | low (deliberate) | the frozen-docroot parity contract is superseded by RPC-surface parity + visual parity |
+| scope creep into feature additions | medium | the spec is the reference UI; deviations get the usual NOTE treatment |
+
+## 5. Rough sizing
+
+- Full parity port: **~3–6 person-months** of focused work (headlines ~1.5
+  of those, themes ~1, dialogs/prefs ~1.5, shell/tooling ~0.5–1, parity
+  pass ongoing). The number matters more than the breakdown — this is a
+  *project*, not a *task*.
+- A "v1" (shell + tree + headlines + core dialogs, single theme, no prefs,
+  no plugin JS) is realistic at **~6–10 weeks** and enough to judge
+  feasibility and feel.
+
+## 6. Suggested phases (if approved)
+
+0. **Scaffold** — `web/` Vite app, RPC client, `__` shim, served alongside
+   the Dojo docroot behind a flag; login → empty shell.
+1. **Shell + feed tree** — panes, splitter, tree (lazy, counters,
+   context menus), notifications.
+2. **Headlines** — list, article rows, expand/collapse, scroll rules,
+   selection, view modes. (The deep end; allow the slack.)
+3. **Dialogs + toolbar** — subscribe/edit/filter/label dialogs,
+   toolbar actions, hotkeys.
+4. **Prefs** — tabs + forms (the largest *surface* area, lowest
+   complexity).
+5. **Themes (4 remaining) + plugin JS** — visual parity, then the 8
+   shipped plugins.
+6. **Parity pass + cutover** — `diff_rpc_surface`, browser parity
+   (`docs/07`), flip the default docroot, keep the old one served at a
+   path for rollback.
+
+## 7. Open questions (need a decision before phase 0)
+
+1. **Target scope**: full parity (phase 6) or a v1 (through phase 3) to
+   judge?
+2. **TypeScript**: in or out? (my lean: out, to keep reviewable and
+   idiomatic with the codebase.)
+3. **Plugin JS**: port the 8 shipped plugins (my lean) vs. break + document?
+4. **Themes at v1**: one theme (light, my lean) vs. all 5 from day one?
+5. **Naming/docroot**: `web/` source dir + `ttrss-rust-web` docroot — fine?
