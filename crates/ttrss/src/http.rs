@@ -1263,13 +1263,13 @@ fn checkbox(s: Option<&str>) -> bool {
 /// (from the nginx `mime.types`), `Cache-Control: no-cache`, and no
 /// `Accept-Ranges` (nginx omits it on the gzip/chunked path real clients hit).
 async fn static_handler(State(state): State<AppState>, req: Request) -> axum::response::Response {
-    let base = state.config.base_path();
+    let url_base = state.config.base_path();
     let uri_path = req.uri().path();
-    let rel = if base.is_empty() {
+    let rel = if url_base.is_empty() {
         uri_path.to_string()
     } else {
         uri_path
-            .strip_prefix(base.as_str())
+            .strip_prefix(url_base.as_str())
             .unwrap_or(uri_path)
             .to_string()
     };
@@ -1286,7 +1286,27 @@ async fn static_handler(State(state): State<AppState>, req: Request) -> axum::re
     // (the classic docroot's asset-dir index.html files are 0-byte
     // placeholders; the React UI's web/ dir is a real one — docs/22).
     let candidate = match fs::metadata(&candidate).await {
-        Ok(m) if m.is_dir() => candidate.join("index.html"),
+        Ok(m) if m.is_dir() => {
+            // mod_dir: a directory URL *without* a trailing slash
+            // 301-redirects to the slashed form — without it, the page's
+            // relative asset URLs resolve one level up and 404.
+            if !uri_path.ends_with('/') && candidate.join("index.html").is_file() {
+                // The nested router strips the base prefix from the URI, so
+                // re-add it (the redirect target is the full URL path).
+                let mut loc = url_base.clone();
+                if !loc.ends_with('/') {
+                    loc.push('/');
+                }
+                loc.push_str(uri_path.trim_start_matches('/'));
+                loc.push('/');
+                if let Some(q) = req.uri().query() {
+                    loc.push('?');
+                    loc.push_str(q);
+                }
+                return (StatusCode::MOVED_PERMANENTLY, [(header::LOCATION, loc)]).into_response();
+            }
+            candidate.join("index.html")
+        }
         _ => candidate,
     };
     // Resolve and confine to the base dir (defends against path traversal).
