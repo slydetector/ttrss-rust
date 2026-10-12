@@ -213,7 +213,7 @@ IMAGE    := ttrss-rust
 TAG      ?= latest
 
 .PHONY: image
-image: ## build the docker image locally ($(IMAGE):$(TAG))
+image: web ## build the docker image locally ($(IMAGE):$(TAG)); web first — the React UI (tt-rss/web/) ships in the image
 	docker buildx build --provenance=false --sbom=false --load -t $(IMAGE):$(TAG) .
 
 .PHONY: image-push

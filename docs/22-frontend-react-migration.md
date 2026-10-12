@@ -116,9 +116,11 @@ known mitigation, and even that is a promise, not a guarantee.
 ## 3. Proposed shape of the new client
 
 - **Tooling**: Vite + React 18 (see decision 2 on TS). Build output =
-  `web/` **inside the existing docroot** (served at `/tt-rss/web/` next to
-  the classic UI — decision 5). Vite `base: '/tt-rss/web/'` so assets, the
-  PWA manifest, and the i18n catalog paths are absolute and correct.
+  `web/` **inside the existing docroot** (served at `<base>/web/` next to
+  the classic UI — decision 5). Vite `base: './'` (relative asset URLs): the
+  docroot is a frozen build artifact, so the app must work under any
+  `TTRSS_SELF_URL_PATH` — the base path cannot be baked in at build time.
+  The app's own XHRs are relative too (`../backend.php`, `csrf.json`).
 - **Transport**: `fetch` form-encoded POST to the same RPC endpoints
   (one ~40-line client module replacing `xhr`). The classic shell embeds
   `csrf_token` in PHP; the static React app gets it from a port-only
