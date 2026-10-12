@@ -310,3 +310,105 @@ known mitigation, and even that is a promise, not a guarantee.
    `/tt-rss/web/` serves the React SPA. Same server, same config, same RPC
    + session; the React client's RPC base is `../backend.php`. Cutover =
    make the base path serve the React app; rollback = delete the dir.
+
+## 8. Retrospective (2026-10-12): React usage + open items
+
+**Branch parked** (user decision 2026-10-12): not merged to main; main
+continues without the React port. Any non-React port fixes found during the
+phases are listed in §8.3 and tracked in `TODO.txt` for main.
+
+### 8.1 Is the port idiomatic React?
+
+Verdict: **the foundations are idiomatic React 19; the debt is in the
+periphery** (verification net + row-render perf), not the architecture.
+
+Kept:
+- strict TS, zero `any`, discriminated unions (dialog state), functional
+  `setState`, seq-based stale-response handling (30× `useCallback`, real
+  effect dep arrays)
+
+Parity pragmatism (spec-driven, **not** laziness — the classic UI is the
+spec and it emits server-rendered HTML):
+- 11× `dangerouslySetInnerHTML` — article content, dialog bodies,
+  empty-state boxes and plugin buttons arrive pre-rendered from the backend
+  (which the PHP emits); re-parsing them into React elements would be
+  re-implementing PHP
+- the `window.Plugins` / `window.Feeds` globals — the server-rendered
+  `onclick="Plugins.Note.edit(71)"` attributes reference them; the contract
+  is the HTML
+- post-render DOM passes (vidmute, shorten) — a direct port of the classic's
+  `HOOK_ARTICLE_RENDERED` chain (equally imperative in Dojo)
+- module-level bootstrap state in `api.ts` (csrf/theme/plugins) —
+  fetched-once config, not reactive state
+
+Real debt (ordered):
+1. **No tests, no lint** — 4k lines verified by hand only (the backend has
+   689 tests); a `react-hooks` eslint pass would have caught the `#notify`
+   sizing bug and the missing `flat` body class sooner
+2. **No `React.memo` + per-row closures + an unbounded accumulating
+   article buffer** (infinite scroll appends; every state change re-renders
+   all rows) — fine at 30 rows, degrades at 1000s; fix = `memo(Row)` +
+   stable per-id callbacks, measure before considering virtualization
+   (virtualizing changes scroll semantics the classic relies on)
+3. **`HeadlinesCtrl` god object** (~30 fields from `useHeadlines`) — works,
+   but every consumer re-renders on any field change; "works, watch it"
+4. **No `<StrictMode>`** — dropped early (dev double-fetch); cheap to re-add
+   behind a flag
+
+Opportunities, low urgency: view-level code splitting (`React.lazy` for
+`prefs.tsx` — single 286 kB bundle total), `useReducer` for the buffer
+(once test-covered), Suspense (only alongside lazy).
+
+Suggested increment order if the branch is revived: fix the `#notify`
+sizing bug → `memo(Row)` + measure → eslint → vitest for the pure logic
+(`api.ts` encoding, `i18n`, tree normalization) → `useReducer` → code-split
+prefs.
+
+### 8.2 Unacted "decisions to revisit" (per-phase, consolidated)
+
+Phase 2:
+- sticky headers, score UI, tags/labels editing, enclosures, vfeed grouping,
+  three-panel `.hl` view mode — the classic's row extras, not the core loop
+  (notes, hotkeys and enclosures-buttons arrived later via phases 3/5)
+
+Phase 3:
+- the article-cursor keys (n/p/r) — the app tracks the active article by
+  click only; the 3 `hotkeys_*` plugins block on this too
+
+Phase 4:
+- profile management (`Helpers.Profiles`), the theme CSS-customize dialog,
+  the digest preview dialog — the only prefs extras not covered
+- the reset flow toasts the raw `PREFS_NEED_RELOAD` string — kept because
+  that is exactly what the classic does
+- form fields carry no `id`/`aria-label` — same shape as the classic; a
+  cheap a11y pass is possible if it matters
+
+Phase 5:
+- `shorten_expanded` shortens via CSS max-height instead of the classic's
+  `.content-shrink-wrap` DOM manipulation — same visible behavior, less
+  code; trivially swappable for byte-parity
+- the 3 `hotkeys_*` plugins + the plugin prefs surfaces (af_psql_trgm tab,
+  share's "Unshare all" prefs section) — in-code `TODO(port)`
+
+Server (applies to main too):
+- index-less directories (e.g. `/tt-rss/themes`) answer 404, not Apache's
+  301→403 — kept deliberately; only directories **with** an `index.html`
+  get the trailing-slash 301 (`719422e`)
+
+### 8.3 Non-React port fixes on this branch — land on main
+
+Found while verifying the React UI; they are backend fixes independent of
+the React code. Tracked in `TODO.txt`.
+
+1. `Pref_Feeds::getfeedtree` honored the `search` param (PHP
+   `get_category_items` parity) — `5568a62`, `crates/ttrss/src/feeds.rs`
+2. feed-update tsvector language fallback now uses the owner's
+   `DEFAULT_SEARCH_LANGUAGE` pref before `simple` (PHP RSSUtils.php:381-384)
+   — `5568a62`, `crates/ttrss/src/updates.rs` + regression test in
+   `crates/ttrss/tests/fetch_one_feed.rs`
+3. `UserHelper::authenticate` parity: the stored auth module is the
+   **lowercased** plugin class name — `e985aa2`, `crates/ttrss/src/auth.rs`
+4. (optional, server-wide, not React-specific) the static handler 301s a
+   directory URL without a trailing slash to the slashed form (Apache
+   `mod_dir` parity; also fixes the classic's asset dirs) — `719422e`,
+   `crates/ttrss/src/http.rs`
