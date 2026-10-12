@@ -616,3 +616,114 @@ a.feed_title:hover { color: var(--accent); }
 	gap: 6px;
 	align-items: center;
 }
+
+/* --- phase 4: the Preferences view (classic prefs.php) --------------- */
+.prefsPage {
+	display: flex;
+	flex-direction: column;
+	height: 100vh;
+	background: var(--bg);
+	overflow-y: auto;
+	padding: 10px 16px 40px;
+}
+.prefsError { color: #8a1f1f; }
+.prefsHeader { margin-bottom: 10px; }
+.prefsHeader a { color: var(--fg-muted); }
+
+.prefsAccordion { display: flex; flex-direction: column; gap: 8px; }
+.accordionPane { background: var(--bg-pane); border: 1px solid var(--border); }
+.accordionTitle {
+	padding: 8px 12px;
+	font-weight: bold;
+	cursor: pointer;
+	user-select: none;
+	background: #eee;
+}
+.accordionTitle .material-icons { font-size: 16px; vertical-align: -3px; }
+.accordionPane.open .accordionTitle { background: #e2e2e2; }
+/* closed panes stay mounted (form state) but hidden */
+.accordionPane:not(.open) .accordionBody { display: none; }
+.accordionBody { padding: 12px; overflow-x: auto; }
+
+.prefsForm fieldset {
+	border: 1px solid var(--border);
+	margin: 0 0 12px;
+	padding: 8px 10px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.prefsForm label { color: var(--fg); }
+.prefsForm input[type="text"],
+.prefsForm input[type="password"],
+.prefsForm input[type="number"],
+.prefsForm input:not([type]),
+.prefsForm select,
+.prefsForm textarea {
+	font: inherit;
+	padding: 3px 6px;
+	border: 1px solid var(--border);
+	background: #fff;
+	max-width: 480px;
+}
+.prefsSelect { width: 220px; }
+.prefsTextarea { width: 500px; font-size: 12px; }
+.prefsForm hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
+.prefsSaveBar {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	padding-top: 8px;
+	border-top: 1px solid var(--border);
+}
+.prefsSaveBar button,
+.prefsForm > button {
+	font: inherit;
+	padding: 5px 12px;
+	border: 1px solid var(--border);
+	background: #f5f5f5;
+	cursor: pointer;
+}
+.prefsForm button:disabled { opacity: 0.6; cursor: default; }
+.alt-primary { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; }
+.alt-danger { color: #a02020 !important; }
+.alt-info { color: var(--accent) !important; text-decoration: none; }
+
+.help-text { font-size: 12px; }
+.text-muted { color: var(--fg-muted); }
+.text-center { text-align: center; }
+.text-error { color: #a02020; }
+.alert { padding: 8px 10px; margin: 0 0 12px; border: 1px solid var(--border); }
+.alert-info { background: #e2f0fb; color: #1f4d6e; border-color: #a0c8e0; }
+.alert-warning { background: #fbf3d5; color: #6e5a1f; border-color: #e0d0a0; }
+
+.prefsSubTabs { display: flex; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--border); }
+.subTab {
+	font: inherit;
+	padding: 6px 14px;
+	border: 1px solid transparent;
+	border-bottom: none;
+	background: transparent;
+	cursor: pointer;
+	color: var(--fg-muted);
+}
+.subTab.active { background: var(--bg-pane); border-color: var(--border); color: var(--fg); }
+
+.appPasswordList { border-collapse: collapse; width: 100%; max-width: 640px; margin-bottom: 8px; }
+.appPasswordList th, .appPasswordList td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--border); }
+.appPasswordList th { color: var(--fg-muted); font-weight: normal; }
+
+.prefsPluginList { list-style: none; margin: 0; padding: 0; max-width: 720px; }
+.prefsPluginList .pluginRow {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 4px;
+	border-bottom: 1px solid var(--border);
+}
+.prefsPluginList .pluginRow .name { font-weight: bold; }
+.prefsPluginList .pluginRow .description { flex: 1; }
+.prefsPluginList .pluginRow .version { font-size: 11px; }
+.prefsPluginList .pluginRow.system .description { color: var(--fg-muted); }
+
+.otpQr { width: 25%; display: block; margin-bottom: 10px; }

@@ -70,6 +70,7 @@ pub fn build_router(state: &AppState) -> Router<AppState> {
         .route("/public.php", get(public_handler).post(public_handler))
         .route("/backend.php", get(rpc::handler).post(rpc::handler))
         .route("/web/csrf.json", get(web_csrf))
+        .route("/web/prefs.json", get(web_prefs))
         .route("/api/index.php", post(api::handler))
         // M5a.1: the tt-rss-android client POSTs to the bare directory URL
         // (`<ttrss_url>/api/`); Apache resolves it to `api/index.php` via
@@ -141,6 +142,36 @@ async fn web_csrf(Extension(sess): Extension<session::Sess>) -> Response {
         json,
     )
         .into_response()
+}
+
+/// GET `/web/prefs.json` — the React UI (docs/22, phase 4) Prefs bootstrap:
+/// every value + option list the settings view renders (the classic shell
+/// gets the same data server-rendered; see [`crate::pref_ui::prefs_boot`]).
+/// Session required — 401 when logged out, like the other `/web/` routes.
+async fn web_prefs(
+    State(state): State<AppState>,
+    Extension(sess): Extension<session::Sess>,
+) -> Response {
+    if !sess.data().is_logged_in() {
+        return (
+            StatusCode::UNAUTHORIZED,
+            [(header::CONTENT_TYPE, "application/json; charset=UTF-8")],
+            "{}",
+        )
+            .into_response();
+    }
+    match crate::pref_ui::prefs_boot(&state, &sess).await {
+        Ok(json) => (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json; charset=UTF-8")],
+            json.to_string(),
+        )
+            .into_response(),
+        Err(e) => {
+            tracing::error!("prefs.json: {e}");
+            (StatusCode::INTERNAL_SERVER_ERROR, "{}").into_response()
+        }
+    }
 }
 
 /// GET `/` and `/index.php` — the authenticated SPA shell, or the login page

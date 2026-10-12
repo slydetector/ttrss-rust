@@ -233,12 +233,11 @@ pub async fn preview_digest(state: &AppState, sess: &Sess) -> Value {
     crate::digest::prepare_headlines_digest(state, uid, 1, 16, &self_url).await
 }
 
-/// `Pref_Prefs::appPasswordList` (the private renderer shared by
-/// `generateAppPassword` and `deleteAppPasswords`): the user's app-password
-/// table (ordered by title) rendered as the Dojo UI the SPA injects into
-/// `app_passwords_holder`. Titles are html-escaped; dates go through
-/// `make_local_datetime` (a `NULL` `last_used` renders as "Never").
-pub async fn app_password_list(state: &AppState, sess: &Sess) -> Result<String, sqlx::Error> {
+/// The user's app-password rows (ordered by title) as JSON — the row shape
+/// both `app_password_list` (the HTML the classic UI injects) and the React
+/// bootstrap (`web/prefs.json`) need. Titles are html-escaped; dates go
+/// through `make_local_datetime` (a `NULL` `last_used` renders as "Never").
+pub async fn app_passwords_json(state: &AppState, sess: &Sess) -> Result<Vec<Value>, sqlx::Error> {
     let pool = state.db.pool();
     let uid = sess.data().uid().unwrap_or(0) as i32;
     let ctx = TzCtx::for_session(state, &sess.data()).await;
@@ -263,6 +262,15 @@ pub async fn app_password_list(state: &AppState, sess: &Sess) -> Result<String, 
             "last_used": make_local_datetime(last_used.as_deref(), false, &ctx),
         }));
     }
+    Ok(passwords)
+}
+
+/// `Pref_Prefs::appPasswordList` (the private renderer shared by
+/// `generateAppPassword` and `deleteAppPasswords`): the user's app-password
+/// table (ordered by title) rendered as the Dojo UI the SPA injects into
+/// `app_passwords_holder`.
+pub async fn app_password_list(state: &AppState, sess: &Sess) -> Result<String, sqlx::Error> {
+    let passwords = app_passwords_json(state, sess).await?;
 
     let mut map: Map<String, Value> = Map::new();
     map.insert("passwords".into(), Value::Array(passwords));

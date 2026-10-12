@@ -58,3 +58,33 @@ export async function rpc<T = unknown>(
 	if (!res.ok) throw new Error(`rpc ${op}/${method} failed: HTTP ${res.status}`);
 	return (await res.json()) as T;
 }
+
+/** Same wire protocol as [`rpc`], but returns the raw body — for the
+    text/html methods (e.g. `Pref_Prefs::saveconfig` returns the plain
+    message `PREFS_NEED_RELOAD` / "The configuration was saved."; the
+    classic's `xhr.post` reads the body as text). */
+export async function rpcText(
+	op: string,
+	method: string,
+	params: RpcParams = {},
+): Promise<string> {
+	const body = new URLSearchParams();
+	body.set("op", op);
+	body.set("method", method);
+	for (const [key, value] of Object.entries(params)) {
+		if (value === null || value === undefined) continue;
+		if (Array.isArray(value)) for (const v of value) body.append(key, String(v));
+		else body.set(key, String(value));
+	}
+	body.set("csrf_token", csrf);
+	body.set("seq", String(++seq));
+
+	const res = await fetch(BACKEND, {
+		method: "POST",
+		credentials: "same-origin",
+		headers: {"Content-Type": "application/x-www-form-urlencoded"},
+		body,
+	});
+	if (!res.ok) throw new Error(`rpc ${op}/${method} failed: HTTP ${res.status}`);
+	return res.text();
+}

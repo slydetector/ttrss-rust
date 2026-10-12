@@ -223,6 +223,34 @@ known mitigation, and even that is a promise, not a guarantee.
    step (PHP RSSUtils.php:381-384) — fixed + regression-tested.
 4. **Prefs** — tabs + forms (the largest *surface* area, lowest
    complexity).
+   **DONE** (this branch): the classic `prefs.php` as a full-area view
+   (`qmcPrefs`, "Exit preferences" returns) over a new bootstrap
+   `web/prefs.json` (pref sections + options: languages/themes/timezones/
+   intervals/ts-languages, auth block: personal data, app passwords, OTP).
+   Three accordion panes (closed panes stay mounted — the dojo accordion
+   hides via CSS, so unsaved form state survives pane switches):
+   - *Personal data / Authentication*: subtabs — personal data
+     (`changepersonaldata`), password (`changepassword`), app passwords
+     (`generateapppassword` with the prompt + plaintext toast,
+     `deleteapppasswords` with confirm), OTP enable/disable
+     (`otpenable`/`otpdisable` with the password+code validation).
+   - *Preferences*: the whole pref list from the bootstrap, section
+     fieldsets (General/Feeds/Articles/Digest/Advanced/Debugging), controls
+     rendered per pref name (selects for the option-listed prefs, textareas,
+     the SSL-cert register/clear, the digest time) — `saveconfig`/
+     `resetconfig` with the `PREFS_NEED_RELOAD` bootstrap-refetch path
+     (theme/language change) and the boolean-prefs defaulting.
+   - *Plugins*: `getpluginslist` checkbox list (system plugins
+     disabled/checked, per-row version + more-info), `setplugins`
+     ("Enable selected" + the classic's reload confirm).
+   Deferred (documented in-code as later-phase): profile management
+   (`Helpers.Profiles`), the theme CSS customize dialog, the digest
+   preview dialog. Verified in a real browser (MCP chrome): personal-data
+   save (DB-verified), app-password generate/list/remove (DB-verified),
+   password change + login with the new password + revert, a settings
+   save (DB-verified `DEFAULT_UPDATE_INTERVAL`), reset-to-defaults
+   (overrides wiped, form re-seeded), OTP tab, plugins list, pane-state
+   survival, the main shell intact after exit.
 5. **Themes (4 remaining) + plugin JS** — visual parity, then the 8
    shipped plugins.
 6. **Parity pass + cutover** — `diff_rpc_surface`, browser parity

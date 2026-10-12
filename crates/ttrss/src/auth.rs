@@ -260,6 +260,9 @@ pub fn build_login_session(
     data.set("last_login_update", Value::Int(now));
     data.set("ip_address", Value::Bytes(ip_address.as_bytes().to_vec()));
     data.set("csrf_token", Value::Bytes(random_hex(16).into_bytes()));
+    // PHP stores the plugin's lowercased class name
+    // (`UserHelper::authenticate`: `$auth_module = strtolower($plugin::class)`).
+    let auth_module = auth_module.to_lowercase();
     data.set("auth_module", Value::Bytes(auth_module.as_bytes().to_vec()));
     data.set("name", Value::Bytes(login.as_bytes().to_vec()));
     data.set("access_level", Value::Int(access_level as i64));

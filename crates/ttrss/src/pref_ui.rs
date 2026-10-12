@@ -13,6 +13,7 @@
 
 use minijinja::Environment;
 use serde_json::{Value, json};
+use sqlx::Row;
 
 use crate::AppState;
 use crate::controls;
@@ -727,6 +728,146 @@ pub async fn index(state: &AppState, sess: &Sess) -> Result<String, sqlx::Error>
         }))
         .map_err(sqlx::Error::config)?;
     Ok(rendered)
+}
+
+/// `GET <base>/web/prefs.json` — the React UI (docs/22, phase 4) bootstrap:
+/// everything the Prefs view renders, in one JSON document. The classic
+/// shell gets this data server-rendered into `index`/`index_auth`; the
+/// static React app has no PHP, so it fetches it here (the same pattern as
+/// `web/csrf.json`). Additive — no classic-UI surface exists at this path.
+pub async fn prefs_boot(state: &AppState, sess: &Sess) -> Result<Value, sqlx::Error> {
+    let pool = state.db.pool();
+    let data = sess.data();
+    let uid = data.uid().unwrap_or(0);
+    let profile = data.profile().map(|p| p as i32);
+
+    let rows = prefs::load_rows(&state.db, uid, profile).await;
+    let all = prefs::get_all(&rows, profile);
+
+    // The same static option sources the HTML renderer uses.
+    let ctx = RenderCtx {
+        translations: get_translations()
+            .into_iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect(),
+        intervals: update_intervals_nodefault()
+            .into_iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect(),
+        timezones: timezone_options(),
+        ts_languages: crate::feeds::get_ts_languages(pool).await,
+        theme_opts: theme_options(state),
+        force_purge: state.config.force_article_purge,
+        server_time: chrono::Local::now().format("%H:%M").to_string(),
+    };
+
+    // The sections in `pref_item_map` order, with the raw string values the
+    // classic form would put in the inputs (the client applies the same
+    // per-name control logic as `index_prefs_list`).
+    let mut sections: Vec<Value> = Vec::new();
+    let mut boolean_prefs: Vec<String> = Vec::new();
+    for (title, pref_names) in pref_item_map() {
+        let mut items: Vec<Value> = Vec::new();
+        for name in pref_names {
+            if name == BLOCK_SEPARATOR {
+                if profile.is_none() {
+                    items.push(json!({ "kind": "sep" }));
+                }
+                continue;
+            }
+            if profile.is_some() && prefs::PROFILE_BLACKLIST.contains(&name) {
+                continue;
+            }
+            let Some((_, pref, ty)) = all.iter().find(|(n, _, _)| n == name) else {
+                continue;
+            };
+            let (short_desc, help) = pref_help_lookup(name);
+            if short_desc.is_empty() {
+                continue;
+            }
+            if *ty == prefs::Type::Bool {
+                boolean_prefs.push(name.to_string());
+            }
+            items.push(json!({
+                "kind": "field",
+                "name": name,
+                "type": match ty {
+                    prefs::Type::Bool => "bool",
+                    prefs::Type::Int => "int",
+                    prefs::Type::Str => "str",
+                },
+                "value": pref.as_str(),
+                "short_desc": __(short_desc),
+                "help_text": help.map(__).filter(|s| !s.is_empty()),
+            }));
+        }
+        sections.push(json!({ "title": __(title), "items": items }));
+    }
+
+    let auth_module = data.get_str("auth_module").unwrap_or("auth_internal");
+    let auth_internal = auth_module == "auth_internal";
+    let (full_name, email): (String, String) =
+        match sqlx::query("SELECT full_name, email FROM ttrss_users WHERE id = $1")
+            .bind(uid)
+            .fetch_optional(pool)
+            .await?
+        {
+            Some(r) => (
+                r.get::<Option<String>, _>(0).unwrap_or_default(),
+                r.get::<Option<String>, _>(1).unwrap_or_default(),
+            ),
+            None => (String::new(), String::new()),
+        };
+
+    let otp_enabled = otp::is_otp_enabled(pool, uid).await?;
+    let (otp_secret, otp_qrcode) = if auth_internal && !otp_enabled {
+        let secret = otp::get_otp_secret(pool, uid, false)
+            .await?
+            .unwrap_or_default();
+        let otpurl = format!(
+            "otpauth://totp/{}?secret={}&issuer={}",
+            urlencoding::encode(data.name().unwrap_or("")),
+            urlencoding::encode(&secret),
+            urlencoding::encode("Tiny Tiny RSS")
+        );
+        (
+            Some(otp::format_otp_secret(&secret)),
+            otp::otp_qrcode_data_uri(&otpurl),
+        )
+    } else {
+        (None, None)
+    };
+
+    // `ttrss_users.access_level >= UserHelper::ACCESS_LEVEL_ADMIN` (10).
+    let is_admin = data.access_level().unwrap_or(0) >= 10;
+
+    Ok(json!({
+        "sections": sections,
+        "boolean_prefs": boolean_prefs,
+        "options": {
+            "languages": ctx.translations,
+            "timezones": ctx.timezones,
+            "themes": ctx.theme_opts,
+            "intervals": ctx.intervals,
+            "ts_languages": ctx.ts_languages,
+        },
+        "server_time": ctx.server_time,
+        "force_purge": ctx.force_purge,
+        "profile": profile,
+        "is_admin": is_admin,
+        "auth": {
+            "module": auth_module,
+            "internal": auth_internal,
+            "full_name": full_name,
+            "email": email,
+            "otp": {
+                "enabled": otp_enabled,
+                "secret": otp_secret,
+                "qrcode": otp_qrcode,
+            },
+            "app_passwords": settings::app_passwords_json(state, sess).await?,
+        },
+    }))
 }
 /// `Pref_Prefs::index_auth`: the Personal/Authentication tab — a Dojo
 /// `TabContainer` with the "Personal data", "Password", "App passwords" and

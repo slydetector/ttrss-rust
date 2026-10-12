@@ -10,6 +10,7 @@ import {FeedTree} from "./components/FeedTree";
 import {Toolbar} from "./components/Toolbar";
 import {useHeadlines, HeadlinesToolbarSection, HeadlinesToolbarForm, HeadlinesFrame} from "./components/Headlines";
 import {SubscribeDialog, EditFeedDialog, SearchDialog, FilterFeedsDialog, HotkeyHelpDialog} from "./dialogs";
+import {PrefsView} from "./prefs";
 import {loadHotkeyMap, useHotkeys, type HotkeyMap} from "./hotkeys";
 import {stepFeed} from "./feeds";
 import {Notify, notify, NOTIFY_INFO} from "./notify";
@@ -33,6 +34,7 @@ export default function App() {
 	// the classic's Feeds._search_query / _filter_query
 	const [search, setSearch] = useState<{query: string; search_language: string} | null>(null);
 	const [filter, setFilter] = useState("");
+	const [view, setView] = useState<"index" | "prefs">("index");
 	const [dialog, setDialog] = useState<
 		| {kind: "subscribe"}
 		| {kind: "edit"; feedId: number}
@@ -162,6 +164,11 @@ export default function App() {
 				f.remove();
 				return;
 			}
+			case "qmcPrefs":
+				// prefs.php — the classic's separate page; the React app
+				// renders it as a full-area view (phase 4).
+				setView("prefs");
+				return;
 			case "qmcSearch":
 				setDialog({kind: "search"});
 				return;
@@ -285,6 +292,14 @@ export default function App() {
 	} else {
 		center = <HeadlinesFrame ctrl={headlines} />;
 	}
+
+	if (view === "prefs")
+		return (
+			<>
+				<Notify />
+				<PrefsView onExit={() => setView("index")} />
+			</>
+		);
 
 	return (
 		<>
