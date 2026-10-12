@@ -159,3 +159,43 @@ export function iconSrc(icon: string): string {
 }
 
 export {rootOf};
+
+/** The classic's FeedTree.getNextFeed / getPreviousFeed — the next/previous
+    visible row in tree order (children only when their category is expanded;
+    the first top-level item — Special Feeds — is skipped on wrap, like the
+    reference's "restart from 0" and "i > 0" bounds). */
+export function stepFeed(
+	doc: FeedTreeDoc,
+	expanded: Set<string>,
+	current: Selection,
+	dir: 1 | -1,
+	unreadOnly: boolean,
+): Selection | null {
+	const vis: FeedNode[] = [];
+	const push = (n: FeedNode) => {
+		vis.push(n);
+		if (n.type === "category" && n.items && expanded.has(n.id)) for (const c of n.items) push(c);
+	};
+	for (const t of doc.items) push(t);
+
+	const sel = (n: FeedNode): Selection => ({
+		feed: n.bare_id,
+		is_cat: n.type === "category",
+	});
+	const ok = (n: FeedNode) => !unreadOnly || n.unread > 0;
+
+	const start = current
+		? vis.findIndex((n) => n.id === `${current.is_cat ? "CAT" : "FEED"}:${current.feed}`)
+		: -1;
+
+	if (dir === 1) {
+		// forward, then wrap skipping index 0 (the classic's restart)
+		for (let i = start + 1; i < vis.length; i++) if (ok(vis[i])) return sel(vis[i]);
+		for (let i = 1; i < vis.length; i++) if (ok(vis[i])) return sel(vis[i]);
+		return null;
+	}
+	// backward, then wrap from the bottom (the classic's restart at length)
+	for (let i = start - 1; i > 0; i--) if (ok(vis[i])) return sel(vis[i]);
+	for (let i = vis.length - 1; i > 0; i--) if (ok(vis[i])) return sel(vis[i]);
+	return null;
+}

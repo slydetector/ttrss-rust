@@ -41,6 +41,10 @@ interface Props {
 	refreshCounters: () => void;
 	/** gate: only load once the csrf bootstrap has completed */
 	enabled: boolean;
+	/* an active search (the classic's Feeds._search_query) */
+	search: {query: string; search_language: string} | null;
+	/* the classic's cancelSearch — App clears the query, the view re-runs */
+	cancelSearch: () => void;
 }
 
 /** The select-articles dropdown actions (renderToolbar's switch), batch
@@ -103,6 +107,8 @@ export interface HeadlinesCtrl {
 	catchupCurrent: (mode: string) => void;
 	selCount: number;
 	isArchive: boolean;
+	search: {query: string; search_language: string} | null;
+	cancelSearch: () => void;
 	selActions: ReturnType<typeof useSelActions>;
 	onScroll: () => void;
 	onHeaderClick: (a: ArticleView) => void;
@@ -119,7 +125,7 @@ export interface HeadlinesCtrl {
 /** All headlines state/actions, shared between the toolbar section and
     the article frame (the classic splits these across App/Feeds/Headlines
     globals). */
-export function useHeadlines({selected, onNewCounters, openFeed, refreshCounters, enabled}: Props): HeadlinesCtrl {
+export function useHeadlines({selected, onNewCounters, openFeed, refreshCounters, enabled, search, cancelSearch}: Props): HeadlinesCtrl {
 	const [buf, setBuf] = useState<Buffer | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -156,6 +162,8 @@ export function useHeadlines({selected, onNewCounters, openFeed, refreshCounters
 					cat: selected.is_cat,
 					view_mode: viewMode,
 					order_by: orderBy,
+					query: search?.query,
+					search_language: search?.search_language,
 					skip: opts.skip ?? 0,
 					fid: opts.append ? buf?.first_id : undefined,
 					m,
@@ -210,7 +218,7 @@ export function useHeadlines({selected, onNewCounters, openFeed, refreshCounters
 				}
 			}
 		},
-		[selected, viewMode, orderBy],
+		[selected, viewMode, orderBy, search],
 	);
 
 	// selection change → fresh load (only once the csrf bootstrap is done)
@@ -421,6 +429,8 @@ export function useHeadlines({selected, onNewCounters, openFeed, refreshCounters
 		catchupCurrent,
 		selCount,
 		isArchive,
+		search,
+		cancelSearch,
 		selActions,
 		onScroll,
 		onHeaderClick,
@@ -465,6 +475,14 @@ export function HeadlinesToolbarSection({ctrl}: {ctrl: HeadlinesCtrl}) {
 							</i>
 						)}
 					</>
+				)}
+				{ctrl.search && (
+					<span className="searchChip">
+						{__("Search results")}
+						<a className="linkBtn" onClick={ctrl.cancelSearch}>
+							{__("Cancel search")}
+						</a>
+					</span>
 				)}
 				{ctrl.loading && !ctrl.hasBuffer && <span className="thLoading">…</span>}
 			</span>

@@ -21,6 +21,8 @@ interface Props {
 	onToggle: (id: string) => void;
 	onSelect: (feed: number, is_cat: boolean) => void;
 	onNewCounters: (counters: CounterEntry[]) => void;
+	/** `CommonDialogs.editFeed` — the classic's edit-feed dialog */
+	onEditFeed: (feedId: number) => void;
 }
 
 interface TreeCtx {
@@ -28,11 +30,12 @@ interface TreeCtx {
 	onToggle: (id: string) => void;
 	onSelect: (feed: number, is_cat: boolean) => void;
 	openMenu: (e: React.MouseEvent, node: FeedNode) => void;
+	onEditFeed: (feedId: number) => void;
 }
 
 const Ctx = createContext<TreeCtx | null>(null);
 
-export function FeedTree({doc, expanded, selected, onToggle, onSelect, onNewCounters}: Props) {
+export function FeedTree({doc, expanded, selected, onToggle, onSelect, onNewCounters, onEditFeed}: Props) {
 	const [menu, setMenu] = useState<{x: number; y: number; node: FeedNode} | null>(null);
 
 	// Mark as read — the classic's RPC/catchupFeed (tt-rss/js/Feeds.js
@@ -84,8 +87,8 @@ export function FeedTree({doc, expanded, selected, onToggle, onSelect, onNewCoun
 	}, [menu]);
 
 	const ctx = useMemo<TreeCtx>(
-		() => ({expanded, onToggle, onSelect, openMenu}),
-		[expanded, onToggle, onSelect],
+		() => ({expanded, onToggle, onSelect, openMenu, onEditFeed}),
+		[expanded, onToggle, onSelect, onEditFeed],
 	);
 
 	const selectedId = selected
@@ -114,6 +117,7 @@ export function FeedTree({doc, expanded, selected, onToggle, onSelect, onNewCoun
 									closeMenu();
 								},
 								close: closeMenu,
+								edit: onEditFeed,
 							})}
 						</div>
 					</>
@@ -205,6 +209,7 @@ interface MenuActions {
 	postOpen: (method: string, feed: number) => void;
 	collapse: () => void;
 	close: () => void;
+	edit: (feedId: number) => void;
 }
 
 /** _initContextMenus: regular feed / special feed / category / special cat. */
@@ -220,7 +225,7 @@ function menuItems(node: FeedNode, a: MenuActions): React.ReactNode[] {
 	if (node.type === "feed") {
 		if (node.bare_id > 0) {
 			item(__("Mark as read"), () => {a.catchup(node.bare_id, false); a.close();}, "mr");
-			item(__("Edit feed"), () => {notify(`${__("Edit feed")}: ${__("implemented in a later phase")}`, 1); a.close();}, "ef");
+			item(__("Edit feed"), () => {a.edit(node.bare_id); a.close();}, "ef");
 			item(__("Open site"), () => {a.postOpen("opensite", node.bare_id); a.close();}, "os");
 			items.push(<div key="sep" className="menuSep"></div>);
 			item(__("Debug feed"), () => {a.postOpen("updatedebugger", node.bare_id); a.close();}, "df");

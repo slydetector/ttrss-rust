@@ -65,6 +65,9 @@ export interface ViewQuery {
 	fid?: number;
 	/** "ForceUpdate" → bump the feed's last_updated (re-fetch) */
 	m?: string;
+	/** an active search (Feeds._search_query) */
+	query?: string;
+	search_language?: string;
 }
 
 /** `op=Feeds method=view` — the headlines list. */
@@ -77,6 +80,8 @@ export function viewHeadlines(q: ViewQuery): Promise<ViewReply> {
 		skip: q.skip ?? 0,
 		fid: q.fid,
 		m: q.m,
+		query: q.query,
+		search_language: q.search_language,
 	});
 }
 

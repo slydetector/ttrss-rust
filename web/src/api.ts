@@ -8,14 +8,19 @@
  */
 const BACKEND = "../backend.php";
 
-let csrfToken = "";
+let csrf = "";
+
+/** the session csrf token (set by initCsrf) — for non-`rpc` requests */
+export function csrfToken(): string {
+	return csrf;
+}
 
 /** Fetch the session's csrf token; call once before any mutating RPC. */
 export async function initCsrf(): Promise<void> {
 	const res = await fetch("csrf.json", {credentials: "same-origin"});
 	if (!res.ok) throw new Error(`csrf bootstrap failed: HTTP ${res.status}`);
 	const data = (await res.json()) as {csrf_token: string};
-	csrfToken = data.csrf_token;
+	csrf = data.csrf_token;
 }
 
 /** Scalar values encode as-is; arrays append one form field per element
@@ -41,7 +46,7 @@ export async function rpc<T = unknown>(
 		if (Array.isArray(value)) for (const v of value) body.append(key, String(v));
 		else body.set(key, String(value));
 	}
-	body.set("csrf_token", csrfToken);
+	body.set("csrf_token", csrf);
 	body.set("seq", String(++seq));
 
 	const res = await fetch(BACKEND, {

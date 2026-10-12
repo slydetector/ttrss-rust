@@ -57,6 +57,7 @@ export function Toolbar({onAction, center}: Props) {
 							{item(__("Subscribe to feed..."), "qmcAddFeed", "af")}
 							{item(__("Edit this feed..."), "qmcEditFeed", "ef")}
 							{item(__("Unsubscribe"), "qmcRemoveFeed", "rf")}
+							{item(__("Mark all feeds as read"), "qmcCatchupAll", "ca")}
 							<div className="menuSep"></div>
 							{item(__("Keyboard shortcuts help"), "qmcHKhelp", "hk")}
 							<div className="menuSep"></div>

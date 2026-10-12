@@ -197,6 +197,28 @@ known mitigation, and even that is a promise, not a guarantee.
    vfeed grouping, keyboard hotkeys, three-panel `.hl` view mode.
 3. **Dialogs + toolbar** — subscribe/edit/filter/label dialogs,
    toolbar actions, hotkeys.
+   **DONE** (this branch): the four dialogs over their bootstrap RPCs —
+   `Feeds::subscribeToFeed`/`add` (subscribe: URL, server-rendered
+   category select, update interval, auth; result codes 0–8 with the
+   classic's messages, the multi-feed picker), `Pref_Feeds::editfeed`
+   (edit: title/URL/site/category/lang/intervals/purge/auth + Unsubscribe
+   with confirm), `Feeds::search` (article search: query + language, the
+   active search persists across feed switches like the classic and shows
+   "Search results: … / Cancel search" in the toolbar), and the feed-tree
+   filter (`getfeedtree` `search` param). All toolbar ☰ actions wired
+   (same item set as index.php). The hotkey engine mirrors App.js
+   (server map from `RPC/sanityCheck`, prefix sequences, #cmdline
+   indicator): feed navigation (j/k/J/K), goto (g a/f/s/p/r), s/S/u
+   toggles on the active article, select_* , `/` search, `\` cancel,
+   `?` help, `Q` catchup-all, f s/e/q feed ops, x collapse.
+   Deferred (documented in-code as later-phase): the article cursor keys
+   (n/p/r) — the v1 shell tracks the active article by click only.
+   Verified in a real browser (MCP chrome): full subscribe round trip
+   (live add + the 404 error path), search with results + persistence +
+   cancel, tree filter set/clear, every hotkey path above, context-menu
+   edit/unsubscribe. This phase also found a port bug: the feed-update
+   tsvector language fallback skipped the `DEFAULT_SEARCH_LANGUAGE` pref
+   step (PHP RSSUtils.php:381-384) — fixed + regression-tested.
 4. **Prefs** — tabs + forms (the largest *surface* area, lowest
    complexity).
 5. **Themes (4 remaining) + plugin JS** — visual parity, then the 8

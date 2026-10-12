@@ -473,3 +473,146 @@ a.feed_title:hover { color: var(--accent); }
 	border: 1px solid var(--border);
 	padding: 10px 16px;
 }
+
+/* --- dialogs (the classic fox.SingleUseDialog look) ------------------- */
+.dialogBackdrop {
+	position: fixed;
+	inset: 0;
+	background: rgba(0, 0, 0, 0.35);
+	z-index: 110;
+}
+
+.dialog {
+	position: fixed;
+	left: 50%;
+	top: 15%;
+	transform: translateX(-50%);
+	z-index: 120;
+	min-width: 420px;
+	max-width: 640px;
+	max-height: 75vh;
+	overflow: auto;
+	background: var(--bg-pane);
+	border: 1px solid var(--border);
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+	border-radius: 3px;
+}
+
+.dialogHeader {
+	padding: 8px 14px;
+	font-weight: bold;
+	border-bottom: 1px solid var(--border);
+	background: rgba(37, 122, 167, 0.12);
+}
+
+.dialogBody { padding: 12px 14px; }
+
+.dialogField {
+	margin: 8px 0;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+.dialogField label { min-width: 7em; }
+.dialogField input[type="text"], .dialogField input[type="search"],
+.dialogField input[type="password"], .dialogField input:not([type]) {
+	flex: 1;
+	min-width: 16em;
+	padding: 4px 6px;
+	border: 1px solid var(--border);
+	border-radius: 3px;
+}
+.dialogField input.wide { font-size: 16px; width: 100%; flex-basis: 100%; }
+.dialogField select {
+	padding: 3px 6px;
+	border: 1px solid var(--border);
+	border-radius: 3px;
+	background: var(--bg-pane);
+}
+.dialogField .checkbox { display: flex; gap: 6px; align-items: center; min-width: 0; }
+.dialogField .serverSelect select { margin-left: 0; }
+
+.dialogHr { border: none; border-top: 1px solid var(--border); margin: 10px 0; }
+.dialogNarrow { max-width: 34em; }
+.dialogAlert {
+	padding: 8px 10px;
+	margin: 6px 0;
+	border-radius: 3px;
+	font-size: 13px;
+}
+.dialogAlert.alert-danger { background: #fbe0e0; color: #8a1f1f; border: 1px solid #e0a0a0; }
+.dialogAlert.alert-info { background: #e2f0fb; color: #1f4d6e; border: 1px solid #a0c8e0; }
+.dialogAlert .multiFeedSelect { display: block; width: 100%; margin-top: 6px; }
+.dialogError { color: #c62828; cursor: help; }
+
+.dialogTabs { display: flex; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
+.dialogTab {
+	padding: 6px 14px;
+	cursor: pointer;
+	border: 1px solid transparent;
+	border-bottom: none;
+	margin-bottom: -1px;
+}
+.dialogTab.active {
+	background: var(--bg-pane);
+	border-color: var(--border);
+	font-weight: bold;
+}
+
+.dialogFooter {
+	display: flex;
+	gap: 8px;
+	margin-top: 14px;
+	padding-top: 10px;
+	border-top: 1px solid var(--border);
+	align-items: center;
+}
+.dialogFooter .spacer { flex: 1; }
+.dialogBtn {
+	border: 1px solid var(--border);
+	border-radius: 3px;
+	background: var(--bg-pane);
+	padding: 5px 16px;
+	cursor: pointer;
+}
+.dialogBtn.primary { background: var(--accent, #257aa7); color: #fff; border-color: var(--accent, #257aa7); }
+.dialogHelp { margin-right: auto; }
+.dialogLoading { color: #777; padding: 12px 0; }
+.linkBtn {
+	background: none;
+	border: none;
+	color: var(--accent, #257aa7);
+	cursor: pointer;
+	padding: 0;
+	text-decoration: underline;
+}
+
+.hotkeyHelp { font-size: 13px; }
+.hotkeyHelp table { border-collapse: collapse; width: 100%; }
+.hotkeyHelp td, .hotkeyHelp th { border: 1px solid var(--border); padding: 3px 8px; }
+
+/* the classic's #cmdline hotkey-prefix indicator */
+#cmdline {
+	position: fixed;
+	left: 5px;
+	bottom: 5px;
+	z-index: 130;
+	font-size: 11px;
+	font-weight: bold;
+	color: #555;
+	background: white;
+	padding: 2px 8px;
+	border: 1px solid var(--border);
+	border-radius: 3px;
+}
+
+/* the active-search chip in the headlines toolbar */
+.searchChip {
+	margin-left: 10px;
+	font-size: 12px;
+	color: var(--accent, #257aa7);
+	display: inline-flex;
+	gap: 6px;
+	align-items: center;
+}
