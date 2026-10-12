@@ -115,10 +115,10 @@ known mitigation, and even that is a promise, not a guarantee.
 
 ## 3. Proposed shape of the new client
 
-- **Tooling**: Vite + React 18 (TS optional — the codebase has no TS
-  tradition; plain JSX keeps the diff reviewable). Build output = a docroot
-  (e.g. `web/` in the repo → `ttrss-rust-web` docroot) served by the port
-  unchanged (it serves any docroot byte-for-byte).
+- **Tooling**: Vite + React 18 (see decision 2 on TS). Build output =
+  `web/` **inside the existing docroot** (served at `/tt-rss/web/` next to
+  the classic UI — decision 5). Vite `base: '/tt-rss/web/'` so assets, the
+  PWA manifest, and the i18n catalog paths are absolute and correct.
 - **Transport**: `fetch` form-encoded POST to the same RPC endpoints
   (one ~40-line client module replacing `xhr`).
 - **State**: no Redux. The feed tree + counters are server-driven JSON;
@@ -170,12 +170,17 @@ known mitigation, and even that is a promise, not a guarantee.
    (`docs/07`), flip the default docroot, keep the old one served at a
    path for rollback.
 
-## 7. Open questions (need a decision before phase 0)
+## 7. Decisions (2026-10-11)
 
-1. **Target scope**: full parity (phase 6) or a v1 (through phase 3) to
-   judge?
-2. **TypeScript**: in or out? (my lean: out, to keep reviewable and
-   idiomatic with the codebase.)
-3. **Plugin JS**: port the 8 shipped plugins (my lean) vs. break + document?
-4. **Themes at v1**: one theme (light, my lean) vs. all 5 from day one?
-5. **Naming/docroot**: `web/` source dir + `ttrss-rust-web` docroot — fine?
+1. **Target scope**: **v1 first** (phases 0–3: shell, feed tree, headlines,
+   dialogs/toolbar + hotkeys) to judge feasibility and feel; full parity
+   (phases 4–6) after the v1 verdict.
+2. **TypeScript**: pending (lean: out — plain JSX, reviewable against the
+   reference, no TS tradition in the repo).
+3. **Plugin JS**: **port** the 8 shipped plugins (after v1; small set).
+4. **Themes at v1**: **one** (light); the other 4 in the parity phase.
+5. **Coexistence**: the React build lives **inside the same docroot** as a
+   subdirectory — `/tt-rss/` serves the frozen classic Dojo UI byte-for-byte,
+   `/tt-rss/web/` serves the React SPA. Same server, same config, same RPC
+   + session; the React client's RPC base is `../backend.php`. Cutover =
+   make the base path serve the React app; rollback = delete the dir.
