@@ -19,6 +19,7 @@ pub mod cache_starred_images;
 pub mod hotkeys_force_top;
 pub mod hotkeys_noscroll;
 pub mod hotkeys_swap_jk;
+pub mod mailer_smtp;
 pub mod no_iframes;
 pub mod note;
 pub mod nsfw;
@@ -159,6 +160,16 @@ const PLUGIN_META: &[(&str, &str, bool, bool, &str, &str, &str, &str)] = &[
         "fox",
         "Swap j and k hotkeys (for vi brethren)",
         "",
+    ),
+    (
+        "mailer_smtp",
+        "mailer_smtp",
+        false,
+        true,
+        "",
+        "fox",
+        "Sends mail via SMTP.",
+        "https://dev.tt-rss.org/fox/ttrss-mailer-smtp",
     ),
     (
         "nginx_xaccel",

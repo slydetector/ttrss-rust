@@ -25,6 +25,7 @@ pub mod http;
 pub mod i18n;
 pub mod importdb;
 pub mod labels;
+pub mod mailer;
 pub mod mime;
 pub mod opml;
 pub mod otp;

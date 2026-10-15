@@ -2522,7 +2522,8 @@ pub async fn daemon_loop(
         // `housekeeping_common()` (RSSUtils:1765-1771): the due system tasks
         // (Scheduler), then the due plugin tasks, then HOOK_HOUSE_KEEPING on
         // the global daemon host.
-        crate::scheduler::run_due_tasks(pool, cfg, &crate::scheduler::system_tasks(cfg)).await;
+        crate::scheduler::run_due_tasks(pool, cfg, &plugins, &crate::scheduler::system_tasks(cfg))
+            .await;
         crate::scheduler::run_plugin_tasks(pool, cfg, &plugins).await;
         run_house_keeping_hook(pool, cfg, &plugins, 0).await;
 

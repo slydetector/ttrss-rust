@@ -168,13 +168,23 @@ async fn test_clear_log() {
     .unwrap();
 }
 
-/// `sendTestEmail` is a no-op: `rc = 0` + a "not supported" error.
-#[test]
-fn test_send_test_email_noop() {
-    let v = system::send_test_email();
-    assert_eq!(v["rc"], 0);
-    let err = v["error"].as_str().expect("error is a string");
-    assert!(err.contains("not supported"), "got {err:?}");
+/// `sendTestEmail` without a configured mailer (`mailer_smtp` inactive —
+/// it isn't in the test `TTRSS_PLUGINS`): the `HOOK_SEND_MAIL` chain is
+/// empty, the MTA fall-through fires, `rc = 0` + the "not supported" error.
+#[tokio::test]
+async fn test_send_test_email_noop() {
+    with_test_db(|url| {
+        Box::pin(async move {
+            let (state, sess) = setup(&url).await;
+            let v = system::send_test_email(&state, &sess, &Map::new()).await;
+            assert_eq!(v["rc"], 0);
+            let err = v["error"].as_str().expect("error is a string");
+            assert!(err.contains("not supported"), "got {err:?}");
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
 }
 
 /// `getphpinfo` surfaces Rust/server diagnostics (version + config), not a PHP

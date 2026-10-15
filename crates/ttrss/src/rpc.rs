@@ -667,7 +667,9 @@ async fn dispatch(
                 // response body is empty (not a success JSON).
                 DispatchOutput::Raw(StatusCode::OK, None, String::new())
             }
-            "sendtestemail" => DispatchOutput::Json(system::send_test_email()),
+            "sendtestemail" => {
+                DispatchOutput::Json(system::send_test_email(state, sess, extra).await)
+            }
             "getphpinfo" => DispatchOutput::Html(system::get_php_info(state)),
             _ => DispatchOutput::Json(unknown_method("Pref_System", method)),
         },

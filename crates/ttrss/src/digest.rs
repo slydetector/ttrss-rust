@@ -7,13 +7,18 @@
 //! emits nothing, so a digest with no headlines is just the header + footer.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
-use chrono::{DateTime, Timelike, Utc};
+use chrono::{DateTime, Local, Timelike, Utc};
 use chrono_tz::Tz;
-use serde_json::Value;
-use sqlx::AssertSqlSafe;
-use sqlx::Row as _;
+use serde_json::{Value, json};
+use sqlx::{AssertSqlSafe, PgPool, Row as _};
 
+use crate::core::config::Config;
+use crate::core::db::Db;
+use crate::mailer::Mailer;
+use crate::pluginhost::dispatch::owner_ctx_from;
+use crate::pluginhost::host::PluginHost;
 use crate::prefs;
 use crate::time::TzCtx;
 
@@ -37,14 +42,14 @@ struct Row {
 
 /// `Digest::prepare_headlines_digest(user_id, days, limit)`.
 pub async fn prepare_headlines_digest(
-    state: &crate::AppState,
+    db: &crate::core::db::Db,
     uid: i32,
     days: i64,
     limit: i64,
     self_url: &str,
 ) -> Value {
-    let db = state.db.pool();
-    let rows = prefs::load_rows(&state.db, uid as i64, None).await;
+    let pool = db.pool();
+    let rows = prefs::load_rows(db, uid as i64, None).await;
 
     let tz_string = prefs::resolve(prefs::USER_TIMEZONE, &rows, None)
         .as_str()
@@ -85,7 +90,7 @@ pub async fn prepare_headlines_digest(
     .bind(uid)
     .bind(min_score)
     .bind(limit)
-    .fetch_all(db)
+    .fetch_all(pool)
     .await
     .expect("digest headline query");
 
@@ -125,7 +130,7 @@ pub async fn prepare_headlines_digest(
             crate::util::truncate_string(&crate::util::strip_tags(&content), 300, "&hellip;");
         // `Article::_get_labels(ref_id, user_id)` — the digest shows the
         // comma-joined label captions in both templates.
-        let labels = crate::article::get_labels(db, uid as i64, ref_id, Some(uid as i64))
+        let labels = crate::article::get_labels(pool, uid as i64, ref_id, Some(uid as i64))
             .await
             .iter()
             .filter_map(|row| row.get(1).and_then(Value::as_str))
@@ -268,4 +273,143 @@ fn render_text(
     out.push_str(".\n");
     out.push('\n');
     out
+}
+
+/// `Digest::send_headlines_digests()` — the `send_headlines_digests`
+/// scheduled task (M7.3; the M6c.4 no-op is replaced).
+///
+/// Faithful port of `classes/Digest.php:4-73`: every user whose `email` is
+/// non-empty and whose `last_digest_sent` is `NULL` or older than 1 day; of
+/// those, the ones with `DIGEST_ENABLE` set **and** whose preferred time
+/// (`DIGEST_PREFERRED_TIME`, PHP `strtotime("HH:MM")` = today at that time,
+/// server-local) has passed and is within 2 hours. For each: render the
+/// 1-day digest (max 1000 headlines), send it through the `HOOK_SEND_MAIL`
+/// chain (the `mailer_smtp` plugin), catch up the affected articles when
+/// `DIGEST_CATCHUP` is set, and stamp `last_digest_sent = NOW()`.
+pub async fn send_headlines_digests(pool: &PgPool, cfg: &Config, plugins: &Arc<PluginHost>) {
+    // PHP's `$user_limit` (the log only — the loop processes every matching
+    // user) and `$limit` (max headlines per digest).
+    const USER_LIMIT: i64 = 15;
+    const LIMIT: i64 = 1000;
+    tracing::info!("Sending digests, batch of max {USER_LIMIT} users, headline limit = {LIMIT}");
+
+    let db = Db::from_pool(pool.clone());
+
+    let users = sqlx::query(
+        "SELECT id, login, email FROM ttrss_users
+         WHERE email != '' AND (last_digest_sent IS NULL OR last_digest_sent < NOW() - INTERVAL '1 day')",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+
+    // The daemon's global host (the PHP `PluginHost::getInstance()` in
+    // update.php: the system plugins, no owner — `owner_uid = 0`).
+    let system: Vec<String> = cfg
+        .plugins
+        .split(',')
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut host = owner_ctx_from(
+        Arc::clone(plugins),
+        pool.clone(),
+        cfg.clone(),
+        &system,
+        &cfg.self_url,
+        0,
+    )
+    .await;
+
+    let now = Local::now();
+    for row in &users {
+        let uid: i32 = row.get(0);
+        let login: String = row.get(1);
+        let email: String = row.get(2);
+
+        let rows = prefs::load_rows(&db, uid as i64, None).await;
+        if !prefs::resolve("DIGEST_ENABLE", &rows, None).as_bool() {
+            continue;
+        }
+
+        // PHP `strtotime(Prefs::get(DIGEST_PREFERRED_TIME) ?? '')` — `false`
+        // (empty/invalid) skips the user.
+        let preferred = prefs::resolve(prefs::DIGEST_PREFERRED_TIME, &rows, None)
+            .as_str()
+            .to_string();
+        let Some(preferred_ts) = parse_server_local_hhmm(&preferred, now) else {
+            continue;
+        };
+        // try to send digests within 2 hours of preferred time
+        if now.timestamp() < preferred_ts || now.timestamp() - preferred_ts > 7200 {
+            continue;
+        }
+
+        let do_catchup = prefs::resolve("DIGEST_CATCHUP", &rows, None).as_bool();
+        tracing::info!("Sending digest for UID:{uid} - {email}");
+
+        // PHP's `$tz_offset = -1` (the per-user tz-cache reset) has no
+        // analogue — the port reads the tz pref per call (no cache).
+        let tuple = prepare_headlines_digest(&db, uid, 1, LIMIT, &cfg.self_url).await;
+        let digest_html = tuple[0].as_str().unwrap_or("").to_string();
+        let count: i64 = tuple[1].as_i64().unwrap_or(0);
+        let affected_ids: Vec<i64> = tuple[2]
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_i64).collect())
+            .unwrap_or_default();
+        let digest_text = tuple[3].as_str().unwrap_or("").to_string();
+
+        if count > 0 {
+            let mut mailer = Mailer::new();
+            let rc = mailer
+                .mail(
+                    &mut host,
+                    &json!({
+                        "to_name": login,
+                        "to_address": email,
+                        "subject": cfg.digest_subject,
+                        "message": digest_text,
+                        "message_html": digest_html,
+                    }),
+                )
+                .await;
+            if rc == 1 && do_catchup {
+                tracing::info!("Marking affected articles as read...");
+                crate::article::catchup_by_id(
+                    pool,
+                    &affected_ids,
+                    crate::article::CATCHUP_MODE_MARK_AS_READ,
+                    uid as i64,
+                    Some(uid as i64),
+                )
+                .await;
+            }
+        } else {
+            tracing::info!("No headlines");
+        }
+
+        sqlx::query("UPDATE ttrss_users SET last_digest_sent = NOW() WHERE id = $1")
+            .bind(uid)
+            .execute(pool)
+            .await
+            .ok();
+    }
+
+    tracing::info!("All done.");
+}
+
+/// PHP `strtotime("HH:MM")` — today at that time in the **server's**
+/// timezone (PHP `strtotime` uses the server default tz). `None` for
+/// empty/malformed input (PHP's `false`) or a local time that does not
+/// exist (the DST spring-forward gap — PHP maps those to the post-shift
+/// time; the port skips them, a corner case the hourly cron rarely hits).
+fn parse_server_local_hhmm(s: &str, now: DateTime<Local>) -> Option<i64> {
+    let (h, m) = s.trim().split_once(':')?;
+    let h: u32 = h.trim().parse().ok()?;
+    let m: u32 = m.trim().parse().ok()?;
+    let naive = now.date_naive().and_hms_opt(h, m, 0)?;
+    naive
+        .and_local_timezone(*now.offset())
+        .single()
+        .map(|d| d.timestamp())
 }

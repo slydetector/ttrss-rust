@@ -47,6 +47,15 @@ Secret-style keys (`TTRSS_DB_PASS`, `TTRSS_ENCRYPTION_KEY`, …) are expanded
 in-app at startup (`VAR__FILE` form, official `startup.sh` parity) — no
 shell expansion happens in the container.
 
+### Outgoing mail (SMTP)
+
+Set `TTRSS_SMTP_SERVER` (and the other `TTRSS_SMTP_*` keys in
+`.env.example`) **and** add `mailer_smtp` to `TTRSS_PLUGINS` — it is a system
+plugin, so it is gated on that list, not the per-user plugin prefs. With it
+active, the System tab's "send test email" dialog and the scheduled headline
+digests go out over SMTP. Unset: outgoing mail is unsupported (the dialog
+reports it explicitly; there is no system-MTA fall-through).
+
 ## Try it with your existing data (`importdb`)
 
 Run this port on a tt-rss install you already have — the import copies its

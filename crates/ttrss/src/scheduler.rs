@@ -14,13 +14,16 @@
 //! tasks + the `HOOK_HOUSE_KEEPING` hook) is [`run_plugin_tasks`] (the
 //! `HOOK_HOUSE_KEEPING` hook itself remains M8).
 
+use std::str::FromStr;
+use std::sync::Arc;
+
 use anyhow::{Context, Result};
 use chrono::{Local, NaiveDateTime, TimeZone as _};
 use croner::Cron;
 use sqlx::{AssertSqlSafe, PgPool, Row};
-use std::str::FromStr;
 
 use crate::core::config::Config;
+use crate::pluginhost::host::PluginHost;
 
 /// `Scheduler::TASK_RC_EXCEPTION` — the return code recorded when a task
 /// throws (the PHP's `-100`).
@@ -110,7 +113,12 @@ pub fn is_due(cron: &Cron, last_run: NaiveDateTime, now: chrono::DateTime<Local>
 /// `Scheduler::run_due_tasks` — run the registered scheduled tasks that are
 /// due, and record the results in `ttrss_scheduled_tasks` (the
 /// `housekeeping_common` entry point the daemon loop calls each cycle).
-pub async fn run_due_tasks(pool: &PgPool, cfg: &Config, tasks: &[ScheduledTask]) {
+pub async fn run_due_tasks(
+    pool: &PgPool,
+    cfg: &Config,
+    plugins: &Arc<PluginHost>,
+    tasks: &[ScheduledTask],
+) {
     let now = Local::now();
     for task in tasks {
         let Ok(cron) = Cron::from_str(&task.cron_expression) else {
@@ -142,7 +150,7 @@ pub async fn run_due_tasks(pool: &PgPool, cfg: &Config, tasks: &[ScheduledTask])
         }
 
         let started = std::time::Instant::now();
-        let rc = run_task(pool, cfg, task).await;
+        let rc = run_task(pool, cfg, plugins, task).await;
         let duration = started.elapsed().as_secs() as i32;
         if rc == 0 {
             tracing::debug!(task = task.name, "scheduled task finished in {duration}s");
@@ -222,8 +230,13 @@ pub async fn record_run(
 
 /// Dispatch a single registered task (the PHP's closure set). Returns the
 /// task's return code (0 = success; [`TASK_RC_EXCEPTION`] on a task error).
-pub async fn run_task(pool: &PgPool, cfg: &Config, task: &ScheduledTask) -> i32 {
-    match run_task_inner(pool, cfg, task.name).await {
+pub async fn run_task(
+    pool: &PgPool,
+    cfg: &Config,
+    plugins: &Arc<PluginHost>,
+    task: &ScheduledTask,
+) -> i32 {
+    match run_task_inner(pool, cfg, plugins, task.name).await {
         Ok(rc) => rc,
         Err(e) => {
             tracing::error!(task = task.name, error = %e, "scheduled task failed");
@@ -232,7 +245,12 @@ pub async fn run_task(pool: &PgPool, cfg: &Config, task: &ScheduledTask) -> i32 
     }
 }
 
-async fn run_task_inner(pool: &PgPool, cfg: &Config, name: &str) -> Result<i32> {
+async fn run_task_inner(
+    pool: &PgPool,
+    cfg: &Config,
+    plugins: &Arc<PluginHost>,
+    name: &str,
+) -> Result<i32> {
     match name {
         "purge_orphans" => {
             let deleted = purge_orphans(pool).await?;
@@ -270,11 +288,12 @@ async fn run_task_inner(pool: &PgPool, cfg: &Config, name: &str) -> Result<i32> 
             Ok(0)
         }
 
-        // NOTE(M6c.4): the PHP's `Digest::send_headlines_digests` sends the
-        // pending headline digests by email. The digest *body* is ported
-        // (`crate::digest::prepare_headlines_digest`); the mailer (SMTP send)
-        // is not part of this port, so the task is a no-op.
-        "send_headlines_digests" => Ok(0),
+        // M7.3: the mailer landed (`crate::mailer`, the `mailer_smtp`
+        // plugin) — the task now sends the pending headline digests.
+        "send_headlines_digests" => {
+            crate::digest::send_headlines_digests(pool, cfg, plugins).await;
+            Ok(0)
+        }
         "purge_orphaned_scheduled_tasks" => {
             Ok(purge_orphaned_scheduled_tasks(pool, &system_task_names(cfg)).await)
         }

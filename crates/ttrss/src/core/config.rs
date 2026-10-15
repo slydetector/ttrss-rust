@@ -186,6 +186,31 @@ pub struct Config {
     pub schedule_expire_error_log: String,
     /// `Config::SCHEDULE_SEND_HEADLINES_DIGESTS` (cron, default `@hourly`).
     pub schedule_send_headlines_digests: String,
+    // -- outgoing mail (the `mailer_smtp` plugin's `Config::add` keys, M7.3) --
+    /// `SMTP_SERVER` (`host:port`, port defaulting to `25`). Empty = the
+    /// plugin is inactive (the MTA fall-through).
+    pub smtp_server: String,
+    /// `SMTP_LOGIN` (empty = no `SMTPAuth`).
+    pub smtp_login: String,
+    /// `SMTP_PASSWORD`.
+    pub smtp_password: String,
+    /// `SMTP_SECURE` (`''` = no TLS / `SMTPAutoTLS=false`, `'tls'` = required
+    /// STARTTLS, `'ssl'` = implicit TLS).
+    pub smtp_secure: String,
+    /// `SMTP_SKIP_CERT_CHECKS` (the `SMTPOptions` `verify_peer`/
+    /// `verify_peer_name`/`allow_self_signed` set).
+    pub smtp_skip_cert_checks: bool,
+    /// `SMTP_CA_FILE` (the `SMTPOptions` `cafile`; overrides the system
+    /// bundle when set).
+    pub smtp_ca_file: String,
+    /// `Config::SMTP_FROM_NAME` (default `Tiny Tiny RSS`).
+    pub smtp_from_name: String,
+    /// `Config::SMTP_FROM_ADDRESS` (default `noreply@localhost`).
+    pub smtp_from_address: String,
+    /// `Config::DIGEST_SUBJECT` (the headline-digest `Subject`).
+    pub digest_subject: String,
+    /// `Config::LOG_SENT_MAIL` (log every outgoing mail at notice level).
+    pub log_sent_mail: bool,
 }
 
 /// The spec-faithful defaults (the `from_env` values, matching the frozen PHP
@@ -235,6 +260,16 @@ impl Default for Config {
             schedule_log_daemon_update_login_limit_users: "@daily".into(),
             schedule_expire_error_log: "@hourly".into(),
             schedule_send_headlines_digests: "@hourly".into(),
+            smtp_server: String::new(),
+            smtp_login: String::new(),
+            smtp_password: String::new(),
+            smtp_secure: String::new(),
+            smtp_skip_cert_checks: false,
+            smtp_ca_file: String::new(),
+            smtp_from_name: "Tiny Tiny RSS".into(),
+            smtp_from_address: "noreply@localhost".into(),
+            digest_subject: "[tt-rss] New headlines for last 24 hours".into(),
+            log_sent_mail: false,
         }
     }
 }
@@ -352,6 +387,23 @@ impl Config {
                 .unwrap_or_else(|_| "@hourly".into()),
             schedule_send_headlines_digests: std::env::var("TTRSS_SCHEDULE_SEND_HEADLINES_DIGESTS")
                 .unwrap_or_else(|_| "@hourly".into()),
+            smtp_server: std::env::var("TTRSS_SMTP_SERVER").unwrap_or_default(),
+            smtp_login: std::env::var("TTRSS_SMTP_LOGIN").unwrap_or_default(),
+            smtp_password: std::env::var("TTRSS_SMTP_PASSWORD").unwrap_or_default(),
+            smtp_secure: std::env::var("TTRSS_SMTP_SECURE").unwrap_or_default(),
+            smtp_skip_cert_checks: sql_bool_to_bool(
+                &std::env::var("TTRSS_SMTP_SKIP_CERT_CHECKS").unwrap_or_default(),
+            ),
+            smtp_ca_file: std::env::var("TTRSS_SMTP_CA_FILE").unwrap_or_default(),
+            smtp_from_name: std::env::var("TTRSS_SMTP_FROM_NAME")
+                .unwrap_or_else(|_| "Tiny Tiny RSS".into()),
+            smtp_from_address: std::env::var("TTRSS_SMTP_FROM_ADDRESS")
+                .unwrap_or_else(|_| "noreply@localhost".into()),
+            digest_subject: std::env::var("TTRSS_DIGEST_SUBJECT")
+                .unwrap_or_else(|_| "[tt-rss] New headlines for last 24 hours".into()),
+            log_sent_mail: sql_bool_to_bool(
+                &std::env::var("TTRSS_LOG_SENT_MAIL").unwrap_or_default(),
+            ),
         })
     }
 

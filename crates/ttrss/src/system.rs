@@ -9,7 +9,7 @@ use crate::session::Sess;
 
 use crate::AppState;
 use crate::time::{TzCtx, make_local_datetime};
-use crate::util::{clean_int, htmlspecialchars};
+use crate::util::{clean_int, clean_str, htmlspecialchars};
 
 /// `Pref_System::getscheduledtasks` — an HTML table of the scheduled tasks.
 /// (The PHP `echo`s raw markup but keeps the JSON content-type, so this is a
@@ -392,15 +392,33 @@ pub async fn clear_log(state: &AppState) {
         .ok();
 }
 
-/// `Pref_System::sendTestEmail` — no-op. The Rust server does not wire up the
-/// system MTA (the PHP `Mailer` shells out to the host mailer), so a test
-/// e-mail can't actually be sent. Returns the `{rc, error}` shape the form's JS
-/// expects so the dialog degrades to an error message rather than hanging.
-pub fn send_test_email() -> Value {
-    json!({
-        "rc": 0,
-        "error": "Outgoing mail is not supported by the Rust server (the system MTA is not wired up)."
-    })
+/// `Pref_System::sendTestEmail` — the `sendtestemail` RPC (the System tab's
+/// "Send test e-mail" button). Dispatches the `HOOK_SEND_MAIL` chain via
+/// [`crate::mailer::Mailer`]; with `mailer_smtp` enabled (and
+/// `TTRSS_SMTP_SERVER` set) the mail goes out over SMTP. Returns the
+/// `{rc, error}` shape the form's JS expects (the dialog degrades to the
+/// `error` text on failure).
+pub async fn send_test_email(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> Value {
+    let mail_address = clean_str(
+        extra
+            .get("mail_address")
+            .and_then(Value::as_str)
+            .unwrap_or(""),
+    );
+    let mut host = crate::pluginhost::dispatch::session_ctx(state, sess).await;
+    let mut mailer = crate::mailer::Mailer::new();
+    let rc = mailer
+        .mail(
+            &mut host,
+            &json!({
+                "to_name": "",
+                "to_address": mail_address,
+                "subject": __("Test message from tt-rss"),
+                "message": __("This message confirms that tt-rss can send outgoing email."),
+            }),
+        )
+        .await;
+    json!({ "rc": rc, "error": mailer.error() })
 }
 
 /// `Pref_System::getphpinfo` — server diagnostics. The PHP `phpinfo()` dump

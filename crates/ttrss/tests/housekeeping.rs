@@ -456,7 +456,10 @@ async fn test_run_due_tasks_runs_due_only() {
     .await
     .expect("seed old error");
 
-    ttrss::scheduler::run_due_tasks(db.pool(), &cfg, &tasks).await;
+    let plugins = std::sync::Arc::new(ttrss::pluginhost::PluginHost::startup(
+        &ttrss::pluginhost::all_plugins(),
+    ));
+    ttrss::scheduler::run_due_tasks(db.pool(), &cfg, &plugins, &tasks).await;
 
     // The due task (`expire_error_log`) ran and recorded itself.
     let expire_recorded: bool = sqlx::query_scalar(

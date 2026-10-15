@@ -60,7 +60,7 @@ async fn test_digest_shows_article_labels() {
             .unwrap();
 
             let res = ttrss::digest::prepare_headlines_digest(
-                &state,
+                &state.db,
                 SESSION_UID as i32,
                 1,
                 1000,

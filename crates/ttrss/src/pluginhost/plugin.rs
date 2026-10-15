@@ -23,8 +23,9 @@
 //! - `hook_sanitize` takes the article HTML as `&mut String` (the port's
 //!   sanitizer is string-based, not a `DOMDocument`); the call site (M7.6)
 //!   maps PHP's `chain_hooks_callback($doc, ...)` onto it.
-//! - `hook_send_mail` is provisional: PHP's `Mailer` object is not yet
-//!   ported (the `lettre` milestone); the signature is re-typed when it lands.
+//! - `hook_send_mail` takes the `crate::mailer::Mailer` handle (PHP's
+//!   `$mailer` — for `set_error`); dispatch is in
+//!   [`crate::mailer::Mailer::mail`].
 //!
 //! **Async surface (M7.3 substrate).** The methods that run inside a live
 //! request — every `hook_*`, [`Plugin::invoke_method`],
@@ -1324,11 +1325,9 @@ pub trait Plugin: Send + Sync {
     }
 
     /// `hook_send_mail($mailer, $params)` — mail being sent; fallback is
-    /// PHP's `mail()` (in the port: the `lettre` Mailer, not yet ported).
+    /// PHP's `mail()` (the port's MTA-less fall-through: an explicit
+    /// "no mailer" error, see [`crate::mailer::Mailer::mail`]).
     /// `HOOK_SEND_MAIL`.
-    ///
-    /// NOTE(M7): provisional signature — re-typed when the `Mailer` lands.
-    /// `hook_send_mail($params)` — mail being sent. `HOOK_SEND_MAIL`.
     ///
     /// PHP `Mailer.php:34` iterates the registered hooks (not a chain):
     /// `1`/`true` = handled (stop), `-1` = fatal (stop, no further action),
@@ -1336,16 +1335,18 @@ pub trait Plugin: Send + Sync {
     /// `mail()`. The hook receives the `Mailer` instance (for `set_error`)
     /// plus the mail params.
     ///
-    /// Not dispatched by the port: the `Mailer`/`lettre` milestone isn't in
-    /// yet. NOTE(M7): provisional signature — re-typed (with the `Mailer`
-    /// handle) when the `Mailer` lands.
-    ///
-    /// Parameters: `params` object — the mail (to/from/subject/body; pinned
-    /// down when the `Mailer` lands).
+    /// Parameters: `params` object — the mail (`to_name`, `to_address`,
+    /// `subject`, `message`, `message_html`, `from_name`, `from_address`,
+    /// `headers` — the PHP `Mailer::mail` param array).
     ///
     /// Return: `1` = handled, `-1` = fatal, `0`/other = no opinion (next
     /// handler). The default is `-1`.
-    async fn hook_send_mail(&self, _host: &mut HostCtx, _params: &Value) -> i32 {
+    async fn hook_send_mail(
+        &self,
+        _host: &mut HostCtx,
+        _params: &Value,
+        _mailer: &mut crate::mailer::Mailer,
+    ) -> i32 {
         -1
     }
 
