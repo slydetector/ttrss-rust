@@ -306,7 +306,7 @@ pub async fn search_to_sql_cached(
 /// Quote grouping so command pairs survive space-delimited tokenization:
 /// `keyword:"foo bar"` -> `"keyword:foo bar"`, `-"hello world"` -> `-"hello
 /// world"`, `@"last Tuesday"` -> `@"last Tuesday"`.
-pub(crate) fn preprocess(search: &str) -> String {
+pub fn preprocess(search: &str) -> String {
     let s = RE_KV_QUOTE
         .replace_all(search.trim(), "\"$1:$2\"")
         .into_owned();
@@ -400,7 +400,7 @@ fn strip_cr_lf(s: &str) -> &str {
 /// is doubled into a literal, or (when followed by anything else) ends the
 /// enclosed portion and the field continues in plain state to the delimiter,
 /// with the dangling quote dropped. Verified against the live PHP 8.5 oracle.
-fn str_getcsv_space(s: &str) -> Vec<String> {
+pub fn str_getcsv_space(s: &str) -> Vec<String> {
     const DELIM: u8 = b' ';
     const ENC: u8 = b'"';
     let bytes = s.as_bytes();

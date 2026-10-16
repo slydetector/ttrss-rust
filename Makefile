@@ -250,14 +250,14 @@ clippy: ## run clippy across the workspace
 
 .PHONY: fuzz
 fuzz: ## run all fuzz targets for 3 minutes each (panic-finding on stable: --sanitizer none)
-	@for t in fuzz_url fuzz_sanitize fuzz_feed_parser; do \
+	@for t in fuzz_url fuzz_sanitize fuzz_feed_parser fuzz_search fuzz_filters fuzz_opml fuzz_phpser; do \
 		echo "== $$t =="; \
 		cargo fuzz run $$t --sanitizer none -- -max_total_time=180 -max_len=16384 || exit 1; \
 	done
 
 .PHONY: fuzz-quick
 fuzz-quick: ## short CI-scale fuzz pass (30 s per target)
-	@for t in fuzz_url fuzz_sanitize fuzz_feed_parser; do \
+	@for t in fuzz_url fuzz_sanitize fuzz_feed_parser fuzz_search fuzz_filters fuzz_opml fuzz_phpser; do \
 		echo "== $$t =="; \
 		cargo fuzz run $$t --sanitizer none -- -max_total_time=30 || exit 1; \
 	done

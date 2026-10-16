@@ -33,3 +33,31 @@ path = "fuzz_targets/fuzz_url.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "fuzz_search"
+path = "fuzz_targets/fuzz_search.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_filters"
+path = "fuzz_targets/fuzz_filters.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_opml"
+path = "fuzz_targets/fuzz_opml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_phpser"
+path = "fuzz_targets/fuzz_phpser.rs"
+test = false
+doc = false
+bench = false

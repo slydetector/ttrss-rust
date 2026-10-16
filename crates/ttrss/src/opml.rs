@@ -524,7 +524,7 @@ pub async fn export(
 
 /// A parsed XML element (flat list; `children` are indices into the same list).
 #[derive(Debug)]
-struct XmlNode {
+pub struct XmlNode {
     name: String,
     attrs: Vec<(String, String)>,
     text: String,
@@ -552,7 +552,7 @@ fn take_attrs(e: &quick_xml::events::BytesStart) -> Vec<(String, String)> {
 
 /// Parse an OPML document into a flat element tree. Returns the node list and
 /// the index of the root element.
-fn parse_opml(xml: &str) -> Result<(Vec<XmlNode>, usize), quick_xml::Error> {
+pub fn parse_opml(xml: &str) -> Result<(Vec<XmlNode>, usize), quick_xml::Error> {
     let mut reader = Reader::from_str(xml);
     reader.config_mut().trim_text(true);
     let mut buf = Vec::new();
