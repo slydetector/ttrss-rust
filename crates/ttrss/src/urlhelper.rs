@@ -157,7 +157,7 @@ fn build_url(t: &ParsedUrl) -> String {
 /// `validate`'s own scheme/host checks): a well-formed `scheme://authority`, a
 /// valid host (domain, dotted IPv4, or bracketed IPv6), and a numeric port in
 /// 0..=65535.
-pub(crate) fn filter_validate_url(url: &str) -> bool {
+pub fn filter_validate_url(url: &str) -> bool {
     let idx = match scheme_colon(url) {
         Some(i) => i,
         None => return false,
@@ -381,8 +381,15 @@ fn canonicalize_ipv4_literal(host: &str) -> Option<String> {
     for (i, part) in parts.iter().enumerate() {
         let is_last = i == n - 1;
         let octet = parse_int_any_base(part)?;
+        let shift = 8 * (5 - n); // 8..=32 for n = 4..=1
         let max = if is_last {
-            (1u32 << (8 * (5 - n))) - 1
+            // n = 1 → shift 32 = the whole 32-bit value (PHP's 64-bit
+            // `1 << 32`; a u32 shift by 32 overflows).
+            if shift == 32 {
+                u32::MAX
+            } else {
+                (1u32 << shift) - 1
+            }
         } else {
             255
         };
@@ -390,7 +397,12 @@ fn canonicalize_ipv4_literal(host: &str) -> Option<String> {
             return None;
         }
         if is_last {
-            val = (val << (8 * (5 - n))) | octet;
+            // n = 1 → `val << 32` is 0 (val is the accumulator so far).
+            val = if shift == 32 {
+                octet
+            } else {
+                (val << shift) | octet
+            };
         } else {
             val = (val << 8) | octet;
         }
@@ -491,7 +503,7 @@ fn is_ipv6(host: &str) -> bool {
 /// through [`validate`]; a relative path is merged with the base's scheme, host,
 /// and directory. Returns the validated URL, or `None` if it cannot be resolved
 /// (mirrors the PHP `false`).
-pub(crate) fn rewrite_relative(base_url: &str, rel_url: &str) -> Option<String> {
+pub fn rewrite_relative(base_url: &str, rel_url: &str) -> Option<String> {
     // PHP: `if (!$rel_url) return $base_url;` — an empty relative URL is the
     // base itself (not the base's origin).
     if rel_url.is_empty() {
@@ -1108,6 +1120,26 @@ mod tests {
         assert!(!check("http://[2001:db8::1]/feed"));
         assert!(check("http://[fe80::1]/feed"));
         assert!(check("http://[::1]/feed"));
+    }
+
+    /// A 1-segment numeric host (`https://1`) reaches the canonicalizer with
+    /// `n = 1` → shift 32; the u32 arithmetic must not overflow (PHP's 64-bit
+    /// `1 << 32` keeps the whole 32-bit value: `1` → `0.0.0.1`). Regression:
+    /// the fuzz_url crash input `"\n\n//1"`.
+    #[test]
+    fn canonicalize_single_segment_host() {
+        assert_eq!(canonicalize_ipv4_literal("1"), Some("0.0.0.1".into()));
+        assert_eq!(canonicalize_ipv4_literal("0x7f"), Some("0.0.0.127".into()));
+        assert_eq!(
+            canonicalize_ipv4_literal("16909060"),
+            Some("1.2.3.4".into())
+        );
+        // The 2-segment boundary (shift 24) stays sane too (left-justified,
+        // as in PHP: the first part is the most-significant octet).
+        assert_eq!(canonicalize_ipv4_literal("1.2"), Some("1.0.0.2".into()));
+        // End-to-end: the fuzzer input. 0.0.0.0/8 is reserved on any port.
+        assert_eq!(validate("\n\n//1", true), None);
+        assert_eq!(validate("\n\n//1", false), Some("https://1".into()));
     }
 
     #[test]

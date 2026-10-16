@@ -316,7 +316,7 @@ pub fn apply_libxml_implicit_p(body: &NodeRef) {
 /// stage); the parity/unit tests drive this core directly (no runtime) with
 /// `admitted: None`.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn sanitize_core(
+pub fn sanitize_core(
     input: &str,
     force_remove_images: bool,
     strip_images: bool,
@@ -1962,8 +1962,8 @@ mod tests {
     fn has_disallowed_ip_checks() {
         assert!(has_disallowed_ip("http://127.0.0.1/x"));
         assert!(has_disallowed_ip("http://localhost/x"));
-        assert!(has_disallowed_ip("http://10.0.0.1:8080/x"));
-        assert!(!has_disallowed_ip("http://10.0.0.1/x"));
+        assert!(has_disallowed_ip("http://192.168.1.1:8080/x"));
+        assert!(!has_disallowed_ip("http://192.168.1.1/x"));
         assert!(!has_disallowed_ip("https://arstechnica.com/x"));
     }
 
@@ -2087,8 +2087,8 @@ mod tests {
         );
         // mailto: on an img src is NOT an extra scheme (owner a/href only).
         assert_eq!(
-            rewrite_relative(base, "mailto:x@y.z", "img", "src", ""),
-            Some("http://domain.invalid/x@y.z".into())
+            rewrite_relative(base, "mailto:x@x.test", "img", "src", ""),
+            Some("http://domain.invalid/x@x.test".into())
         );
         // magnet: on an a href is preserved.
         assert_eq!(
