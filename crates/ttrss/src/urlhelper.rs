@@ -613,6 +613,8 @@ pub struct FetchOptions {
     pub max_size: Option<u64>,
     /// `Accept` header.
     pub http_accept: Option<String>,
+    /// `Accept-Language` header.
+    pub http_accept_language: Option<String>,
     /// `Referer` header.
     pub http_referrer: Option<String>,
     /// `Accept-Encoding` header override.
@@ -921,6 +923,9 @@ async fn build_and_send(
     }
     if let Some(acc) = &opts.http_accept {
         req = req.header("Accept", acc);
+    }
+    if let Some(al) = &opts.http_accept_language {
+        req = req.header("Accept-Language", al);
     }
     if let Some(enc) = &opts.encoding {
         req = req.header("Accept-Encoding", enc);

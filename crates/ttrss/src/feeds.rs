@@ -1759,7 +1759,7 @@ fn feed_node(state: &AppState, f: &FeedRow, tz: &TzCtx, self_url: &str) -> Value
 /// `Config::get_self_url()` — the static `SELF_URL_PATH` config is only the
 /// fallback PHP uses when detection has nothing, which `get_self_url` already
 /// folds in).
-fn feed_icon_url(cfg: &Config, self_url: &str, feed_id: i32) -> String {
+pub fn feed_icon_url(cfg: &Config, self_url: &str, feed_id: i32) -> String {
     let dir = &cfg.feed_icon_dir();
     if dir.join(feed_id.to_string()).is_file() {
         format!("{self_url}/public.php?op=feed_icon&id={feed_id}")

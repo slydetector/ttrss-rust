@@ -9,6 +9,7 @@
 
 pub mod af_comics;
 pub mod af_psql_trgm;
+pub mod af_readability;
 pub mod af_youtube_embed;
 pub mod af_zz_vidmute;
 pub mod auth_internal;
@@ -70,6 +71,16 @@ const PLUGIN_META: &[PluginMeta<'static>] = &[
         "fox",
         "Marks similar articles as read (requires pg_trgm)",
         "",
+    ),
+    (
+        "af_readability",
+        "Af_Readability",
+        false,
+        false,
+        "",
+        "fox",
+        "Try to inline article content using Readability",
+        "https://github.com/tt-rss/tt-rss-plugin-af-readability",
     ),
     (
         "af_youtube_embed",

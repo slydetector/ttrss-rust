@@ -240,6 +240,7 @@ pub async fn process_feed(
                 .hook_feed_parsed(&mut ctx, &parser, feed.id)
                 .await;
         }
+        merge_plugin_dlog(log.as_deref_mut(), &mut ctx);
     }
 
     dlog(
@@ -584,6 +585,18 @@ fn dlog(log: Option<&mut FeedDebugLog>, level: u8, message: String) {
         l.log(level, message);
     }
 }
+/// Merge the plugin-context diagnostic lines into the active feed-debugger
+/// log (no-op on the daemon path, where there is no collector). The PHP's
+/// plugins call the global `Debug::log` directly; the port funnels them
+/// through `HostCtx::dlog` and merges here, at each hook boundary.
+#[allow(dead_code)]
+fn merge_plugin_dlog(log: Option<&mut FeedDebugLog>, ctx: &mut crate::pluginhost::host::HostCtx) {
+    if let Some(l) = log
+        && !ctx.debug_entries.is_empty()
+    {
+        l.entries.append(&mut ctx.debug_entries);
+    }
+}
 
 /// The outcome of a single-feed fetch + update (M6c.2).
 #[derive(Debug, Clone)]
@@ -756,6 +769,7 @@ pub async fn fetch_one_feed(
                 )
                 .await;
         }
+        merge_plugin_dlog(log.as_deref_mut(), &mut ctx);
         data
     };
 
@@ -1029,6 +1043,7 @@ pub async fn fetch_one_feed(
                 )
                 .await;
         }
+        merge_plugin_dlog(log.as_deref_mut(), &mut ctx);
     }
     // PHP: `if (md5($feed_data) != $feed_data_checksum) …`.
     dlog(
@@ -1639,6 +1654,7 @@ async fn upsert_article(
             .await;
         entry_plugin_data.push_str(&format!("{cls},"));
     }
+    merge_plugin_dlog(log.as_deref_mut(), ctx);
     // Re-read the (possibly-rewritten) fields; these shadow the raw locals for the rest
     // of the function (base-record insert/update, the user-filter eval, tag storage).
     let entry_title = article

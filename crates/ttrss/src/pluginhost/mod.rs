@@ -102,6 +102,7 @@ pub fn all_plugins() -> Vec<fn() -> Box<dyn Plugin>> {
     vec![
         || Box::new(crate::plugins::af_comics::AfComics),
         || Box::new(crate::plugins::af_psql_trgm::AfPsqlTrgm),
+        || Box::new(crate::plugins::af_readability::AfReadability),
         || Box::new(crate::plugins::af_youtube_embed::AfYoutubeEmbed),
         || Box::new(crate::plugins::af_zz_vidmute::AfZzVidMute),
         || Box::new(crate::plugins::auth_internal::AuthInternal),

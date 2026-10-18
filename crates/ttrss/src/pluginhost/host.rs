@@ -566,6 +566,11 @@ pub struct HostCtx {
     /// after `run_hooks(HOOK_AUTH_USER)`.
     pub login_error: Option<String>,
     pub otp_challenge: bool,
+    /// Plugin diagnostics for the feed-debugger page (the PHP's
+    /// `Debug::log`-from-plugin-code equivalent). The update path merges
+    /// these into its active [`crate::updates::FeedDebugLog`]; on every
+    /// other path they are simply dropped (daemon runs have no collector).
+    pub debug_entries: Vec<crate::updates::DebugEntry>,
 }
 
 impl HostCtx {
@@ -677,6 +682,7 @@ impl HostCtx {
             fake_login: None,
             login_error: None,
             otp_challenge: false,
+            debug_entries: Vec::new(),
         }
     }
 
@@ -687,6 +693,17 @@ impl HostCtx {
     pub fn with_self_url(mut self, self_url: impl Into<String>) -> Self {
         self.self_url = self_url.into();
         self
+    }
+
+    /// Record a line for the feed-debugger page (the PHP's
+    /// `Debug::log($message)`; `level` is one of the
+    /// `crate::updates::DEBUG_LEVEL_*` constants). No-op off the update
+    /// path (nothing to merge into) — safe to call unconditionally.
+    pub fn dlog(&mut self, level: u8, message: impl Into<String>) {
+        self.debug_entries.push(crate::updates::DebugEntry::Log {
+            level,
+            message: message.into(),
+        });
     }
 
     /// `Config::CACHE_DIR`-equivalent: the base media-cache directory the

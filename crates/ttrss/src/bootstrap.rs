@@ -141,12 +141,21 @@ pub async fn run(
 
     // ── admin password policy ──────────────────────────────────────────────
     if let Some(pass) = &vars.admin_user_pass {
-        // Applied at every boot (the reference does not check for a change).
-        if !users::user_set_password(pool, "admin", pass).await? {
-            anyhow::bail!("Error: User not found: admin");
+        // The reference re-applies at every boot unconditionally. That is a
+        // session-killer in practice: the hash is SSHA-512 salted, so a
+        // rehash invalidates every stored session (pwd_hash mismatch →
+        // E_UNAUTHORIZED on the next RPC). Apply only when the password
+        // actually differs — same net effect, idempotent, sessions survive
+        // restarts.
+        if !users::user_check_password(pool, "admin", pass).await? {
+            if !users::user_set_password(pool, "admin", pass).await? {
+                anyhow::bail!("Error: User not found: admin");
+            }
+            report.admin_password_set = true;
+            tracing::info!("bootstrap: applied ADMIN_USER_PASS to admin");
+        } else {
+            tracing::debug!("bootstrap: ADMIN_USER_PASS already set; keeping hash");
         }
-        report.admin_password_set = true;
-        tracing::info!("bootstrap: applied ADMIN_USER_PASS to admin");
     } else if users::user_check_password(pool, "admin", "password").await? {
         // The stock `password` is still set → randomize + banner (the
         // reference's first-boot nudge; printed to stderr like its echo).
