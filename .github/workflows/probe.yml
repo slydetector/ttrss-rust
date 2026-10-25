@@ -1,0 +1,20 @@
+name: probe
+on: workflow_dispatch
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo '=== which/readlink/dpkg for pg tools ==='
+          which -a pg_dump pg_restore psql 2>&1
+          readlink -f /usr/bin/pg_dump /usr/bin/pg_restore /usr/bin/psql 2>&1
+          dpkg -S /usr/bin/pg_dump /usr/bin/pg_restore 2>&1
+          dpkg -l 2>/dev/null | grep -i postgres
+          echo '=== version probes ==='
+          pg_dump --version
+          PGVERSION=17 pg_dump --version
+          echo '=== /usr/local/bin pg entries ==='
+          ls -la /usr/local/bin 2>/dev/null | grep -i "pg_\|psql" || echo "(none)"
+          echo '=== disk ==='
+          df -h /
+          du -sh /opt/ghc /usr/share/dotnet /usr/local/lib/android /usr/local/share/boost 2>&1
