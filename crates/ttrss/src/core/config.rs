@@ -23,7 +23,7 @@ pub const SCHEMA_VERSION: i64 = 151;
 /// pinned `tt-rss/` submodule's `Ym-commit`: `git log --pretty=version-%ct-%h`
 /// on the pinned HEAD → `26.11-5b1a6b1`). The PHP computes it from git/CI at
 /// runtime; the port pins the pinned-submodule value.
-pub const VERSION: &str = "26.11-5b1a6b1";
+pub const VERSION: &str = "26.11-f79ed36";
 
 /// `Config::PLUGINS` (T_STRING, default "auth_internal"): the built-in
 /// `auth_internal` auth module is the only *system* plugin enabled by default;
