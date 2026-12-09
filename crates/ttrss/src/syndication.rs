@@ -169,11 +169,20 @@ async fn generate_feed(
         })
         .await;
 
-    // `Feeds::_get_access_key($feed, false, $owner_uid)` (get-or-create).
-    let key = get_or_create_access_key(pool, feed, false, owner_uid).await;
+    // A feed and a category with the same id have separate key rows —
+    // the key must match the object type.
+    let key = get_or_create_access_key(pool, feed, req.is_cat, owner_uid).await;
+    // `is_cat` + `q` keep the self URL round-tripping to the same feed/filter.
     let feed_self_url = format!(
-        "{self_url}/public.php?op=rss&id={feed}&key={}",
-        key.unwrap_or_default()
+        "{self_url}/public.php?{}",
+        serde_urlencoded::to_string(vec![
+            ("op", "rss".to_string()),
+            ("id", feed.to_string()),
+            ("is_cat", (req.is_cat as i32).to_string()),
+            ("q", req.search.to_string()),
+            ("key", key.unwrap_or_default()),
+        ])
+        .unwrap_or_default()
     );
 
     // `if (!$feed_site_url) $feed_site_url = Config::get_self_url();`

@@ -882,6 +882,105 @@ async fn test_rss_access_key_is_cat() {
     .unwrap();
 }
 
+/// The self URL round-trips: right key for the object type, `is_cat` and
+/// `q` preserved.
+#[tokio::test]
+async fn test_self_url_carries_is_cat_and_search() {
+    with_test_db(|url| {
+        Box::pin(async move {
+            let (state, sess) = setup_from_url(&url).await;
+            let base = "http://127.0.0.1:9000/tt-rss";
+
+            let r = ttrss::feeds::get_shared_url(
+                &state,
+                &sess,
+                &request(&[("id", json!("1")), ("is_cat", json!(0))]),
+            )
+            .await;
+            let feed_key = r["link"]
+                .as_str()
+                .expect("link")
+                .split("key=")
+                .nth(1)
+                .expect("key in link")
+                .to_string();
+            let r = ttrss::feeds::get_shared_url(
+                &state,
+                &sess,
+                &request(&[("id", json!("1")), ("is_cat", json!(1))]),
+            )
+            .await;
+            let cat_key = r["link"]
+                .as_str()
+                .expect("link")
+                .split("key=")
+                .nth(1)
+                .expect("key in link")
+                .to_string();
+            assert_ne!(feed_key, cat_key, "separate key rows per object type");
+
+            let feed_req = ttrss::syndication::RssRequest {
+                id: Some("1"),
+                key: Some(&feed_key),
+                is_cat: false,
+                limit: 0,
+                offset: 0,
+                search: "",
+                view_mode: "",
+                order: "",
+                start_ts: "",
+                format: "json",
+                orig_guid: "",
+                noxml: false,
+                accept_language: None,
+            };
+            let ok = ttrss::syndication::handle_rss(&state, &feed_req, base).await;
+            assert_eq!(ok.status(), axum::http::StatusCode::OK);
+            let body = axum::body::to_bytes(ok.into_body(), 1_048_576)
+                .await
+                .expect("body");
+            let body = String::from_utf8(body.to_vec()).expect("utf8");
+            assert!(
+                body.contains(&format!(
+                    "public.php?op=rss&id=1&is_cat=0&q=&key={feed_key}"
+                )),
+                "feed self URL carries is_cat=0 + empty q + the feed's key"
+            );
+
+            let cat_req = ttrss::syndication::RssRequest {
+                id: Some("1"),
+                key: Some(&cat_key),
+                is_cat: true,
+                limit: 0,
+                offset: 0,
+                search: "hello world",
+                view_mode: "",
+                order: "",
+                start_ts: "",
+                format: "json",
+                orig_guid: "",
+                noxml: false,
+                accept_language: None,
+            };
+            let ok = ttrss::syndication::handle_rss(&state, &cat_req, base).await;
+            assert_eq!(ok.status(), axum::http::StatusCode::OK);
+            let body = axum::body::to_bytes(ok.into_body(), 1_048_576)
+                .await
+                .expect("body");
+            let body = String::from_utf8(body.to_vec()).expect("utf8");
+            assert!(
+                body.contains(&format!(
+                    "public.php?op=rss&id=1&is_cat=1&q=hello+world&key={cat_key}"
+                )),
+                "category self URL carries is_cat=1 + the encoded search + the category's key"
+            );
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
+}
+
 /// `removeIcon` deletes the favicon cache file and resets the feed's
 /// `favicon_*` columns (only when the cached file exists and is removable).
 #[tokio::test]

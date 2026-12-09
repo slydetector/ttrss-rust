@@ -25,6 +25,7 @@ Working agreements for **ttrss** (a Rust re-implementation of the Tiny Tiny RSS 
 - **Keep the workspace green:** `cargo nextest run` passes and the tree is clean before committing.
 - **Address processes by PID, not by name.** No `pkill`/`killall` — patterns match the invoking shell itself.
 - **Don't delete outside the working directory without permission.** The repo and your own `/tmp` files are fine.
+- **Comments: the why, ≤2 lines.** Explain non-obvious invariants and traps; never restate the code. No external references inline — commit SHAs, GHSA/issue ids, or spec anchors (`Path::fn`): `git log` and the upstream repo are the record, and both are re-derivable. Module headers naming the upstream file are exempt. A comment that needs 3+ lines means the code needs restructuring.
 - **Mark incomplete work:** `// TODO(scope): …` plus a `tracing::warn!` of the same text. No placeholders that look done.
 - **Trust the code, not the ✅.** Verify plan "done"s against the code.
 
