@@ -741,3 +741,21 @@ fn test_sanitize_img_with_valid_src_and_partially_valid_srcset() {
     // Invalid srcset URL should be removed.
     assert!(!result.contains("127.0.0.1"));
 }
+
+#[test]
+fn test_sanitize_removes_comment_containing_closing_tag_and_handler() {
+    let result =
+        san("<p>Hello reader.</p><!--</noscript><img src=x onerror=\"alert(document.domain)\">-->");
+    assert!(!result.contains("<!--"));
+    assert!(!result.contains("onerror"));
+    assert!(result.contains("<p>Hello reader.</p>"));
+}
+
+#[test]
+fn test_sanitize_removes_standalone_comment_nodes() {
+    let result = san("<p>Before</p><!-- standalone comment --><p>After</p>");
+    assert!(!result.contains("<!--"));
+    assert!(!result.contains("standalone comment"));
+    assert!(result.contains("<p>Before</p>"));
+    assert!(result.contains("<p>After</p>"));
+}

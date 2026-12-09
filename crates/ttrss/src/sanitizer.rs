@@ -146,7 +146,6 @@ const ALLOWED_ELEMENTS: &[&str] = &[
     "main",
     "mark",
     "nav",
-    "noscript",
     "ol",
     "p",
     "picture",
@@ -401,11 +400,11 @@ pub(crate) fn sanitize_core(
     };
     let body_id = body.id();
 
-    // html5ever routes "head" elements (e.g. `<noscript>`) into `<head>` even
-    // in fragment parses, while libxml's `loadHTML` puts the whole fragment in
-    // `<body>`. Move any head children to the front of body to match. (Only
-    // `<noscript>` can matter — every other head element is disallowed and
-    // would be stripped anyway.)
+    // html5ever routes "head" elements into `<head>` even in fragment
+    // parses, while libxml's `loadHTML` puts the whole fragment in `<body>`.
+    // Move head children to the front of body to match — head elements are
+    // all stripped later, so only bare text (lost if it stays in head)
+    // can matter.
     let html_ids: Vec<NodeId> = tree.root().children().map(|c| c.id()).collect();
     for html_id in html_ids {
         let Some(html_el) = tree.get(html_id).and_then(|n| n.value().as_element()) else {
@@ -435,6 +434,11 @@ pub(crate) fn sanitize_core(
             }
         }
     }
+
+    // Comments are stripped up front — a payload can hide inside
+    // `<!-- … -->` and survive to a downstream re-parse.
+    let root_id = tree.root().id();
+    strip_comment_nodes(&mut tree, root_id);
 
     // 0. Emulate libxml2 (PHP `DOMDocument::loadHTML`) implicit markup:
     // drop leading whitespace/comments, open an implicit `<p>` for leading
@@ -871,6 +875,29 @@ fn wrap_iframes_in_div(tree: &mut Tree<Node>, root_id: NodeId) {
 }
 
 /// Pass 3: drop disallowed elements (whole subtree) and disallowed attributes.
+/// Strip every comment node (the tree walk of [`strip_harmful_tags`]).
+fn strip_comment_nodes(tree: &mut Tree<Node>, root_id: NodeId) {
+    let mut stack = vec![root_id];
+    while let Some(node_id) = stack.pop() {
+        let Some(n) = tree.get(node_id) else {
+            continue;
+        };
+        let kids: Vec<NodeId> = n.children().map(|c| c.id()).collect();
+        for k in kids {
+            let is_comment = tree
+                .get(k)
+                .is_some_and(|c| matches!(c.value(), Node::Comment(_)));
+            if is_comment {
+                if let Some(mut c) = tree.get_mut(k) {
+                    c.detach();
+                }
+            } else {
+                stack.push(k);
+            }
+        }
+    }
+}
+
 fn strip_harmful_tags(tree: &mut Tree<Node>, root_id: NodeId, allowed: &BTreeSet<String>) {
     let mut stack = vec![root_id];
     while let Some(node_id) = stack.pop() {

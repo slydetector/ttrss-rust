@@ -1039,11 +1039,15 @@ fn test_sanitizes_main_element() {
     assert!(result.contains("Main content"));
 }
 
+/// NOTE: broken PHP test at the new pin — the same change that dropped
+/// `noscript` from the allow-list left this asserting it survives.
+/// Corrected expectation.
 #[test]
 fn test_sanitizes_noscript_element() {
     let html = "<noscript>JavaScript required</noscript>";
     let result = san(html);
-    assert!(result.contains("<noscript>"));
+    assert!(!result.contains("<noscript>"));
+    assert!(!result.contains("JavaScript required"));
 }
 
 #[test]
@@ -1294,4 +1298,22 @@ fn test_sanitizes_blockquote_element() {
     let html = "<blockquote cite=\"http://example.com\">Quote</blockquote>";
     let result = san(html);
     assert!(result.contains("<blockquote"));
+}
+
+#[test]
+fn test_sanitize_removes_comment_containing_closing_tag_and_handler() {
+    let result =
+        san("<p>Hello reader.</p><!--</noscript><img src=x onerror=\"alert(document.domain)\">-->");
+    assert!(!result.contains("<!--"));
+    assert!(!result.contains("onerror"));
+    assert!(result.contains("<p>Hello reader.</p>"));
+}
+
+#[test]
+fn test_sanitize_removes_standalone_comment_nodes() {
+    let result = san("<p>Before</p><!-- standalone comment --><p>After</p>");
+    assert!(!result.contains("<!--"));
+    assert!(!result.contains("standalone comment"));
+    assert!(result.contains("<p>Before</p>"));
+    assert!(result.contains("<p>After</p>"));
 }
