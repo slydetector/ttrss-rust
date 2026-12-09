@@ -556,6 +556,77 @@ async fn test_subscribe_code9_invalid_interval() {
     .unwrap();
 }
 
+/// The discovered feed URL serves HTML too → code 3 (one retry max).
+/// The admin gets the page snippet; a regular user gets an empty message.
+#[tokio::test]
+async fn test_subscribe_html_retry_gives_up_code3() {
+    let page_a = |b_url: String| {
+        format!(
+            "<html><head><link rel=\"alternate\" type=\"application/rss+xml\" href=\"{b_url}\"></head><body><p>Page A</p></body></html>"
+        )
+    };
+    let page_b =
+        "<html><head><title>no feed</title></head><body><p>Page B payload</p></body></html>";
+    let html = |body: String| common::Canned {
+        status: 200,
+        reason: "OK",
+        headers: vec![("content-type", "text/html".to_string())],
+        body: body.into_bytes(),
+    };
+    for (access, expect_snippet) in [(10, true), (1, false)] {
+        with_test_db(|url| {
+            Box::pin(async move {
+                let (state, _sess) = setup(&url).await;
+                let srv_b = common::MockServer::new(vec![html(page_b.to_string())]);
+                let b_url = srv_b.url("/page-b");
+                let srv_a = common::MockServer::new(vec![html(page_a(b_url.clone()))]);
+                let rc = ttrss::feeds::subscribe(
+                    &state.config,
+                    state.db.pool(),
+                    &state.plugins,
+                    &state.config.self_url,
+                    1,
+                    access,
+                    &srv_a.url("/page-a"),
+                    0,
+                    "",
+                    "",
+                    0,
+                    false,
+                )
+                .await;
+                assert_eq!(rc.get("code").and_then(|v| v.as_i64()), Some(3), "{rc}");
+                let msg = rc.get("message").and_then(|v| v.as_str()).unwrap_or("");
+                if expect_snippet {
+                    assert!(
+                        msg.contains("Page B payload"),
+                        "admin sees the snippet: {msg}"
+                    );
+                } else {
+                    assert!(msg.is_empty(), "user gets an empty message: {msg}");
+                }
+                Ok(())
+            })
+        })
+        .await
+        .unwrap();
+    }
+}
+
+/// A `<link rel="alternate">` with a bare `xml` type is a feed pointer too.
+#[test]
+fn test_get_feeds_from_html_xml_type() {
+    let html = "<html><head><link rel=\"alternate\" type=\"application/xml\" href=\"/feed.xml\"></head><body></body></html>";
+    let urls = ttrss::feeds::get_feeds_from_html("http://127.0.0.1:1/page", html);
+    assert_eq!(
+        urls,
+        vec![(
+            "http://127.0.0.1:1/feed.xml".to_string(),
+            "application/xml".to_string()
+        )]
+    );
+}
+
 /// `getFeedUpdateIntervals` returns the full interval map (with the
 /// "Default interval" entry).
 #[tokio::test]
@@ -1091,12 +1162,21 @@ async fn test_get_feed_icon_304_if_modified_since() {
         Box::pin(async move {
             let dir = icon_dir("ims304");
             write_icon(&dir, 9, b"\x89PNG\r\n\x1a\nbody");
+            // `send_file`'s on-serve LRU touch advances the mtime on *every*
+            // request, so a conditional request landing in the next second
+            // no longer matches the echoed stamp (304 -> 200). The marker
+            // pins the mtime at `ICON_MTIME`, making the round trip
+            // deterministic.
+            std::fs::write(
+                dir.join("feed-icons")
+                    .join(ttrss::diskcache::NO_AUTO_EXPIRY),
+                b"",
+            )
+            .expect("marker");
             let (state, sess) = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
             let body = request(&[("id", json!(9))]);
-            // First request: 200 with the stamps the client echoes back
-            // (`send_file`'s LRU touch sets the mtime, so read them from the
-            // response rather than pinning `ICON_MTIME`).
+            // First request: 200 with the stamps the client echoes back.
             let res = api::get_feed_icon(
                 &state,
                 &sess,
@@ -1160,6 +1240,14 @@ async fn test_get_feed_icon_304_if_none_match() {
         Box::pin(async move {
             let dir = icon_dir("inm304");
             write_icon(&dir, 9, b"\x89PNG\r\n\x1a\nbody");
+            // Pin the mtime (see the `ims304` test) so the ETag round trip
+            // can't be broken by a second boundary between the requests.
+            std::fs::write(
+                dir.join("feed-icons")
+                    .join(ttrss::diskcache::NO_AUTO_EXPIRY),
+                b"",
+            )
+            .expect("marker");
             let (state, sess) = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
             let body = request(&[("id", json!(9))]);

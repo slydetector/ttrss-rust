@@ -1097,7 +1097,8 @@ pub fn get_feeds_from_html(url: &str, content: &str) -> Vec<(String, String)> {
         if href.is_empty() {
             continue;
         }
-        let is_alt_feed = rel == "alternate" && (type_.contains("rss") || type_.contains("atom"));
+        let is_alt_feed = rel == "alternate"
+            && (type_.contains("rss") || type_.contains("atom") || type_.contains("xml"));
         if !is_alt_feed && rel != "feed" {
             continue;
         }
@@ -1124,8 +1125,7 @@ pub fn get_feeds_from_html(url: &str, content: &str) -> Vec<(String, String)> {
 /// Returns the PHP's `{code, …}` array. The `HOOK_SUBSCRIBE_FEED` plugin hooks
 /// (M7.22 item 8) fire after the fetch, transforming the content before it's
 /// parsed (no shipped plugin does this — af_comics's `on_subscribe` returns
-/// `false` — so it's a no-op for the stock set). `HOOK_PRE_SUBSCRIBE` remains
-/// unported.
+/// `HOOK_PRE_SUBSCRIBE` rewrites the URL before the fetch (also a no-op for the stock set).
 #[allow(clippy::too_many_arguments)] // mirrors `Feeds::_subscribe`'s parameter list
 pub async fn subscribe(
     cfg: &crate::core::config::Config,
@@ -1139,10 +1139,6 @@ pub async fn subscribe(
     auth_login: &str,
     auth_pass: &str,
     update_interval: i32,
-    // The web-dialog path only: update the new feed synchronously after the
-    // insert (a deliberate deviation — the reference leaves the first fetch
-    // to the daemon). Reuses the content already fetched above, so there is
-    // no second HTTP request.
     immediate_update: bool,
 ) -> Value {
     // `if (!in_array($update_interval, array_keys(Feeds::_get_update_intervals())))
@@ -1164,136 +1160,158 @@ pub async fn subscribe(
         return json!({ "code": 2 });
     };
 
-    // HOOK_PRE_SUBSCRIBE (M7.22 item 8): a plugin may rewrite the subscription
-    // URL before the fetch. PHP `Feeds::_subscribe` (Feeds:1000) —
-    // `chain_hooks_callback(HOOK_PRE_SUBSCRIBE, …)` threads `$url` (by
-    // reference; the auth args are read-only) through *every* hook, so all run.
-    // No shipped plugin overrides it, so this is a no-op for the stock set.
-    {
-        let system: Vec<String> = cfg
-            .plugins
-            .split(',')
-            .map(|s| s.trim().to_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect();
-        let mut ctx = crate::pluginhost::dispatch::owner_ctx_from(
-            Arc::clone(plugins),
-            pool.clone(),
-            cfg.clone(),
-            &system,
-            self_url,
-            uid,
-        )
-        .await;
-        let host = ctx.host_arc();
-        for idx in ctx.hook_order(HOOK_PRE_SUBSCRIBE) {
-            let _handled = host
-                .plugin(idx)
-                .hook_pre_subscribe(&mut ctx, &mut url, auth_login, auth_pass)
-                .await;
+    // The reference re-runs the whole subscribe with the discovered URL
+    // (Feeds.php:1020-1022, PR #517) — one retry max, since the second
+    // pass can only hit the terminal case. An explicit loop keeps the
+    // recursion box-free.
+    let mut html_retry_used = false;
+    let contents = loop {
+        // HOOK_PRE_SUBSCRIBE (M7.22 item 8): a plugin may rewrite the subscription
+        // URL before the fetch. PHP `Feeds::_subscribe` (Feeds:1000) —
+        // `chain_hooks_callback(HOOK_PRE_SUBSCRIBE, …)` threads `$url` (by
+        // reference; the auth args are read-only) through *every* hook, so all run.
+        // No shipped plugin overrides it, so this is a no-op for the stock set.
+        {
+            let system: Vec<String> = cfg
+                .plugins
+                .split(',')
+                .map(|s| s.trim().to_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect();
+            let mut ctx = crate::pluginhost::dispatch::owner_ctx_from(
+                Arc::clone(plugins),
+                pool.clone(),
+                cfg.clone(),
+                &system,
+                self_url,
+                uid,
+            )
+            .await;
+            let host = ctx.host_arc();
+            for idx in ctx.hook_order(HOOK_PRE_SUBSCRIBE) {
+                let _handled = host
+                    .plugin(idx)
+                    .hook_pre_subscribe(&mut ctx, &mut url, auth_login, auth_pass)
+                    .await;
+            }
         }
-    }
 
-    // `$contents = UrlHelper::fetch(['url', 'login', 'pass'])` (default timeout).
-    let res = crate::urlhelper::fetch(&crate::urlhelper::FetchOptions {
-        url: url.clone(),
-        login: if auth_login.trim().is_empty() {
-            None
-        } else {
-            Some(auth_login.to_string())
-        },
-        pass: if auth_pass.trim().is_empty() {
-            None
-        } else {
-            Some(auth_pass.to_string())
-        },
-        filtering: Some(true),
-        ..Default::default()
-    })
-    .await;
-
-    // Decode the declared charset on the raw bytes before parsing (the
-    // reference lets libxml2 resolve BOM/declaration; see the encoding module
-    // for the lying-declaration deviation).
-    let mut contents = res
-        .body
-        .as_deref()
-        .map_or(String::new(), crate::encoding::decode_feed_bytes);
-
-    // HOOK_SUBSCRIBE_FEED (M7.22 item 8): a plugin may transform the fetched
-    // content before it's parsed. PHP `Feeds::_subscribe` (Feeds:1003) —
-    // `chain_hooks_callback(HOOK_SUBSCRIBE_FEED, …)` threads `$contents` through
-    // each hook after the fetch, before the empty check. No shipped plugin does
-    // this (af_comics's `on_subscribe` returns `false`), so it's a no-op for the
-    // stock set.
-    {
-        let system: Vec<String> = cfg
-            .plugins
-            .split(',')
-            .map(|s| s.trim().to_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect();
-        let mut ctx = crate::pluginhost::dispatch::owner_ctx_from(
-            Arc::clone(plugins),
-            pool.clone(),
-            cfg.clone(),
-            &system,
-            self_url,
-            uid,
-        )
+        // `$contents = UrlHelper::fetch(['url', 'login', 'pass'])` (default timeout).
+        let res = crate::urlhelper::fetch(&crate::urlhelper::FetchOptions {
+            url: url.clone(),
+            login: if auth_login.trim().is_empty() {
+                None
+            } else {
+                Some(auth_login.to_string())
+            },
+            pass: if auth_pass.trim().is_empty() {
+                None
+            } else {
+                Some(auth_pass.to_string())
+            },
+            filtering: Some(true),
+            ..Default::default()
+        })
         .await;
-        let host = ctx.host_arc();
-        for idx in ctx.hook_order(HOOK_SUBSCRIBE_FEED) {
-            contents = host
-                .plugin(idx)
-                .hook_subscribe_feed(&mut ctx, &contents, &url, auth_login, auth_pass)
-                .await;
-        }
-    }
 
-    // `if (empty($contents)) return ["code" => 5, "message" => …]`. The PHP
-    // appends " (feed behind Cloudflare)" to the error text (and thus the
-    // message) when the failed response body mentions cloudflare.com.
-    if contents.is_empty() {
-        let mut err = res.error.clone();
-        if res
+        // Decode the declared charset on the raw bytes before parsing (the
+        // reference lets libxml2 resolve BOM/declaration; see the encoding module
+        // for the lying-declaration deviation).
+        let mut contents = res
             .body
             .as_deref()
-            .is_some_and(|b| b.windows(14).any(|w| w == b"cloudflare.com"))
+            .map_or(String::new(), crate::encoding::decode_feed_bytes);
+
+        // HOOK_SUBSCRIBE_FEED (M7.22 item 8): a plugin may transform the fetched
+        // content before it's parsed. PHP `Feeds::_subscribe` (Feeds:1003) —
+        // `chain_hooks_callback(HOOK_SUBSCRIBE_FEED, …)` threads `$contents` through
+        // each hook after the fetch, before the empty check. No shipped plugin does
+        // this (af_comics's `on_subscribe` returns `false`), so it's a no-op for the
+        // stock set.
         {
-            err.push_str(" (feed behind Cloudflare)");
+            let system: Vec<String> = cfg
+                .plugins
+                .split(',')
+                .map(|s| s.trim().to_lowercase())
+                .filter(|s| !s.is_empty())
+                .collect();
+            let mut ctx = crate::pluginhost::dispatch::owner_ctx_from(
+                Arc::clone(plugins),
+                pool.clone(),
+                cfg.clone(),
+                &system,
+                self_url,
+                uid,
+            )
+            .await;
+            let host = ctx.host_arc();
+            for idx in ctx.hook_order(HOOK_SUBSCRIBE_FEED) {
+                contents = host
+                    .plugin(idx)
+                    .hook_subscribe_feed(&mut ctx, &contents, &url, auth_login, auth_pass)
+                    .await;
+            }
         }
-        return json!({
-            "code": 5,
-            "message": util::truncate_string(&util::clean_str(&err), 250, "…"),
-        });
-    }
 
-    // `if (str_contains($fetch_last_content_type, "html") && _is_html($contents))`
-    // — an HTML page: discover the feed link(s).
-    if res.content_type.to_lowercase().contains("html") && is_html(&contents) {
-        let feed_urls = get_feeds_from_html(&url, &contents);
-        if feed_urls.is_empty() {
-            let message = if access_level >= crate::core::user::ACCESS_LEVEL_ADMIN {
-                util::truncate_string(&util::clean_str(&contents), 250, "…")
-            } else {
-                String::new()
-            };
-            return json!({ "code": 3, "message": message });
-        } else if feed_urls.len() > 1 {
-            // The dialog iterates `for (const feedUrl in feeds)` with
-            // `feeds[feedUrl]` as the label (CommonDialogs.js) — an
-            // object of url => title, as the PHP's associative array.
-            let feeds = serde_json::Map::from_iter(
-                feed_urls
-                    .iter()
-                    .map(|(u, t)| (u.clone(), serde_json::json!(t))),
-            );
-            return json!({ "code": 4, "feeds": feeds });
+        // `if (empty($contents)) return ["code" => 5, "message" => …]`. The PHP
+        // appends " (feed behind Cloudflare)" to the error text (and thus the
+        // message) when the failed response body mentions cloudflare.com.
+        if contents.is_empty() {
+            let mut err = res.error.clone();
+            if res
+                .body
+                .as_deref()
+                .is_some_and(|b| b.windows(14).any(|w| w == b"cloudflare.com"))
+            {
+                err.push_str(" (feed behind Cloudflare)");
+            }
+            return json!({
+                "code": 5,
+                "message": util::truncate_string(&util::clean_str(&err), 250, "…"),
+            });
         }
-        url = feed_urls.into_iter().next().expect("non-empty").0;
-    }
 
+        // `if (str_contains($fetch_last_content_type, "html") && _is_html($contents))`
+        // — an HTML page: discover the feed link(s).
+        if res.content_type.to_lowercase().contains("html") && is_html(&contents) {
+            // The discovered URL served HTML too — it is not a feed. One retry
+            // max, so this is the terminal case.
+            if html_retry_used {
+                tracing::info!(url = %url, uid, "subscribe: discovered feed URL is HTML");
+                let message = if access_level >= crate::core::user::ACCESS_LEVEL_ADMIN {
+                    util::truncate_string(&util::clean_str(&contents), 250, "…")
+                } else {
+                    String::new()
+                };
+                return json!({ "code": 3, "message": message });
+            }
+            let feed_urls = get_feeds_from_html(&url, &contents);
+            if feed_urls.is_empty() {
+                let message = if access_level >= crate::core::user::ACCESS_LEVEL_ADMIN {
+                    util::truncate_string(&util::clean_str(&contents), 250, "…")
+                } else {
+                    String::new()
+                };
+                return json!({ "code": 3, "message": message });
+            } else if feed_urls.len() > 1 {
+                // The dialog iterates `for (const feedUrl in feeds)` with
+                // `feeds[feedUrl]` as the label (CommonDialogs.js) — an
+                // object of url => title, as the PHP's associative array.
+                let feeds = serde_json::Map::from_iter(
+                    feed_urls
+                        .iter()
+                        .map(|(u, t)| (u.clone(), serde_json::json!(t))),
+                );
+                return json!({ "code": 4, "feeds": feeds });
+            }
+            // One candidate: retry once with it.
+            url = feed_urls.into_iter().next().expect("non-empty").0;
+            html_retry_used = true;
+            continue;
+        }
+
+        break contents;
+    };
     // `Don't allow subscribing if the content is invalid` — the PHP checks
     // the constructor's `$fp->error()` first (code 6 with the error text),
     // then `get_type() === FEED_UNKNOWN` (code 6 with an admin-gated
