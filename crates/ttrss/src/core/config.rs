@@ -30,6 +30,11 @@ pub const VERSION: &str = "26.11-5b1a6b1";
 /// the rest are enabled per-user (`_ENABLED_PLUGINS`). Single source of truth
 /// for the `TTRSS_PLUGINS` default (replaces `pluginhost::default_plugins()`).
 pub const DEFAULT_PLUGINS: &str = "auth_internal";
+/// PHP `Auth_Remote::DEFAULT_TRUSTED_SOURCES` (#501, re-ordered by
+/// GHSA-vr92): the default ordered list of `$_SERVER` keys the
+/// `auth_remote` plugin trusts to provide a username.
+pub const DEFAULT_AUTH_REMOTE_TRUSTED_SOURCES: &str =
+    "REMOTE_USER,REDIRECT_REMOTE_USER,HTTP_REMOTE_USER,PHP_AUTH_USER";
 
 /// tt-rss configuration (the fields the M1 server needs).
 #[derive(Debug, Clone)]
@@ -80,6 +85,11 @@ pub struct Config {
     // hoisted into the global Config. Move to a dedicated plugin-config layer
     // when a second plugin knob motivates it (tracked in docs/01-plan.md).
     pub auth_remote_post_logout_url: String,
+
+    /// `Config::AUTH_REMOTE_TRUSTED_SOURCES` (T_STRING, #501): the
+    /// ordered, comma-delimited `$_SERVER` keys `auth_remote` trusts to
+    /// provide a username (the first non-empty string wins, lowercased).
+    pub auth_remote_trusted_sources: String,
 
     /// `Config::PLUGINS` (T_STRING): the comma-separated list of
     /// system-enabled plugins (the `TTRSS_PLUGINS` env var).
@@ -208,6 +218,7 @@ impl Default for Config {
             disable_login_form: false,
             auth_auto_create: true,
             auth_remote_post_logout_url: String::new(),
+            auth_remote_trusted_sources: DEFAULT_AUTH_REMOTE_TRUSTED_SOURCES.to_string(),
             plugins: DEFAULT_PLUGINS.to_string(),
             listen: "127.0.0.1:9000".parse().unwrap(),
             owner_uid: 1000,
@@ -314,6 +325,8 @@ impl Config {
             ),
             auth_remote_post_logout_url: std::env::var("TTRSS_AUTH_REMOTE_POST_LOGOUT_URL")
                 .unwrap_or_default(),
+            auth_remote_trusted_sources: std::env::var("TTRSS_AUTH_REMOTE_TRUSTED_SOURCES")
+                .unwrap_or_else(|_| DEFAULT_AUTH_REMOTE_TRUSTED_SOURCES.to_string()),
             plugins: std::env::var("TTRSS_PLUGINS").unwrap_or_else(|_| DEFAULT_PLUGINS.to_string()),
             listen,
             owner_uid: env("OWNER_UID", "1000")?,

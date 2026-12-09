@@ -6,10 +6,12 @@
 //! PHP `load_all(KIND_SYSTEM, 0, true)`); `auth_remote` authenticates
 //! against proxy-supplied credentials instead of the form:
 //!
-//! - the proxy user (the first non-empty of `REMOTE_USER`,
-//!   `HTTP_REMOTE_USER`, `REDIRECT_REMOTE_USER`, `PHP_AUTH_USER` — the last
-//!   one the port synthesizes from the `Authorization: Basic` header), else
-//!   the client-SSL certificate's registered `SSL_CERT_SERIAL` pref;
+//! - the proxy user (the first non-empty of the configured trusted
+//!   sources, default `REMOTE_USER`, `REDIRECT_REMOTE_USER`,
+//!   `HTTP_REMOTE_USER`, `PHP_AUTH_USER` — `TTRSS_AUTH_REMOTE_TRUSTED_SOURCES`,
+//!   #501 + GHSA-vr92; the last one the port synthesizes from the
+//!   `Authorization: Basic` header), else the client-SSL certificate's
+//!   registered `SSL_CERT_SERIAL` pref;
 //! - the account is auto-created when missing (`AUTH_AUTO_CREATE`, default
 //!   on; a random password) and the LemonLDAP name/email headers update it;
 //! - on success the session carries the `fake_login`/`fake_password`/
@@ -239,6 +241,91 @@ async fn test_basic_auth_header_maps_to_php_auth_user() {
                     .await
                     .expect("query");
             assert!(exists.is_some(), "dave auto-created via PHP_AUTH_USER");
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
+}
+
+/// GHSA-vr92: the default source order checks `HTTP_REMOTE_USER` (the
+/// client-settable `Remote-User` header) **before** `PHP_AUTH_USER` —
+/// with both set, the header's user wins.
+#[tokio::test]
+async fn test_trusted_sources_default_order_prefers_http_remote_user() {
+    with_test_db(|url| {
+        Box::pin(async move {
+            let state = make_state(&url, |_| {}).await;
+            let basic = base64_encode("bob:anypass");
+            let resp = app(state.clone())
+                .oneshot(post_form(
+                    &proxy_login_form("alice", ""),
+                    &[
+                        ("HTTP_REMOTE_USER", "alice"),
+                        ("Authorization", &format!("Basic {basic}")),
+                    ],
+                ))
+                .await
+                .expect("response");
+            assert_eq!(resp.status(), StatusCode::FOUND, "must log in");
+            let alice: Option<i32> =
+                sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'alice'")
+                    .fetch_optional(state.db.pool())
+                    .await
+                    .expect("query");
+            assert!(
+                alice.is_some(),
+                "HTTP_REMOTE_USER (alice) wins over PHP_AUTH_USER"
+            );
+            let bob: Option<i32> =
+                sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'bob'")
+                    .fetch_optional(state.db.pool())
+                    .await
+                    .expect("query");
+            assert!(bob.is_none(), "PHP_AUTH_USER (bob) must not be used");
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
+}
+
+/// `TTRSS_AUTH_REMOTE_TRUSTED_SOURCES` overrides the default list (PHP
+/// `Config::get(AUTH_REMOTE_TRUSTED_SOURCES)`): with `PHP_AUTH_USER`
+/// first, the Basic-auth user wins over the header. The padded and empty
+/// entries cover the trim + drop-empties parse.
+#[tokio::test]
+async fn test_trusted_sources_config_override() {
+    with_test_db(|url| {
+        Box::pin(async move {
+            let state = make_state(&url, |cfg| {
+                cfg.auth_remote_trusted_sources = "PHP_AUTH_USER, ,REMOTE_USER".into();
+            })
+            .await;
+            let basic = base64_encode("bob:anypass");
+            let resp = app(state.clone())
+                .oneshot(post_form(
+                    &proxy_login_form("alice", ""),
+                    &[
+                        ("HTTP_REMOTE_USER", "alice"),
+                        ("Authorization", &format!("Basic {basic}")),
+                    ],
+                ))
+                .await
+                .expect("response");
+            assert_eq!(resp.status(), StatusCode::FOUND, "must log in");
+            let bob: Option<i32> =
+                sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'bob'")
+                    .fetch_optional(state.db.pool())
+                    .await
+                    .expect("query");
+            assert!(bob.is_some(), "custom list: PHP_AUTH_USER (bob) wins");
+            let alice: Option<i32> =
+                sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'alice'")
+                    .fetch_optional(state.db.pool())
+                    .await
+                    .expect("query");
+            assert!(alice.is_none(), "HTTP_REMOTE_USER must not be checked");
             Ok(())
         })
     })

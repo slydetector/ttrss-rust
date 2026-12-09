@@ -7,8 +7,10 @@
 //! System plugin (`about().system = true`) implementing `IAuthModule`
 //! (api v1 — no `change_password`):
 //! - `authenticate` — the login is the proxy-supplied user (the first
-//!   non-empty of `REMOTE_USER`, `HTTP_REMOTE_USER`,
-//!   `REDIRECT_REMOTE_USER`, `PHP_AUTH_USER`), else the client-SSL
+//!   non-empty of the configured trusted sources, default
+//!   `REMOTE_USER`, `REDIRECT_REMOTE_USER`, `HTTP_REMOTE_USER`,
+//!   `PHP_AUTH_USER` — `TTRSS_AUTH_REMOTE_TRUSTED_SOURCES`), else the
+//!   client-SSL
 //!   certificate's registered serial (`get_login_by_ssl_certificate`),
 //!   else failure. The form's `login`/`password` are ignored (PHP: the
 //!   password arg is only used to seed a new auto-created account).
@@ -29,14 +31,6 @@ use crate::pluginhost::{HOOK_AUTH_USER, HOOK_POST_LOGOUT};
 use async_trait::async_trait;
 use serde_json::Value;
 use sqlx::Row;
-
-/// The `$_SERVER` names `authenticate` tries, in order (PHP `init.php`).
-const PROXY_USER_HEADERS: [&str; 4] = [
-    "REMOTE_USER",
-    "HTTP_REMOTE_USER",
-    "REDIRECT_REMOTE_USER",
-    "PHP_AUTH_USER",
-];
 
 /// PHP's `class Auth_Remote extends Auth_Base`.
 #[derive(Clone, Copy)]
@@ -87,8 +81,17 @@ impl Plugin for AuthRemote {
         password: &str,
         _service: &str,
     ) -> Option<i32> {
+        // `Config::get(AUTH_REMOTE_TRUSTED_SOURCES)` (PHP `init.php`,
+        // #501 + GHSA-vr92): an ordered, comma-delimited list of
+        // `$_SERVER` keys; the first non-empty string wins (lowercased).
         let mut try_login = String::new();
-        for name in PROXY_USER_HEADERS {
+        for name in host
+            .cfg
+            .auth_remote_trusted_sources
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
             if let Some(v) = host.server(name).filter(|v| !v.is_empty()) {
                 try_login = v.to_ascii_lowercase();
                 break;
