@@ -208,6 +208,14 @@ fn data_uri_re() -> &'static Regex {
     DATA_URI_RE.get_or_init(|| Regex::new(r"^image/(webp|gif|jpg|png|svg);base64,").unwrap())
 }
 
+/// Leading-`auto` strip for the `sizes` attribute (PHP `preg_replace`,
+/// case-insensitive): `^\s*auto\s*(,|$)`.
+static SIZES_AUTO_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+
+fn sizes_auto_re() -> &'static Regex {
+    SIZES_AUTO_RE.get_or_init(|| Regex::new(r"(?i)^\s*auto\s*(,|$)").unwrap())
+}
+
 /// The allowed-elements set (lowercased), optionally including `iframe`.
 fn allowed_elements(has_sandbox: bool) -> BTreeSet<String> {
     let mut s: BTreeSet<String> = ALLOWED_ELEMENTS.iter().map(|s| s.to_string()).collect();
@@ -549,6 +557,7 @@ fn rewrite_single_element(
     let src = get("src");
     let srcset = get("srcset");
     let poster = get("poster");
+    let sizes = get("sizes");
 
     // href (a)
     if let Some(href) = href {
@@ -621,6 +630,18 @@ fn rewrite_single_element(
     if name == "img" {
         set_attr(tree, node_id, "referrerpolicy", "no-referrer".to_string());
         set_attr(tree, node_id, "loading", "lazy".to_string());
+    }
+
+    // 'sizes="auto"' lays the image out at a 300x150 placeholder unless width
+    // and height survive; both are stripped, so drop a leading 'auto' token.
+    if let Some(sizes) = sizes {
+        let stripped = sizes_auto_re().replace(&sizes, "");
+        let trimmed = crate::util::php_trim(&stripped);
+        if trimmed.is_empty() {
+            remove_attr(tree, node_id, "sizes");
+        } else {
+            set_attr(tree, node_id, "sizes", trimmed.to_string());
+        }
     }
 
     if let Some(poster) = poster {

@@ -1,4 +1,4 @@
-//! Port of `tt-rss/tests/mocked/SanitizerUnitTest.php` (81 tests).
+//! Port of `tt-rss/tests/mocked/SanitizerUnitTest.php` (87 tests).
 //!
 //! PHP mock context: `$_SESSION = []`, `Prefs::get` → false, no plugins,
 //! `Config::get_self_url()` → `http://localhost/tt-rss` (not https).
@@ -101,6 +101,34 @@ fn test_sanitize_adds_lazy_loading_to_images() {
     let input = "<img src=\"https://example.com/image.jpg\" alt=\"Test\">";
     let result = san(input);
     assert!(result.contains("loading=\"lazy\""));
+}
+
+#[test]
+fn test_sanitize_removes_auto_from_image_sizes() {
+    let input = "<img src=\"https://example.com/a.jpg\" srcset=\"https://example.com/a.jpg 500w, https://example.com/a-300x300.jpg 300w\" sizes=\"auto, (max-width: 500px) 100vw, 500px\">";
+    let result = san(input);
+    assert!(result.contains("sizes=\"(max-width: 500px) 100vw, 500px\""));
+}
+
+#[test]
+fn test_sanitize_removes_image_sizes_when_only_auto() {
+    let input = "<img src=\"https://example.com/a.jpg\" srcset=\"https://example.com/a.jpg 500w\" sizes=\" AUTO \">";
+    let result = san(input);
+    assert!(!result.contains("sizes="));
+}
+
+#[test]
+fn test_sanitize_keeps_image_sizes_without_auto() {
+    let input = "<img src=\"https://example.com/a.jpg\" srcset=\"https://example.com/a.jpg 500w\" sizes=\"(max-width: 500px) 100vw, 500px\">";
+    let result = san(input);
+    assert!(result.contains("sizes=\"(max-width: 500px) 100vw, 500px\""));
+}
+
+#[test]
+fn test_sanitize_removes_auto_from_source_sizes() {
+    let input = "<picture><source srcset=\"https://example.com/a.webp 500w\" sizes=\"auto, 500px\"><img src=\"https://example.com/a.jpg\"></picture>";
+    let result = san(input);
+    assert!(result.contains("sizes=\"500px\""));
 }
 
 #[test]
