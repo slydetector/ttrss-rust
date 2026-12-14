@@ -73,6 +73,9 @@ async fn server_main() -> anyhow::Result<()> {
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
+        .with_timer(tracing_subscriber::fmt::time::ChronoLocal::new(
+            "%Y-%m-%d %H:%M:%S.%3f".into(),
+        ))
         .init();
 
     // The official startup.sh's VAR__FILE docker-secret expansion, in-process

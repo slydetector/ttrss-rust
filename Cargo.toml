@@ -61,7 +61,7 @@ tower = { version = "0.5", features = ["util"] }
 url = "2"
 idna = "1"
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = { version = "0.3", features = ["env-filter", "chrono"] }
 
 [profile.dev]
 # Line tables only — no variable debuginfo: much faster codegen and a
