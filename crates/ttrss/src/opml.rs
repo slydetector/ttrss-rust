@@ -62,6 +62,8 @@ struct Outline {
     r#type: Option<String>,
     #[serde(rename = "@text", skip_serializing_if = "Option::is_none")]
     text: Option<String>,
+    #[serde(rename = "@title", skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
     #[serde(rename = "@xmlUrl", skip_serializing_if = "Option::is_none")]
     xml_url: Option<String>,
     #[serde(rename = "@ttrssSortOrder", skip_serializing_if = "Option::is_none")]
@@ -105,6 +107,7 @@ fn feed_outline(f: &Feed, include_settings: bool) -> Outline {
     Outline {
         r#type: Some("rss".into()),
         text: Some(f.title.clone()),
+        title: Some(f.title.clone()),
         xml_url: Some(f.feed_url.clone()),
         ttrss_sort: include_settings.then_some(f.order_id),
         ttrss_purge: include_settings.then_some(f.purge_interval),
@@ -119,6 +122,7 @@ fn cat_outline(c: &Cat, include_settings: bool, children: Vec<Outline>) -> Outli
     Outline {
         r#type: None,
         text: Some(c.title.clone()),
+        title: Some(c.title.clone()),
         xml_url: None,
         ttrss_sort: include_settings.then_some(c.order_id),
         ttrss_purge: None,
@@ -206,10 +210,21 @@ fn build_tree(cats: &[Cat], feeds: &[Feed], include_settings: bool) -> Vec<Outli
                 }
             }
         } else {
+            // One-pass cleanup (upstream #526): a category is dropped iff it
+            // had no sub-cats and no feeds in the pre-removal tree, so a
+            // parent of a pruned sub-cat survives (possibly empty).
+            let has_subcats = cat_children.get(&Some(id)).is_some_and(|v| !v.is_empty());
+            let has_feeds = feeds_by_cat.get(&Some(id)).is_some_and(|v| !v.is_empty());
+            if !has_subcats && !has_feeds {
+                continue;
+            }
             let mut children: Vec<Outline> = Vec::new();
             if let Some(subcats) = cat_children.get(&Some(id)) {
                 for sc in subcats {
-                    children.push(built.remove(&sc.id).expect("sub-cat built"));
+                    // The sub-cat may have been pruned itself.
+                    if let Some(outline) = built.remove(&sc.id) {
+                        children.push(outline);
+                    }
                 }
             }
             if let Some(fs) = feeds_by_cat.get(&Some(id)) {
@@ -226,7 +241,10 @@ fn build_tree(cats: &[Cat], feeds: &[Feed], include_settings: bool) -> Vec<Outli
     let mut root: Vec<Outline> = Vec::new();
     if let Some(tops) = cat_children.get(&None) {
         for t in tops {
-            root.push(built.remove(&t.id).expect("top cat built"));
+            // A top-level cat may have been pruned (empty).
+            if let Some(outline) = built.remove(&t.id) {
+                root.push(outline);
+            }
         }
     }
     if let Some(uncat) = feeds_by_cat.get(&None) {
