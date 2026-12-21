@@ -229,3 +229,109 @@ async fn test_disabled_user_cannot_authenticate() {
     .await
     .unwrap();
 }
+
+// ── OTP throttling ─────────────────────────────────────────────────
+
+// PHP: test_otp_login_throttles_wrong_password
+#[tokio::test]
+async fn test_otp_login_throttles_wrong_password() {
+    with_test_db(|url| {
+        Box::pin(async move {
+            assert_otp_failure_is_throttled(&url, true).await;
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_otp_login_throttles_wrong_code
+#[tokio::test]
+async fn test_otp_login_throttles_wrong_code() {
+    with_test_db(|url| {
+        Box::pin(async move {
+            assert_otp_failure_is_throttled(&url, false).await;
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
+}
+
+/// PHP: `assert_otp_failure_is_throttled` — a failed OTP attempt (wrong
+/// password or wrong code) must reserve the throttle window; the immediate
+/// next correct attempt must be throttled; after the window expires, the
+/// correct credentials succeed and clear the stamp.
+async fn assert_otp_failure_is_throttled(url: &str, wrong_password: bool) {
+    let (db, uid) = setup(url).await;
+    let pool = db.pool();
+
+    // PHP: Config::set(Config::AUTH_MIN_INTERVAL, 5) — ours is already 5
+    // (the const). Enable OTP with a fixed secret (PHP: 'test-secret').
+    const SECRET: &str = "test-secret";
+    sqlx::query("UPDATE ttrss_users SET otp_enabled = true, otp_secret = $1 WHERE id = $2")
+        .bind(SECRET)
+        .bind(uid)
+        .execute(pool)
+        .await
+        .expect("enable otp");
+
+    // A code of 0 means "challenge form" (the `code != 0` guard); a 6-digit
+    // TOTP reading 0 is a 1-in-a-million — skip like PHP's markTestSkipped.
+    let code = user::totp_at(SECRET.as_bytes(), ttrss::util::now_unix() as u64);
+    if code == "000000" {
+        eprintln!("OTP code is zero; skipping (parity with PHP markTestSkipped)");
+        return;
+    }
+    let code_i64: i64 = code.parse().expect("6-digit code");
+    let wrong_code_i64: i64 = if code_i64 == 1 { 2 } else { 1 };
+
+    // Attempt 1: wrong password + valid code, or valid password + wrong code.
+    let (password, otp) = if wrong_password {
+        ("wrong", code_i64)
+    } else {
+        ("testpass123", wrong_code_i64)
+    };
+    let _msg = expect_failure(auth::authenticate(pool, "testuser", password, Some(otp)).await);
+
+    // The failed attempt must have reserved the window.
+    let stamped: bool =
+        sqlx::query_scalar("SELECT last_auth_attempt IS NOT NULL FROM ttrss_users WHERE id = $1")
+            .bind(uid)
+            .fetch_one(pool)
+            .await
+            .expect("read stamp");
+    assert!(stamped, "failed OTP attempt must stamp last_auth_attempt");
+
+    // Attempt 2: correct credentials immediately — still throttled.
+    let _msg =
+        expect_failure(auth::authenticate(pool, "testuser", "testpass123", Some(code_i64)).await);
+
+    // Window expired (PHP: last_auth_attempt = Db::NOW(-6), interval 5).
+    sqlx::query(
+        "UPDATE ttrss_users SET last_auth_attempt = NOW() - interval '6 seconds' WHERE id = $1",
+    )
+    .bind(uid)
+    .execute(pool)
+    .await
+    .expect("age the stamp");
+
+    // Attempt 3: correct credentials — success.
+    let (id, _login, _access_level) =
+        expect_success(auth::authenticate(pool, "testuser", "testpass123", Some(code_i64)).await);
+    assert_eq!(id, uid);
+
+    // Success must have cleared the reservation.
+    let cleared: bool =
+        sqlx::query_scalar("SELECT last_auth_attempt IS NULL FROM ttrss_users WHERE id = $1")
+            .bind(uid)
+            .fetch_one(pool)
+            .await
+            .expect("read stamp");
+    assert!(cleared, "successful login must clear last_auth_attempt");
+
+    // Attempt 4: immediately — success (not blocked by our own stamp).
+    let (id, _login, _access_level) =
+        expect_success(auth::authenticate(pool, "testuser", "testpass123", Some(code_i64)).await);
+    assert_eq!(id, uid);
+}

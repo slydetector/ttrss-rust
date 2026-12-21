@@ -63,7 +63,7 @@ impl Plugin for AuthInternal {
         password: &str,
         _service: &str,
     ) -> Option<i32> {
-        let outcome = auth::authenticate(host.pool(), login, password, None).await;
+        let outcome = auth::authenticate(host.pool(), login, password, host.otp).await;
         match outcome {
             auth::AuthOutcome::Success { id, .. } => Some(id),
             auth::AuthOutcome::OtpChallenge => {

@@ -1002,7 +1002,8 @@ async fn login_flow(
     let self_url = sess.self_url();
     let login = form.login.as_deref().unwrap_or("").to_string();
     let password = form.password.as_deref().unwrap_or("").to_string();
-    let _otp = form
+    // `$_REQUEST['otp']` — the OTP challenge form's verification code.
+    let otp = form
         .otp
         .as_deref()
         .and_then(|s| s.trim().parse::<i64>().ok());
@@ -1016,7 +1017,8 @@ async fn login_flow(
     // `load_all(KIND_SYSTEM, 0, true)` — per-user plugins never
     // participate in authentication).
     let mut ctx = crate::pluginhost::dispatch::login_ctx(state, &self_url)
-        .with_server_env(server_env.to_vec());
+        .with_server_env(server_env.to_vec())
+        .with_otp(otp);
     let mut uid: Option<i32> = None;
     let mut auth_module: Option<&str> = None;
     let host = ctx.host_arc();

@@ -640,6 +640,10 @@ pub struct HostCtx {
     /// layer for the public login/logout flows; empty elsewhere.
     pub fake_login: Option<String>,
     pub server_env: Vec<(String, String)>,
+    /// `$_REQUEST['otp']` — the login form's verification code
+    /// (`auth_internal`'s `authenticate` reads it; PHP reaches into the
+    /// `$_REQUEST` superglobal directly).
+    pub otp: Option<i64>,
     /// Auth outcome side-channel (M7.20): the plugin's `authenticate` sets
     /// these when the login fails or OTP is required. The caller reads them
     /// after `run_hooks(HOOK_AUTH_USER)`.
@@ -754,6 +758,7 @@ impl HostCtx {
             output: String::new(),
             server_env: Vec::new(),
             fake_login: None,
+            otp: None,
             login_error: None,
             otp_challenge: false,
         }
@@ -782,6 +787,14 @@ impl HostCtx {
     #[must_use]
     pub fn with_server_env(mut self, env: Vec<(String, String)>) -> Self {
         self.server_env = env;
+        self
+    }
+
+    /// Set the `$_REQUEST['otp']`-equivalent (the login form's
+    /// verification code, `auth_internal`'s `authenticate` reads it).
+    #[must_use]
+    pub fn with_otp(mut self, otp: Option<i64>) -> Self {
+        self.otp = otp;
         self
     }
 

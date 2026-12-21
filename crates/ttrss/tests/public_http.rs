@@ -35,6 +35,14 @@ async fn body_json(resp: axum::response::Response) -> serde_json::Value {
     serde_json::from_slice(&bytes).expect("response is JSON")
 }
 
+/// The response body as UTF-8 text (the HTML login-flow tests).
+async fn form_html(resp: axum::response::Response) -> String {
+    let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+        .await
+        .expect("read body");
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
 /// Insert a user + profiles; returns the user id.
 async fn add_user_with_profiles(state: &AppState, login: &str, profiles: &[&str]) -> i32 {
     let pool = state.db.pool();
@@ -392,6 +400,74 @@ async fn test_api_login_otp_enabled_requires_app_password() {
                     .and_then(Value::as_str),
                 Some("LOGIN_ERROR"),
                 "envelope={v:?}"
+            );
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
+}
+
+/// Regression guard for the OTP challenge wiring: `login_flow` must hand the
+/// challenge form's `otp` code to the auth plugin (PHP's `$_REQUEST['otp']`);
+/// if it is dropped, an OTP-enabled user loops on the challenge page forever
+/// because a valid code can never reach the verifier.
+#[tokio::test]
+async fn test_web_login_otp_challenge_then_code() {
+    with_test_db(|url| {
+        Box::pin(async move {
+            let state = make_state(&url).await;
+            let pool = state.db.pool();
+
+            // OTP-enabled user with a known password and secret.
+            let salt = "otpsalt";
+            let pwd_hash =
+                ttrss::core::user::hash_password("otppass", salt, ttrss::core::user::ALGO_SSHA512)
+                    .expect("hash");
+            const SECRET: &str = "test-secret";
+            let _uid: i32 = sqlx::query_scalar(
+                "INSERT INTO ttrss_users (login, pwd_hash, salt, access_level, otp_enabled, otp_secret)
+                 VALUES ('otpweb', $1, $2, 0, true, $3) RETURNING id",
+            )
+            .bind(&pwd_hash)
+            .bind(salt)
+            .bind(SECRET)
+            .fetch_one(pool)
+            .await
+            .expect("user insert");
+            let app = app(state);
+
+            // 1. No code → the challenge page.
+            let resp = app
+                .clone()
+                .oneshot(post_form("op=login&login=otpweb&password=otppass"))
+                .await
+                .expect("response");
+            let html = form_html(resp).await;
+            assert!(
+                html.contains("name=\"otp\""),
+                "expected the OTP challenge form: {html}"
+            );
+
+            // 2. A valid code → login succeeds (the code reached the
+            // verifier; a dropped code would re-render the challenge).
+            // A 6-digit TOTP reading 0 is a 1-in-a-million — skip like
+            // the plugin-level parity test (0 means "challenge form").
+            let code = ttrss::core::user::totp_at(SECRET.as_bytes(), ttrss::util::now_unix() as u64);
+            if code == "000000" {
+                eprintln!("OTP code is zero; skipping (parity with the plugin-level test)");
+                return Ok(());
+            }
+            let resp = app
+                .oneshot(post_form(&format!(
+                    "op=login&login=otpweb&password=otppass&otp={code}"
+                )))
+                .await
+                .expect("response");
+            assert_eq!(
+                resp.status(),
+                StatusCode::FOUND,
+                "valid OTP code must complete the login (302)"
             );
             Ok(())
         })

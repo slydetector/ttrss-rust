@@ -3,6 +3,7 @@
 //!
 //! Web login flow (matches `Auth_Internal::authenticate`):
 //!   * if the user has OTP enabled:
+//!       - throttle if the last failed attempt is within `AUTH_MIN_INTERVAL`
 //!       - otp supplied (non-zero)  → verify password AND otp → success/failure
 //!       - otp absent / zero        → render the OTP challenge page
 //!   * otherwise:
@@ -98,10 +99,48 @@ pub async fn authenticate(
     if user.otp_enabled {
         match otp {
             Some(code) if code != 0 => {
+                // Reserve the attempt interval atomically so concurrent
+                // OTP attempts can't race past the throttle (GHSA).
+                let reserved: Option<NaiveDateTime> = match sqlx::query_scalar::<_, NaiveDateTime>(
+                    "UPDATE ttrss_users SET last_auth_attempt = NOW()
+                     WHERE id = $1
+                       AND (last_auth_attempt IS NULL
+                            OR last_auth_attempt <= NOW() - make_interval(secs => $2))
+                     RETURNING last_auth_attempt",
+                )
+                .bind(user.id)
+                .bind(AUTH_MIN_INTERVAL)
+                .fetch_optional(pool)
+                .await
+                {
+                    Ok(r) => r,
+                    Err(e) => {
+                        // Fail closed: a security control that can't reserve rejects.
+                        tracing::warn!("OTP throttle reservation failed: {e}");
+                        return AuthOutcome::Failure {
+                            message: __(ERR_THROTTLED),
+                        };
+                    }
+                };
+                let Some(reserved) = reserved else {
+                    return AuthOutcome::Failure {
+                        message: __(ERR_THROTTLED),
+                    };
+                };
                 let secret = user.otp_secret.clone().unwrap_or_default();
                 let ok = user::verify_password(&user.pwd_hash, password, &user.salt)
                     && user::check_otp(secret.as_bytes(), &code.to_string(), now_unix() as u64);
                 if ok {
+                    // Clear once credentials are valid (only if unchanged);
+                    // precedes the disabled check, matching upstream ordering.
+                    let _ = sqlx::query(
+                        "UPDATE ttrss_users SET last_auth_attempt = NULL
+                         WHERE id = $1 AND last_auth_attempt = $2",
+                    )
+                    .bind(user.id)
+                    .bind(reserved)
+                    .execute(pool)
+                    .await;
                     success(pool, &user, password).await
                 } else {
                     AuthOutcome::Failure {
