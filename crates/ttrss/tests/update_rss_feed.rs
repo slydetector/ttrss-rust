@@ -50,33 +50,6 @@ const ENCLOSURE_FEED: &str = r#"<?xml version="1.0" encoding="utf-8"?>
   </entry>
 </feed>"#;
 
-/// Insert a user and return its id.
-async fn create_user(db: &Db, uid: i32, access_level: i32) -> i32 {
-    sqlx::query(
-        "INSERT INTO ttrss_users (id, login, pwd_hash, access_level) VALUES ($1, $2, 'SHA1:00', $3)",
-    )
-    .bind(uid)
-    .bind(format!("test-user-{uid}"))
-    .bind(access_level)
-    .execute(db.pool())
-    .await
-    .expect("create user");
-    uid
-}
-
-/// Insert a feed owned by `owner_uid` and return its id.
-async fn create_feed(db: &Db, id: i32, owner_uid: i32, feed_url: &str) -> i32 {
-    sqlx::query("INSERT INTO ttrss_feeds (id, owner_uid, title, feed_url) VALUES ($1, $2, $3, $4)")
-        .bind(id)
-        .bind(owner_uid)
-        .bind(format!("Test Feed {id}"))
-        .bind(feed_url)
-        .execute(db.pool())
-        .await
-        .expect("create feed");
-    id
-}
-
 /// `ttrss_entries` count for a feed (PHP: entries ⋈ user_entries by ref_id).
 async fn entry_count(db: &Db, feed_id: i32) -> i64 {
     sqlx::query_scalar(
@@ -138,8 +111,9 @@ async fn test_readonly_user_cannot_update_feed() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let readonly_uid = create_user(&db, 100, -1 /* READONLY */).await;
-        let feed_id = create_feed(&db, 100, readonly_uid, "http://example.com/feed1.xml").await;
+        let readonly_uid = common::create_user(&db, 100, -1 /* READONLY */).await;
+        let feed_id =
+            common::create_feed(&db, 100, readonly_uid, "http://example.com/feed1.xml").await;
 
         assert!(
             !update_rss_feed(
@@ -166,8 +140,8 @@ async fn test_successful_update_returns_true() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 101, 0 /* USER */).await;
-        let feed_id = create_feed(&db, 101, uid, "http://example.com/feed2.xml").await;
+        let uid = common::create_user(&db, 101, 0 /* USER */).await;
+        let feed_id = common::create_feed(&db, 101, uid, "http://example.com/feed2.xml").await;
 
         assert!(
             update_rss_feed(
@@ -199,8 +173,8 @@ async fn test_custom_icon_missing_file_flag_cleared() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 102, 0 /* USER */).await;
-        let feed_id = create_feed(&db, 102, uid, "http://example.com/feed3.xml").await;
+        let uid = common::create_user(&db, 102, 0 /* USER */).await;
+        let feed_id = common::create_feed(&db, 102, uid, "http://example.com/feed3.xml").await;
         sqlx::query(
             "UPDATE ttrss_feeds SET favicon_is_custom = true, \
                  favicon_last_checked = '1970-01-01', \
@@ -254,8 +228,8 @@ async fn test_feed_metadata_updated() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 102, 0).await;
-        let feed_id = create_feed(&db, 102, uid, "http://example.com/feed3.xml").await;
+        let uid = common::create_user(&db, 102, 0).await;
+        let feed_id = common::create_feed(&db, 102, uid, "http://example.com/feed3.xml").await;
 
         assert!(
             update_rss_feed(
@@ -284,8 +258,8 @@ async fn test_article_fields_stored_correctly() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 103, 0).await;
-        let feed_id = create_feed(&db, 103, uid, "http://example.com/feed4.xml").await;
+        let uid = common::create_user(&db, 103, 0).await;
+        let feed_id = common::create_feed(&db, 103, uid, "http://example.com/feed4.xml").await;
 
         assert!(
             update_rss_feed(
@@ -342,8 +316,8 @@ async fn test_enclosure_stored_on_update() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 106, 0 /* USER */).await;
-        let feed_id = create_feed(&db, 106, uid, "http://example.com/f9.xml").await;
+        let uid = common::create_user(&db, 106, 0 /* USER */).await;
+        let feed_id = common::create_feed(&db, 106, uid, "http://example.com/f9.xml").await;
 
         assert!(
             update_rss_feed(
@@ -395,8 +369,8 @@ async fn test_second_update_does_not_create_duplicate() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 104, 0).await;
-        let feed_id = create_feed(&db, 104, uid, "http://example.com/feed5.xml").await;
+        let uid = common::create_user(&db, 104, 0).await;
+        let feed_id = common::create_feed(&db, 104, uid, "http://example.com/feed5.xml").await;
 
         assert!(
             update_rss_feed(
@@ -439,8 +413,8 @@ async fn test_parse_error_returns_false() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 105, 0).await;
-        let feed_id = create_feed(&db, 105, uid, "http://example.com/feed6.xml").await;
+        let uid = common::create_user(&db, 105, 0).await;
+        let feed_id = common::create_feed(&db, 105, uid, "http://example.com/feed6.xml").await;
 
         assert!(
             !update_rss_feed(
@@ -546,8 +520,8 @@ async fn test_filter_action_drops_article() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 200, 0).await;
-        let feed_id = create_feed(&db, 200, uid, "http://example.com/f1.xml").await;
+        let uid = common::create_user(&db, 200, 0).await;
+        let feed_id = common::create_feed(&db, 200, uid, "http://example.com/f1.xml").await;
         let filter_id = create_filter(&db, uid, TITLE_RULE, 1 /* title */).await;
         add_filter_action(&db, filter_id, ACT_FILTER, "").await;
         let base_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ttrss_entries")
@@ -594,8 +568,8 @@ async fn test_score_action_marks_starred() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 201, 0).await;
-        let feed_id = create_feed(&db, 201, uid, "http://example.com/f2.xml").await;
+        let uid = common::create_user(&db, 201, 0).await;
+        let feed_id = common::create_feed(&db, 201, uid, "http://example.com/f2.xml").await;
         let filter_id = create_filter(&db, uid, TITLE_RULE, 1).await;
         add_filter_action(&db, filter_id, ACT_SCORE, "2000").await;
 
@@ -626,8 +600,8 @@ async fn test_score_action_below_read_threshold() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 202, 0).await;
-        let feed_id = create_feed(&db, 202, uid, "http://example.com/f3.xml").await;
+        let uid = common::create_user(&db, 202, 0).await;
+        let feed_id = common::create_feed(&db, 202, uid, "http://example.com/f3.xml").await;
         let filter_id = create_filter(&db, uid, TITLE_RULE, 1).await;
         add_filter_action(&db, filter_id, ACT_SCORE, "-1000").await;
 
@@ -658,8 +632,8 @@ async fn test_catchup_action_marks_read() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 203, 0).await;
-        let feed_id = create_feed(&db, 203, uid, "http://example.com/f4.xml").await;
+        let uid = common::create_user(&db, 203, 0).await;
+        let feed_id = common::create_feed(&db, 203, uid, "http://example.com/f4.xml").await;
         let filter_id = create_filter(&db, uid, TITLE_RULE, 1).await;
         add_filter_action(&db, filter_id, ACT_CATCHUP, "").await;
 
@@ -689,8 +663,8 @@ async fn test_tag_action_adds_tags() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 204, 0).await;
-        let feed_id = create_feed(&db, 204, uid, "http://example.com/f5.xml").await;
+        let uid = common::create_user(&db, 204, 0).await;
+        let feed_id = common::create_feed(&db, 204, uid, "http://example.com/f5.xml").await;
         let filter_id = create_filter(&db, uid, TITLE_RULE, 1).await;
         add_filter_action(&db, filter_id, ACT_TAG, "rust, tiny-rss").await;
 
@@ -721,8 +695,8 @@ async fn test_ignore_tag_removes_tag() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 205, 0).await;
-        let feed_id = create_feed(&db, 205, uid, "http://example.com/f6.xml").await;
+        let uid = common::create_user(&db, 205, 0).await;
+        let feed_id = common::create_feed(&db, 205, uid, "http://example.com/f6.xml").await;
         let filter_id = create_filter(&db, uid, TITLE_RULE, 1).await;
         add_filter_action(&db, filter_id, ACT_TAG, "rust, spam").await;
         add_filter_action(&db, filter_id, ACT_IGNORE_TAG, "spam").await;
@@ -757,8 +731,8 @@ async fn test_blacklisted_tag_removed() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 206, 0).await;
-        let feed_id = create_feed(&db, 206, uid, "http://example.com/f7.xml").await;
+        let uid = common::create_user(&db, 206, 0).await;
+        let feed_id = common::create_feed(&db, 206, uid, "http://example.com/f7.xml").await;
         sqlx::query(
             "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, value) \
          VALUES ($1, 'BLACKLISTED_TAGS', 'spam')",
@@ -800,8 +774,8 @@ async fn test_label_action_assigns_label() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 207, 0).await;
-        let feed_id = create_feed(&db, 207, uid, "http://example.com/f8.xml").await;
+        let uid = common::create_user(&db, 207, 0).await;
+        let feed_id = common::create_feed(&db, 207, uid, "http://example.com/f8.xml").await;
         let label_id: i32 = sqlx::query_scalar(
             "INSERT INTO ttrss_labels2 (owner_uid, caption) VALUES ($1, 'My Label') RETURNING id",
         )
@@ -885,8 +859,8 @@ async fn test_article_filter_hook_rewrites_content() {
     with_test_db(|url| async move {
     let db = common::make_db_from_url(&url).await.expect("test db");
             let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-    let uid = create_user(&db, 201, 0 /* USER */).await;
-    let feed_id = create_feed(&db, 201, uid, "http://example.com/hook.xml").await;
+    let uid = common::create_user(&db, 201, 0 /* USER */).await;
+    let feed_id = common::create_feed(&db, 201, uid, "http://example.com/hook.xml").await;
 
     let host = Arc::new(PluginHost::startup(&[|| Box::new(HookRewriter)]));
     // The owner's active set is the system list (`Config::plugins`) + the owner's
@@ -932,8 +906,8 @@ async fn test_auto_assign_labels_match_and_no_match() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-        let uid = create_user(&db, 221, 0 /* USER */).await;
-        let feed_id = create_feed(&db, 221, uid, "http://example.com/aal.xml").await;
+        let uid = common::create_user(&db, 221, 0 /* USER */).await;
+        let feed_id = common::create_feed(&db, 221, uid, "http://example.com/aal.xml").await;
 
         // The mock article's title is "x-21may2020" (word-runs "x" and "21may2020"):
         // "21may2020" matches whole-word, "Zebra" does not.

@@ -95,20 +95,6 @@ const FEED_C: &str = r#"<?xml version="1.0" encoding="utf-8"?>
 </feed>
 "#;
 
-/// Insert a user and return its id.
-async fn create_user(db: &Db, uid: i32, access_level: i32) -> i32 {
-    sqlx::query(
-        "INSERT INTO ttrss_users (id, login, pwd_hash, access_level) VALUES ($1, $2, 'SHA1:00', $3)",
-    )
-    .bind(uid)
-    .bind(format!("test-user-{uid}"))
-    .bind(access_level)
-    .execute(db.pool())
-    .await
-    .expect("create user");
-    uid
-}
-
 /// Insert a feed owned by `owner_uid` and return its id.
 async fn create_feed(db: &Db, id: i32, owner_uid: i32, feed_url: &str) -> i32 {
     // `favicon_is_custom = true` suppresses the update pipeline's favicon
@@ -201,7 +187,7 @@ async fn test_batch_smoke() {
             },
         ]);
 
-        let uid = create_user(&db, 400, 0).await;
+        let uid = common::create_user(&db, 400, 0).await;
         // The batch: three feeds, each pointing at the mock (the server serves the
         // canned responses in order, so the feeds are fetched A → B → C).
         let feed_a = create_feed(&db, 401, uid, &mock.url("/feed-a")).await;

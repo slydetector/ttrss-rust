@@ -30,19 +30,6 @@ async fn create_user(db: &Db, uid: i32, access_level: i32) -> i32 {
     uid
 }
 
-/// Insert a feed owned by `owner_uid` and return its id.
-async fn create_feed(db: &Db, id: i32, owner_uid: i32, feed_url: &str) -> i32 {
-    sqlx::query("INSERT INTO ttrss_feeds (id, owner_uid, title, feed_url) VALUES ($1, $2, $3, $4)")
-        .bind(id)
-        .bind(owner_uid)
-        .bind(format!("Test Feed {id}"))
-        .bind(feed_url)
-        .execute(db.pool())
-        .await
-        .expect("create feed");
-    id
-}
-
 /// Insert a `ttrss_entries` row (a minimal valid entry) and return its id.
 async fn create_entry(db: &Db, guid: &str) -> i32 {
     sqlx::query_scalar(
@@ -166,7 +153,7 @@ async fn test_purge_orphans() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_user(&db, 400, 0).await;
-        let feed_id = create_feed(&db, 400, uid, "http://example.com/f400").await;
+        let feed_id = common::create_feed(&db, 400, uid, "http://example.com/f400").await;
 
         // An entry that has a user_entry (should survive).
         let kept = create_entry(&db, "kept-400").await;
@@ -208,7 +195,7 @@ async fn test_disable_failed_feeds() {
 
         // A feed that failed to update for > 30 days but is still being attempted
         // (last_updated within the last day) → should be disabled.
-        let failing = create_feed(&db, 401, uid, "http://example.com/f401").await;
+        let failing = common::create_feed(&db, 401, uid, "http://example.com/f401").await;
         sqlx::query(
             "UPDATE ttrss_feeds SET last_successful_update = NOW() - INTERVAL '60 day', \
          last_updated = NOW() - INTERVAL '1 hour' WHERE id = $1",
@@ -220,7 +207,7 @@ async fn test_disable_failed_feeds() {
 
         // A feed that failed > 30 days ago but is NOT being attempted (last_updated
         // old) → should NOT be disabled.
-        let stale = create_feed(&db, 402, uid, "http://example.com/f402").await;
+        let stale = common::create_feed(&db, 402, uid, "http://example.com/f402").await;
         sqlx::query(
             "UPDATE ttrss_feeds SET last_successful_update = NOW() - INTERVAL '60 day', \
          last_updated = NOW() - INTERVAL '2 day' WHERE id = $1",
@@ -316,7 +303,7 @@ async fn test_cleanup_feed_icons() {
 
         // A feed that EXISTS (icon should be kept/refreshed) and a feed id that does
         // NOT exist (icon should be deleted).
-        let existing_feed = create_feed(&db, 403, uid, "http://example.com/f403").await;
+        let existing_feed = common::create_feed(&db, 403, uid, "http://example.com/f403").await;
         let missing_feed_id = 99999;
 
         // Write two icon files and age them to 10 days (past cache_max_days).
@@ -498,7 +485,7 @@ async fn test_purge_feed() {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let cfg = common::test_config();
         let uid = create_user(&db, 404, 0).await;
-        let feed_id = create_feed(&db, 404, uid, "http://example.com/f404").await;
+        let feed_id = common::create_feed(&db, 404, uid, "http://example.com/f404").await;
 
         // Set the feed's purge_interval to 7 days (so purge_feed(feed_id, 0) uses 7).
         sqlx::query("UPDATE ttrss_feeds SET purge_interval = 7 WHERE id = $1")
@@ -559,7 +546,7 @@ async fn test_purge_feed_disabled() {
         let uid = create_user(&db, 405, 0).await;
         // A feed with purge_interval = 0; set the owner's PURGE_OLD_DAYS pref to 0
         // so the effective interval is 0 (disabled).
-        let feed_id = create_feed(&db, 405, uid, "http://example.com/f405").await;
+        let feed_id = common::create_feed(&db, 405, uid, "http://example.com/f405").await;
         sqlx::query(
             "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, value, profile) \
          VALUES ($1, 'PURGE_OLD_DAYS', '0', NULL)",

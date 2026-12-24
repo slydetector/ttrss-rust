@@ -30,33 +30,6 @@ const MOCK_FEED: &str = include_str!("../../../tt-rss/tests_integration/feed.xml
 /// The PHP suite's invalid-XML string.
 const BAD_FEED: &str = "<invalid-xml><unclosed>";
 
-/// Insert a user and return its id.
-async fn create_user(db: &Db, uid: i32, access_level: i32) -> i32 {
-    sqlx::query(
-        "INSERT INTO ttrss_users (id, login, pwd_hash, access_level) VALUES ($1, $2, 'SHA1:00', $3)",
-    )
-    .bind(uid)
-    .bind(format!("test-user-{uid}"))
-    .bind(access_level)
-    .execute(db.pool())
-    .await
-    .expect("create user");
-    uid
-}
-
-/// Insert a feed owned by `owner_uid` and return its id.
-async fn create_feed(db: &Db, id: i32, owner_uid: i32, feed_url: &str) -> i32 {
-    sqlx::query("INSERT INTO ttrss_feeds (id, owner_uid, title, feed_url) VALUES ($1, $2, $3, $4)")
-        .bind(id)
-        .bind(owner_uid)
-        .bind(format!("Test Feed {id}"))
-        .bind(feed_url)
-        .execute(db.pool())
-        .await
-        .expect("create feed");
-    id
-}
-
 /// The feed's `last_error`.
 async fn last_error(db: &Db, feed_id: i32) -> String {
     sqlx::query_scalar("SELECT last_error FROM ttrss_feeds WHERE id = $1")
@@ -136,8 +109,8 @@ async fn test_fetch_one_feed_success() {
             headers: vec![("last-modified", "Sun, 06 Nov 1994 08:49:37 GMT".to_string())],
             body: MOCK_FEED.as_bytes().to_vec(),
         }]);
-        let uid = create_user(&db, 200, 0).await;
-        let feed_id = create_feed(&db, 200, uid, &mock.url("/feed")).await;
+        let uid = common::create_user(&db, 200, 0).await;
+        let feed_id = common::create_feed(&db, 200, uid, &mock.url("/feed")).await;
 
         let outcome = fetch_one_feed(
             db.pool(),
@@ -212,9 +185,9 @@ async fn test_fetch_one_feed_tsvector_uses_search_language_pref() {
                 headers: vec![("last-modified", "Sun, 06 Nov 1994 08:49:37 GMT".to_string())],
                 body: FEED.as_bytes().to_vec(),
             }]);
-            let uid = create_user(&db, 200, 0).await;
+            let uid = common::create_user(&db, 200, 0).await;
             set_default_search_language(&db, uid, "english").await;
-            let feed_id = create_feed(&db, 200, uid, &mock.url("/feed")).await;
+            let feed_id = common::create_feed(&db, 200, uid, &mock.url("/feed")).await;
 
             let outcome = fetch_one_feed(
                 db.pool(),
@@ -258,8 +231,8 @@ async fn test_fetch_one_feed_304() {
         headers: vec![],
         body: Vec::new(),
     }]);
-    let uid = create_user(&db, 201, 0).await;
-    let feed_id = create_feed(&db, 201, uid, &mock.url("/feed")).await;
+    let uid = common::create_user(&db, 201, 0).await;
+    let feed_id = common::create_feed(&db, 201, uid, &mock.url("/feed")).await;
     // Seed a `last_unconditional` (recent) + `last_modified` so the fetch is
     // conditional (not forced).
     sqlx::query(
@@ -301,8 +274,8 @@ async fn test_fetch_one_feed_429() {
             headers: vec![],
             body: Vec::new(),
         }]);
-        let uid = create_user(&db, 202, 0).await;
-        let feed_id = create_feed(&db, 202, uid, &mock.url("/feed")).await;
+        let uid = common::create_user(&db, 202, 0).await;
+        let feed_id = common::create_feed(&db, 202, uid, &mock.url("/feed")).await;
 
         let outcome = fetch_one_feed(
             db.pool(),
@@ -354,8 +327,8 @@ async fn test_fetch_one_feed_network_error() {
         drop(listener);
         let dead_url = format!("http://127.0.0.1:{dead_port}/feed");
 
-        let uid = create_user(&db, 203, 0).await;
-        let feed_id = create_feed(&db, 203, uid, &dead_url).await;
+        let uid = common::create_user(&db, 203, 0).await;
+        let feed_id = common::create_feed(&db, 203, uid, &dead_url).await;
 
         let outcome = fetch_one_feed(
             db.pool(),
@@ -398,8 +371,8 @@ async fn test_fetch_one_feed_parse_failure() {
             headers: vec![],
             body: BAD_FEED.as_bytes().to_vec(),
         }]);
-        let uid = create_user(&db, 204, 0).await;
-        let feed_id = create_feed(&db, 204, uid, &mock.url("/feed")).await;
+        let uid = common::create_user(&db, 204, 0).await;
+        let feed_id = common::create_feed(&db, 204, uid, &mock.url("/feed")).await;
 
         let outcome = fetch_one_feed(
             db.pool(),
@@ -435,8 +408,8 @@ async fn test_fetch_one_feed_readonly_owner() {
             headers: vec![],
             body: MOCK_FEED.as_bytes().to_vec(),
         }]);
-        let uid = create_user(&db, 205, -1 /* READONLY */).await;
-        let feed_id = create_feed(&db, 205, uid, &mock.url("/feed")).await;
+        let uid = common::create_user(&db, 205, -1 /* READONLY */).await;
+        let feed_id = common::create_feed(&db, 205, uid, &mock.url("/feed")).await;
 
         let outcome = fetch_one_feed(
             db.pool(),
@@ -474,7 +447,7 @@ async fn test_fetch_one_feed_resolves_unknown_title_via_basic_info() {
             headers: vec![],
             body: MOCK_FEED.as_bytes().to_vec(),
         }]);
-        let uid = create_user(&db, 300, 0).await;
+        let uid = common::create_user(&db, 300, 0).await;
         let feed_id: i32 = sqlx::query_scalar(
             "INSERT INTO ttrss_feeds (owner_uid, title, feed_url) \
                  VALUES ($1, '[Unknown]', $2) RETURNING id",

@@ -201,19 +201,6 @@ impl Plugin for PreSubscribeStub {
 // Helpers
 // ---------------------------------------------------------------------------
 
-async fn create_user(db: &Db, uid: i32, access_level: i32) -> i32 {
-    sqlx::query(
-        "INSERT INTO ttrss_users (id, login, pwd_hash, access_level) VALUES ($1, $2, 'SHA1:00', $3)",
-    )
-    .bind(uid)
-    .bind(format!("test-user-{uid}"))
-    .bind(access_level)
-    .execute(db.pool())
-    .await
-    .expect("create user");
-    uid
-}
-
 async fn create_feed(db: &Db, id: i32, owner_uid: i32, title: &str, feed_url: &str) -> i32 {
     sqlx::query("INSERT INTO ttrss_feeds (id, owner_uid, title, feed_url) VALUES ($1, $2, $3, $4)")
         .bind(id)
@@ -256,7 +243,7 @@ async fn test_feed_basic_info_hook_supplies_title_skipping_fetch() {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let mut cfg = common::test_config();
         cfg.plugins = "basic_info_stub".to_string();
-        let uid = create_user(&db, 400, 0).await;
+        let uid = common::create_user(&db, 400, 0).await;
         let feed_id = create_feed(
             &db,
             401,
@@ -289,7 +276,7 @@ async fn test_fetch_feed_hook_supplies_data_skipping_fetch() {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let mut cfg = common::test_config();
         cfg.plugins = "fetch_stub".to_string();
-        let uid = create_user(&db, 410, 0).await;
+        let uid = common::create_user(&db, 410, 0).await;
         let feed_id = create_feed(
             &db,
             411,
@@ -336,7 +323,7 @@ async fn test_subscribe_feed_hook_transforms_content() {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let mut cfg = common::test_config();
         cfg.plugins = "subscribe_stub".to_string();
-        let uid = create_user(&db, 420, 0).await;
+        let uid = common::create_user(&db, 420, 0).await;
         let mock = MockServer::new(vec![Canned {
             status: 200,
             reason: "OK",
@@ -382,7 +369,7 @@ async fn test_pre_subscribe_hook_rewrites_url_before_fetch() {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let mut cfg = common::test_config();
         cfg.plugins = "pre_subscribe_stub".to_string();
-        let uid = create_user(&db, 430, 0).await;
+        let uid = common::create_user(&db, 430, 0).await;
         let mock = MockServer::new(vec![Canned {
             status: 200,
             reason: "OK",

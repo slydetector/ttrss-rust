@@ -210,6 +210,33 @@ pub async fn make_app_state(url: &str) -> ttrss::AppState {
     ttrss::AppState::new(test_config(), db)
 }
 
+/// Insert a user (`test-user-{uid}`, `SHA1:00` pwd hash) and return its id.
+pub async fn create_user(db: &Db, uid: i32, access_level: i32) -> i32 {
+    sqlx::query(
+        "INSERT INTO ttrss_users (id, login, pwd_hash, access_level) VALUES ($1, $2, 'SHA1:00', $3)",
+    )
+    .bind(uid)
+    .bind(format!("test-user-{uid}"))
+    .bind(access_level)
+    .execute(db.pool())
+    .await
+    .expect("create user");
+    uid
+}
+
+/// Insert a feed owned by `owner_uid` (`Test Feed {id}`) and return its id.
+pub async fn create_feed(db: &Db, id: i32, owner_uid: i32, feed_url: &str) -> i32 {
+    sqlx::query("INSERT INTO ttrss_feeds (id, owner_uid, title, feed_url) VALUES ($1, $2, $3, $4)")
+        .bind(id)
+        .bind(owner_uid)
+        .bind(format!("Test Feed {id}"))
+        .bind(feed_url)
+        .execute(db.pool())
+        .await
+        .expect("create feed");
+    id
+}
+
 /// [`Db`] only (for tests that just need database access).
 pub async fn make_db_ref(url: &str) -> Db {
     make_db_from_url(url).await.expect("test db")

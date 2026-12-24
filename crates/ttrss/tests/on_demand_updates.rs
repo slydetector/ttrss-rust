@@ -24,33 +24,6 @@ use ttrss::session::Sess;
 
 const MOCK_FEED: &str = include_str!("../../../tt-rss/tests_integration/feed.xml");
 
-/// Insert a user and return its id.
-async fn create_user(db: &Db, uid: i32, access_level: i32) -> i32 {
-    sqlx::query(
-        "INSERT INTO ttrss_users (id, login, pwd_hash, access_level) VALUES ($1, $2, 'SHA1:00', $3)",
-    )
-    .bind(uid)
-    .bind(format!("test-user-{uid}"))
-    .bind(access_level)
-    .execute(db.pool())
-    .await
-    .expect("create user");
-    uid
-}
-
-/// Insert a feed owned by `owner_uid` and return its id.
-async fn create_feed(db: &Db, id: i32, owner_uid: i32, feed_url: &str) -> i32 {
-    sqlx::query("INSERT INTO ttrss_feeds (id, owner_uid, title, feed_url) VALUES ($1, $2, $3, $4)")
-        .bind(id)
-        .bind(owner_uid)
-        .bind(format!("Test Feed {id}"))
-        .bind(feed_url)
-        .execute(db.pool())
-        .await
-        .expect("create feed");
-    id
-}
-
 /// The feed's `title`.
 async fn feed_title(db: &Db, feed_id: i32) -> String {
     sqlx::query_scalar("SELECT title FROM ttrss_feeds WHERE id = $1")
@@ -103,7 +76,7 @@ async fn test_subscribe_first_update() {
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
         let cfg = tc.cfg.clone();
         let mock = atom_mock();
-        let uid = create_user(&db, 300, 0).await;
+        let uid = common::create_user(&db, 300, 0).await;
 
         let host = Arc::new(PluginHost::startup(&[]));
         let rc = subscribe(
@@ -144,7 +117,7 @@ async fn test_subscribe_immediate_update() {
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
         let cfg = tc.cfg.clone();
         let mock = atom_mock();
-        let uid = create_user(&db, 302, 0).await;
+        let uid = common::create_user(&db, 302, 0).await;
 
         let host = Arc::new(PluginHost::startup(&[]));
         let rc = subscribe(
@@ -186,8 +159,8 @@ async fn test_subscribe_existing_feed() {
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
         let cfg = tc.cfg.clone();
         let mock = atom_mock();
-        let uid = create_user(&db, 301, 0).await;
-        let feed_id = create_feed(&db, 301, uid, &mock.url("/feed")).await;
+        let uid = common::create_user(&db, 301, 0).await;
+        let feed_id = common::create_feed(&db, 301, uid, &mock.url("/feed")).await;
 
         let host = Arc::new(PluginHost::startup(&[]));
         let rc = subscribe(
@@ -226,8 +199,8 @@ async fn test_update_feed_on_demand() {
         let mock = atom_mock();
         let tc2 = common::test_cfg(); // keep the cache dir alive for the test
         let state = make_state(db.clone(), &tc2);
-        let uid = create_user(&db, 302, 0).await;
-        let feed_id = create_feed(&db, 302, uid, &mock.url("/feed")).await;
+        let uid = common::create_user(&db, 302, 0).await;
+        let feed_id = common::create_feed(&db, 302, uid, &mock.url("/feed")).await;
         let sess = make_sess(uid);
 
         let body: Map<String, Value> = json!({ "feed_id": feed_id }).as_object().unwrap().clone();
@@ -251,9 +224,9 @@ async fn test_update_feed_not_owned() {
         let mock = atom_mock();
         let tc2 = common::test_cfg(); // keep the cache dir alive for the test
         let state = make_state(db.clone(), &tc2);
-        let owner = create_user(&db, 304, 0).await;
-        let other = create_user(&db, 305, 0).await;
-        let feed_id = create_feed(&db, 304, owner, &mock.url("/feed")).await;
+        let owner = common::create_user(&db, 304, 0).await;
+        let other = common::create_user(&db, 305, 0).await;
+        let feed_id = common::create_feed(&db, 304, owner, &mock.url("/feed")).await;
         let sess = make_sess(other);
 
         let body: Map<String, Value> = json!({ "feed_id": feed_id }).as_object().unwrap().clone();
@@ -280,8 +253,8 @@ async fn test_update_feed_fetch_failed() {
         }]);
         let tc2 = common::test_cfg(); // keep the cache dir alive for the test
         let state = make_state(db.clone(), &tc2);
-        let uid = create_user(&db, 306, 0).await;
-        let feed_id = create_feed(&db, 306, uid, &mock.url("/feed")).await;
+        let uid = common::create_user(&db, 306, 0).await;
+        let feed_id = common::create_feed(&db, 306, uid, &mock.url("/feed")).await;
         let sess = make_sess(uid);
 
         let body: Map<String, Value> = json!({ "feed_id": feed_id }).as_object().unwrap().clone();
@@ -304,8 +277,8 @@ async fn test_update_feed_dedup_when_in_flight() {
         let mock = atom_mock();
         let tc2 = common::test_cfg(); // keep the cache dir alive for the test
         let state = make_state(db.clone(), &tc2);
-        let uid = create_user(&db, 303, 0).await;
-        let feed_id = create_feed(&db, 303, uid, &mock.url("/feed")).await;
+        let uid = common::create_user(&db, 303, 0).await;
+        let feed_id = common::create_feed(&db, 303, uid, &mock.url("/feed")).await;
         // Mark the feed in-flight (the daemon loop just claimed it).
         sqlx::query("UPDATE ttrss_feeds SET last_update_started = NOW() WHERE id = $1")
             .bind(feed_id)
