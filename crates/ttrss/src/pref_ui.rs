@@ -368,7 +368,8 @@ fn build_control(name: &str, value: &str, ty: prefs::Type, ctx: &RenderCtx) -> S
             let help = __("Never apply these tags automatically (comma-separated list).");
             format!(
                 "<div><textarea dojoType='dijit.form.SimpleTextarea' rows='4'\n\t\t\t\t\t\t\t\tstyle='width: 500px; font-size : 12px;'\n\t\t\t\t\t\t\t\tname='{}'>{}</textarea><br/>\n{help}\n</div>",
-                name, value
+                name,
+                util::htmlspecialchars(value)
             )
         }
         prefs::USER_CSS_THEME => {

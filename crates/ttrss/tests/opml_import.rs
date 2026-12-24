@@ -533,3 +533,113 @@ async fn test_dispatch_pref_feeds_importopml() {
         Ok(())
     })).await.unwrap();
 }
+
+// PHP: OutputEscapingTest::test_opml_import_cleans_titles_and_captions
+#[tokio::test]
+async fn test_import_cleans_titles_and_captions() {
+    with_test_db(|url| Box::pin(async move {
+    let state = common::make_app_state(&url).await;
+    let sess = sess_for(1);
+    let opml = r##"<?xml version="1.0"?><opml version="1.0"><body>
+      <outline text="&lt;b&gt;Cat&lt;/b&gt;"><outline text="&lt;b&gt;Feed&lt;/b&gt; A &amp;amp; B" xmlUrl="https://opml.example/feed"/></outline>
+      <outline text="tt-rss-labels"><outline label-name="&lt;b&gt;Lab&lt;/b&gt;" label-fg-color="#ff0000" label-bg-color="#00ff00"/></outline>
+    </body></opml>"##;
+    let _ = ttrss::opml::import(&state, &sess, Some(opml.as_bytes())).await;
+
+    let title: Option<String> = sqlx::query_scalar(
+        "SELECT title FROM ttrss_feeds WHERE owner_uid = 1 AND feed_url = 'https://opml.example/feed'",
+    )
+    .fetch_optional(state.db.pool())
+    .await
+    .expect("feed query");
+    assert_eq!(title.as_deref(), Some("Feed A &amp; B"), "cleaned feed title");
+
+    let cat: Option<i32> = sqlx::query_scalar(
+        "SELECT id FROM ttrss_feed_categories WHERE owner_uid = 1 AND title = 'Cat'",
+    )
+    .fetch_optional(state.db.pool())
+    .await
+    .expect("cat query");
+    assert!(cat.is_some(), "category cleaned to 'Cat'");
+
+    let label: Option<(String, String)> = sqlx::query_as(
+        "SELECT fg_color, bg_color FROM ttrss_labels2 WHERE owner_uid = 1 AND caption = 'Lab'",
+    )
+    .fetch_optional(state.db.pool())
+    .await
+    .expect("label query");
+    assert_eq!(
+        label.as_ref().map(|(fg, bg)| (fg.as_str(), bg.as_str())),
+        Some(("#ff0000", "#00ff00")),
+        "cleaned label caption"
+    );
+        Ok(())
+    })).await.unwrap();
+}
+
+// PHP: OutputEscapingTest::test_opml_import_skips_category_with_nothing_but_markup_in_title
+#[tokio::test]
+async fn test_import_skips_category_with_nothing_but_markup_in_title() {
+    with_test_db(|url| Box::pin(async move {
+    let state = common::make_app_state(&url).await;
+    let sess = sess_for(1);
+    let opml = r##"<?xml version="1.0"?><opml version="1.0"><body>
+      <outline text="Parent"><outline text="&lt;br&gt;"><outline text="Feed" xmlUrl="https://opml.example/feed"/></outline></outline>
+    </body></opml>"##;
+    let _ = ttrss::opml::import(&state, &sess, Some(opml.as_bytes())).await;
+
+    let empty: i64 = sqlx::query_scalar(
+        "SELECT COUNT(id) FROM ttrss_feed_categories WHERE owner_uid = 1 AND title = ''",
+    )
+    .fetch_one(state.db.pool())
+    .await
+    .expect("empty cat count");
+    assert_eq!(empty, 0, "no nameless category created");
+
+    let cat_title: Option<String> = sqlx::query_scalar(
+        "SELECT c.title FROM ttrss_feeds f JOIN ttrss_feed_categories c ON c.id = f.cat_id \
+         WHERE f.owner_uid = 1 AND f.feed_url = 'https://opml.example/feed'",
+    )
+    .fetch_optional(state.db.pool())
+    .await
+    .expect("feed cat query");
+    assert_eq!(cat_title.as_deref(), Some("Parent"), "feed went to the parent");
+        Ok(())
+    })).await.unwrap();
+}
+
+// PHP: OutputEscapingTest::test_opml_import_binds_filter_rules_to_cleaned_titles
+#[tokio::test]
+async fn test_import_binds_filter_rules_to_cleaned_titles() {
+    with_test_db(|url| Box::pin(async move {
+    let state = common::make_app_state(&url).await;
+    let sess = sess_for(1);
+    let opml = r##"<opml version="1.0"><body>
+      <outline text="&lt;b&gt;Feed&lt;/b&gt;" xmlUrl="https://opml.example/feed"/>
+      <outline text="tt-rss-filters"><outline filter-type="2"><![CDATA[{"match_any_rule":false,"enabled":true,"inverse":false,"title":"opml filter","actions":[],"rules":[{"match":[["<b>Feed</b>",false,false]],"reg_exp":"x","filter_type":1,"inverse":false}]}]]></outline>
+      </outline>
+    </body></opml>"##;
+    let _ = ttrss::opml::import(&state, &sess, Some(opml.as_bytes())).await;
+
+    let feed_id: Option<i32> = sqlx::query_scalar(
+        "SELECT id FROM ttrss_feeds WHERE owner_uid = 1 AND feed_url = 'https://opml.example/feed'",
+    )
+    .fetch_optional(state.db.pool())
+    .await
+    .expect("feed query");
+    let feed_id = feed_id.expect("feed imported");
+
+    let match_on: Option<String> = sqlx::query_scalar(
+        "SELECT r.match_on FROM ttrss_filters2_rules r JOIN ttrss_filters2 f ON f.id = r.filter_id \
+         WHERE f.owner_uid = 1 AND f.title = 'opml filter'",
+    )
+    .fetch_optional(state.db.pool())
+    .await
+    .expect("rule query");
+    // match_on holds ids as JSON strings (the port's storage format).
+    let ids: Vec<String> = serde_json::from_str(match_on.as_deref().unwrap_or("[]"))
+        .expect("match_on is a JSON array of ids");
+    assert_eq!(ids, vec![feed_id.to_string()], "rule bound via the cleaned title");
+        Ok(())
+    })).await.unwrap();
+}

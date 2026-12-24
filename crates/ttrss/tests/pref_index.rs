@@ -193,3 +193,55 @@ async fn test_index_localizes_de_de() {
     .await
     .unwrap();
 }
+
+// PHP: OutputEscapingTest::test_preferences_escape_stored_values
+#[tokio::test]
+async fn test_preferences_escape_stored_values() {
+    with_test_db(|url| {
+        Box::pin(async move {
+            let (state, sess) = setup(&url).await;
+            let pool = state.db.pool();
+
+            for (name, value) in [
+                ("DIGEST_PREFERRED_TIME", "1\"x=\"y"),
+                ("LONG_DATE_FORMAT", "Y\"x=\"y"),
+                ("BLACKLISTED_TAGS", "a &lt;/textarea&gt;"),
+            ] {
+                sqlx::query(
+                    "DELETE FROM ttrss_user_prefs2 WHERE owner_uid = 1 AND pref_name = $1 AND profile IS NULL",
+                )
+                .bind(name)
+                .execute(pool)
+                .await
+                .expect("clear pref");
+                sqlx::query(
+                    "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value) \
+                     VALUES (1, $1, NULL, $2)",
+                )
+                .bind(name)
+                .bind(value)
+                .execute(pool)
+                .await
+                .expect("set pref");
+            }
+
+            let html = ttrss::pref_ui::index(&state, &sess).await.expect("render");
+
+            assert!(
+                html.contains("value=\"1&quot;x=&quot;y\""),
+                "DIGEST_PREFERRED_TIME escaped, got: {html}"
+            );
+            assert!(
+                html.contains("value=\"Y&quot;x=&quot;y\""),
+                "LONG_DATE_FORMAT escaped, got: {html}"
+            );
+            assert!(
+                html.contains("a &amp;lt;/textarea&amp;gt;</textarea>"),
+                "BLACKLISTED_TAGS escaped (double-encoded entity), got: {html}"
+            );
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
+}

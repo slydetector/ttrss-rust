@@ -703,3 +703,44 @@ async fn test_get_headlines_feed_not_subscribed() {
     .await
     .unwrap();
 }
+
+// PHP: OutputEscapingTest::test_headlines_have_feed_titles_without_tags
+#[tokio::test]
+async fn test_headlines_feed_title_is_cleaned() {
+    with_test_db(|url| {
+        Box::pin(async move {
+            let db = common::make_db_from_url(&url).await.expect("test db");
+            let state = ttrss::AppState::new(common::test_config(), db.clone());
+            let mut data = ttrss::core::session::Session::new();
+            data.set("uid", ttrss::core::phpser::Value::Int(SESSION_UID as i64));
+            let sess = ttrss::session::Sess::new("test-sid".to_string());
+            sess.replace("test-sid".to_string(), data);
+
+            sqlx::query("UPDATE ttrss_feeds SET title = '<i>Feed</i> A &amp; B' WHERE id = 1")
+                .execute(state.db.pool())
+                .await
+                .expect("set feed title");
+
+            let mut extra = serde_json::Map::new();
+            extra.insert("feed".into(), serde_json::json!("-4")); // Feeds::FEED_ALL
+            extra.insert("view_mode".into(), serde_json::json!("all_articles"));
+            extra.insert("order_by".into(), serde_json::json!("default"));
+            let reply = ttrss::headlines::view(&state, &sess, &extra).await;
+
+            let content = reply
+                .get("headlines")
+                .and_then(|h| h.get("content"))
+                .and_then(|c| c.as_array())
+                .expect("headlines content");
+            assert!(!content.is_empty(), "content non-empty, got: {reply}");
+            assert_eq!(
+                content[0].get("feed_title").and_then(|v| v.as_str()),
+                Some("Feed A &amp; B"),
+                "feed_title cleaned (tags stripped, entities kept), got: {reply}"
+            );
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
+}

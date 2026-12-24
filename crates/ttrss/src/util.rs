@@ -325,6 +325,75 @@ pub fn htmlspecialchars(s: &str) -> String {
         .replace('\'', "&#039;")
 }
 
+/// `htmlspecialchars($s, double_encode: false)` — like `htmlspecialchars`,
+/// but an `&` that already starts a valid entity (`&name;`, `&#123;`,
+/// `&#x1F;`) is left untouched instead of becoming `&amp;`.
+pub fn htmlspecialchars_no_double(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(ch) = rest.chars().next() {
+        match ch {
+            '&' => match entity_len(rest) {
+                Some(len) => {
+                    out.push_str(&rest[..len]);
+                    rest = &rest[len..];
+                }
+                None => {
+                    out.push_str("&amp;");
+                    rest = &rest[1..];
+                }
+            },
+            '<' => {
+                out.push_str("&lt;");
+                rest = &rest[1..];
+            }
+            '>' => {
+                out.push_str("&gt;");
+                rest = &rest[1..];
+            }
+            '"' => {
+                out.push_str("&quot;");
+                rest = &rest[1..];
+            }
+            '\'' => {
+                out.push_str("&#039;");
+                rest = &rest[1..];
+            }
+            _ => {
+                out.push(ch);
+                rest = &rest[ch.len_utf8()..];
+            }
+        }
+    }
+    out
+}
+
+/// Length of the entity starting at `rest` (which starts with `&`), or `None`
+/// if it is not a well-formed `&name;` / `&#123;` / `&#x1F;` reference.
+fn entity_len(rest: &str) -> Option<usize> {
+    let after = rest.strip_prefix('&')?;
+    if let Some(num) = after.strip_prefix('#') {
+        if let Some(hex) = num.strip_prefix(['x', 'X']) {
+            let digits = hex.bytes().take_while(|b| b.is_ascii_hexdigit()).count();
+            return (digits > 0 && hex.as_bytes().get(digits) == Some(&b';')).then_some(4 + digits);
+        }
+        let digits = num.bytes().take_while(|b| b.is_ascii_digit()).count();
+        return (digits > 0 && num.as_bytes().get(digits) == Some(&b';')).then_some(3 + digits);
+    }
+    if after
+        .as_bytes()
+        .first()
+        .is_some_and(|b| b.is_ascii_alphabetic())
+    {
+        let name = after
+            .bytes()
+            .take_while(|b| b.is_ascii_alphanumeric())
+            .count();
+        return (name > 0 && after.as_bytes().get(name) == Some(&b';')).then_some(2 + name);
+    }
+    None
+}
+
 /// `html_entity_decode($str, ENT_NOQUOTES | ENT_HTML401)` — decode numeric
 /// (`&#38;`, `&#x26;`) and named entities. The named set comes from
 /// `html5ever::data::NAMED_ENTITIES` (the WHATWG named-character-reference

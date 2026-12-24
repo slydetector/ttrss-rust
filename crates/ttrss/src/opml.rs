@@ -663,6 +663,13 @@ fn mb_truncate(s: &str, max: usize) -> &str {
     }
 }
 
+/// `OPML::clean_title` — titles in the file are untrusted; handle them the
+/// same way as those entered in the UI or read from feeds: `clean()` then
+/// truncate to 250 chars.
+fn clean_title(s: &str) -> String {
+    mb_truncate(&crate::util::clean_str(s), 250).to_string()
+}
+
 /// `OPML::get_feed_category` — id of the category with this title under
 /// `parent_cat_id` (0 = top-level, i.e. `parent_cat IS NULL`), or 0 if absent.
 async fn get_feed_category(db: &Db, title: &str, uid: i32, parent_cat_id: i32) -> i32 {
@@ -705,7 +712,7 @@ fn opml_notice(body: &mut String, msg: &str, nest: usize) {
     for _ in 0..nest {
         body.push_str("&nbsp;&nbsp;&nbsp;");
     }
-    body.push_str(msg);
+    body.push_str(&htmlspecialchars(msg));
     body.push_str("<br/>");
 }
 
@@ -721,7 +728,7 @@ async fn opml_import_feed(
     let pool = db.pool();
     let feed_title = attr(node, "text")
         .or_else(|| attr(node, "title"))
-        .map(|t| mb_truncate(t, 250).to_string())
+        .map(clean_title)
         .unwrap_or_default();
     let feed_url = match attr(node, "xmlUrl").or_else(|| attr(node, "xmlURL")) {
         Some(u) => u.to_string(),
@@ -807,25 +814,21 @@ async fn opml_import_preference(
 /// / `label-bg-color` (skipped if a label with the caption already exists).
 async fn opml_import_label(db: &Db, uid: i32, node: &XmlNode, body: &mut String, depth: usize) {
     let label_name = match attr(node, "label-name") {
-        Some(n) => n,
+        Some(n) => crate::util::clean_str(n),
         None => return,
     };
-    if crate::labels::find_id(db.pool(), label_name, uid).await != 0 {
+    if crate::labels::find_id(db.pool(), &label_name, uid).await != 0 {
         opml_notice(
             body,
-            &t_sprintf("Duplicate label: %s", &[&htmlspecialchars(label_name)]),
+            &t_sprintf("Duplicate label: %s", &[&label_name]),
             depth,
         );
         return;
     }
-    opml_notice(
-        body,
-        &t_sprintf("Adding label %s", &[&htmlspecialchars(label_name)]),
-        depth,
-    );
+    opml_notice(body, &t_sprintf("Adding label %s", &[&label_name]), depth);
     crate::labels::create(
         db,
-        label_name,
+        &label_name,
         attr(node, "label-fg-color"),
         attr(node, "label-bg-color"),
         uid,
@@ -908,7 +911,7 @@ async fn opml_import_filter(db: &Db, uid: i32, node: &XmlNode, body: &mut String
                             name.to_string()
                         });
                     } else {
-                        let mid = find_by_title(db, name, is_cat, uid).await;
+                        let mid = find_by_title(db, &clean_title(name), is_cat, uid).await;
                         if mid != 0 {
                             match_on.push(if is_cat {
                                 format!("CAT:{mid}")
@@ -1008,14 +1011,18 @@ async fn opml_import_category(
                 // `title` only when the truncated `text` is falsy.
                 let title = attr(node, "text")
                     .filter(|t| !t.is_empty())
-                    .map(|t| mb_truncate(t, 250).to_string())
-                    .or_else(|| attr(node, "title").map(|t| mb_truncate(t, 250).to_string()))
+                    .map(clean_title)
+                    .or_else(|| attr(node, "title").map(clean_title))
                     .unwrap_or_default();
                 let is_settings = matches!(
                     title.as_str(),
                     "tt-rss-prefs" | "tt-rss-labels" | "tt-rss-filters"
                 );
-                let new_cat_id = if is_settings {
+                let new_cat_id = if title.is_empty() {
+                    // nothing left after cleaning — don't create a nameless
+                    // category; the feeds go to the parent
+                    cat_id
+                } else if is_settings {
                     0
                 } else if get_feed_category(db, &title, uid, cat_id).await != 0 {
                     get_feed_category(db, &title, uid, cat_id).await

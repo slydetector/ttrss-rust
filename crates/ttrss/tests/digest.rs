@@ -115,3 +115,56 @@ async fn test_digest_shows_article_labels() {
     .await
     .unwrap();
 }
+
+// PHP: OutputEscapingTest::test_digest_escapes_feed_values
+#[tokio::test]
+async fn test_digest_escapes_feed_values() {
+    with_test_db(|url| {
+        Box::pin(async move {
+            let (state, _sess) = setup(&url).await;
+            let p = state.db.pool();
+
+            sqlx::query("UPDATE ttrss_entries SET title = 'A &amp; B < C', link = 'mailto:a\"x=\"y', content = '&lt;b&gt;bold', date_updated = NOW() WHERE id = 1")
+                .execute(p)
+                .await
+                .unwrap();
+            sqlx::query("UPDATE ttrss_user_entries SET unread = true, score = 0 WHERE ref_id = 1")
+                .execute(p)
+                .await
+                .unwrap();
+            sqlx::query("UPDATE ttrss_feeds SET include_in_digest = true, title = '<b>Feed</b>', last_updated = NOW() WHERE id = 1")
+                .execute(p)
+                .await
+                .unwrap();
+
+            let res = ttrss::digest::prepare_headlines_digest(
+                &state,
+                SESSION_UID,
+                1,
+                1000,
+                "http://x/tt-rss/",
+            )
+            .await;
+            assert!(
+                res.get(1).and_then(|v| v.as_i64()).unwrap_or(0) > 0,
+                "digest count > 0, got: {res:?}"
+            );
+            let html = res.get(0).and_then(|v| v.as_str()).unwrap_or("");
+            let text = res.get(3).and_then(|v| v.as_str()).unwrap_or("");
+
+            // Link is escaped with double-encoding on; title/feed title/excerpt
+            // keep existing entities (double_encode: false).
+            assert!(
+                html.contains("<a href=\"mailto:a&quot;x=&quot;y\">A &amp; B &lt; C</a>"),
+                "escaped link + title, got: {html}"
+            );
+            assert!(html.contains("&lt;b&gt;Feed&lt;/b&gt;"), "escaped feed title, got: {html}");
+            assert!(html.contains("<div>&lt;b&gt;bold</div>"), "excerpt not double-encoded, got: {html}");
+            // The plain-text digest keeps the raw link.
+            assert!(text.contains("mailto:a\"x=\"y"), "raw link in text, got: {text}");
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
+}

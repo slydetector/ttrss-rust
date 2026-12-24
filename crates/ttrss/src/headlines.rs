@@ -1091,7 +1091,8 @@ async fn format_headlines_list(
         line.insert("link".into(), json!(link));
         line.insert("last_read".into(), json!(last_read_str));
         if let Some(t) = &vfeed_title {
-            line.insert("feed_title".into(), json!(t));
+            // inserted as HTML by the frontend
+            line.insert("feed_title".into(), json!(crate::util::clean_str(t)));
         }
         line.insert("content".into(), json!(content));
         line.insert("author".into(), json!(author));

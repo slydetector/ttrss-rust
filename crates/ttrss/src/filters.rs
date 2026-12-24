@@ -1143,7 +1143,8 @@ pub async fn test_filter_do(
 
         items.push(json!({
             "title": entry_title,
-            "feed_title": feed_title,
+            // inserted as HTML by the frontend
+            "feed_title": feed_title.map(|t| crate::util::clean_str(&t)),
             "date": date,
             "content_preview": content_preview,
             "rules": rules_names,

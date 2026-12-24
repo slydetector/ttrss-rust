@@ -1102,11 +1102,9 @@ pub fn get_feeds_from_html(url: &str, content: &str) -> Vec<(String, String)> {
         if !is_alt_feed && rel != "feed" {
             continue;
         }
-        let title = if title.trim().is_empty() {
-            type_
-        } else {
-            title
-        };
+        // Page titles are untrusted; clean, falling back to the type.
+        let title = crate::util::clean_str(&title);
+        let title = if title.is_empty() { type_ } else { title };
         let Some(feed_url) = crate::urlhelper::rewrite_relative(&base_url, &href) else {
             continue;
         };
@@ -1612,7 +1610,7 @@ pub async fn updatedebugger(
     UPDATE_DEBUGGER_TEMPLATE
         .replace("@CSRF@", csrf)
         .replace("@FEEDID@", &feed_id.to_string())
-        .replace("@TITLE@", &title)
+        .replace("@TITLE@", &crate::util::htmlspecialchars_no_double(&title))
         .replace("@LOG@", &render_debug_log(&log, xdebug))
         .replace(
             "@SEL_VERBOSE@",

@@ -203,20 +203,21 @@ fn render_html(
     out.push_str(cur_time);
     out.push_str("</h1>\n<hr/>\n");
     for (feed_title, articles) in feeds {
+        // Titles, labels and excerpts may already contain entities.
         out.push_str("<h2>");
-        out.push_str(feed_title);
+        out.push_str(&crate::util::htmlspecialchars_no_double(feed_title));
         out.push_str("</h2>\n\n<ul>\n");
         for a in articles {
             out.push_str("<li><a href=\"");
-            out.push_str(&a.link);
+            out.push_str(&crate::util::htmlspecialchars(&a.link));
             out.push_str("\">");
-            out.push_str(&a.title);
+            out.push_str(&crate::util::htmlspecialchars_no_double(&a.title));
             out.push_str("</a> &mdash; <strong>");
             out.push_str(&a.updated);
             out.push_str("</strong>\n<div><em>");
-            out.push_str(&a.labels);
+            out.push_str(&crate::util::htmlspecialchars_no_double(&a.labels));
             out.push_str("</em></div>\n<div>");
-            out.push_str(&a.excerpt);
+            out.push_str(&crate::util::htmlspecialchars_no_double(&a.excerpt));
             out.push_str("</div>\n");
         }
         out.push_str("</ul>\n");
