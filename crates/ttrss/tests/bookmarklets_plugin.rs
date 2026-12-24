@@ -8,22 +8,9 @@ use test_db::template::with_test_db;
 
 use serde_json::json;
 use ttrss::AppState;
-use ttrss::core::config::Config;
-use ttrss::core::db::Db;
 use ttrss::pluginhost::dispatch::public_dispatch;
 use ttrss::pluginhost::host::HostCtx;
 use ttrss::pluginhost::plugin::MethodOutput;
-
-fn test_config(plugins: &str) -> Config {
-    let mut c = common::test_config();
-    c.plugins = plugins.into();
-    c
-}
-
-async fn setup(url: &str, plugins: &str) -> AppState {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(test_config(plugins), db)
-}
 
 /// A `HostCtx` for user 1 with the `bookmarklets` plugin active + the
 /// `self_url` set (needed for the bookmarklet URL construction).
@@ -59,7 +46,8 @@ async fn published_count(pool: &sqlx::PgPool, owner: i32) -> i64 {
 #[tokio::test]
 async fn test_prefs_tab() {
     with_test_db(|url| async move {
-        let state = setup(&url, "bookmarklets").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "bookmarklets".into();
         let plugin = state
             .plugins
             .get_plugin("bookmarklets")
@@ -108,7 +96,8 @@ async fn test_prefs_tab() {
 #[tokio::test]
 async fn test_prefs_tab_other_tab() {
     with_test_db(|url| async move {
-        let state = setup(&url, "bookmarklets").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "bookmarklets".into();
         let plugin = state
             .plugins
             .get_plugin("bookmarklets")
@@ -128,7 +117,8 @@ async fn test_prefs_tab_other_tab() {
 #[tokio::test]
 async fn test_sharepopup_form() {
     with_test_db(|url| async move {
-        let state = setup(&url, "bookmarklets").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "bookmarklets".into();
 
         let plugin = state
             .plugins
@@ -166,7 +156,8 @@ async fn test_sharepopup_form() {
 #[tokio::test]
 async fn test_sharepopup_share() {
     with_test_db(|url| async move {
-        let state = setup(&url, "bookmarklets").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "bookmarklets".into();
 
         let before = published_count(state.db.pool(), 1).await;
 
@@ -208,7 +199,8 @@ async fn test_sharepopup_share() {
 #[tokio::test]
 async fn test_sharepopup_not_logged_in() {
     with_test_db(|url| async move {
-        let state = setup(&url, "bookmarklets").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "bookmarklets".into();
 
         // The public dispatch uses owner 0 (unauthenticated) — but the
         // `sharepopup` method checks `uid == 0` for the login form.
@@ -240,7 +232,8 @@ async fn test_sharepopup_not_logged_in() {
 #[tokio::test]
 async fn test_subscribe_form() {
     with_test_db(|url| async move {
-        let state = setup(&url, "bookmarklets").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "bookmarklets".into();
 
         let plugin = state
             .plugins
@@ -269,7 +262,8 @@ async fn test_subscribe_form() {
 #[tokio::test]
 async fn test_subscribe_not_logged_in() {
     with_test_db(|url| async move {
-        let state = setup(&url, "bookmarklets").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "bookmarklets".into();
 
         let v = public_dispatch(
             &state,

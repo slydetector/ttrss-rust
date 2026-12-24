@@ -14,26 +14,13 @@ use crate::common;
 
 use std::sync::Arc;
 use test_db::template::with_test_db;
-use ttrss::core::config::Config;
 
 use ttrss::AppState;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::pluginhost::host::HostCtx;
 use ttrss::sanitizer;
 use ttrss::session::Sess;
-
-fn test_config() -> Config {
-    let mut c = common::test_config();
-    c.plugins = "no_iframes".into();
-    c
-}
-
-async fn setup(url: &str) -> AppState {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(test_config(), db)
-}
 
 fn session() -> Sess {
     let mut data = Session::new();
@@ -83,7 +70,8 @@ async fn pipeline(state: &AppState, system: &[&str], user: &[&str], input: &str)
 #[tokio::test]
 async fn test_pipeline_removes_iframes() {
     with_test_db(|url| async move {
-    let state = setup(&url).await;
+    let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "no_iframes".into();
     let _sess = session();
 
     // no_iframes active (system list).
@@ -108,7 +96,8 @@ async fn test_pipeline_removes_iframes() {
 #[tokio::test]
 async fn test_pipeline_noop_when_inactive() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "no_iframes".into();
         let _sess = session();
 
         // Registered (it is in the registry) but not active for this owner:
@@ -136,7 +125,8 @@ async fn test_pipeline_noop_when_inactive() {
 #[tokio::test]
 async fn test_user_enabled() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "no_iframes".into();
         let _sess = session();
 
         // no_iframes is not a system plugin: the user-enabled list activates it

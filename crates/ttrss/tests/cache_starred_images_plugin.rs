@@ -10,19 +10,11 @@
 use crate::common;
 
 use test_db::template::with_test_db;
-use ttrss::core::config::Config;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ttrss::AppState;
-use ttrss::core::db::Db;
-
-fn test_config() -> Config {
-    let mut c = common::test_config();
-    c.plugins = "cache_starred_images".into();
-    c
-}
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -33,14 +25,6 @@ fn cache_base() -> PathBuf {
     let dir = std::env::temp_dir().join(format!("ttrss_csi_{}_{}", std::process::id(), n));
     let _ = std::fs::create_dir_all(&dir);
     dir
-}
-
-async fn setup(url: &str, base: PathBuf) -> AppState {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let mut config = test_config();
-    // The plugin roots its DiskCache at `config.cache_dir` (the temp base).
-    config.cache_dir = base;
-    AppState::new(config, db)
 }
 
 /// Invoke one of the plugin's registered scheduled tasks (by bare name) for
@@ -109,7 +93,11 @@ async fn test_task_caches_starred_media() {
         use common::{Canned, MockServer};
 
         let base = cache_base();
-        let state = setup(&url, base.clone()).await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url)
+            .with_cache_dir(base.clone())
+            .build()
+            .await;
+        state.config.plugins = "cache_starred_images".into();
 
         // A media file served over loopback.
         let body: Vec<u8> = b"fake-png-bytes-0123456789".to_vec();
@@ -169,7 +157,11 @@ async fn test_task_caches_starred_media() {
 async fn test_attempt_cap() {
     with_test_db(|url| async move {
         let base = cache_base();
-        let state = setup(&url, base.clone()).await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url)
+            .with_cache_dir(base.clone())
+            .build()
+            .await;
+        state.config.plugins = "cache_starred_images".into();
 
         // An unreachable media URL (a closed loopback port → the fetch fails fast)
         // so `cache_article_images` keeps retrying, capped at 5 attempts.
@@ -211,7 +203,11 @@ async fn test_attempt_cap() {
 async fn test_expire_removes_orphaned_media() {
     with_test_db(|url| async move {
         let base = cache_base();
-        let state = setup(&url, base.clone()).await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url)
+            .with_cache_dir(base.clone())
+            .build()
+            .await;
+        state.config.plugins = "cache_starred_images".into();
 
         // A cache file (and status file) for an article that does not exist.
         let media_dir = base.join("starred-images");

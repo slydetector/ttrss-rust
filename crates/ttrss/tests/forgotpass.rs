@@ -14,11 +14,6 @@ use ttrss::core::db::Db;
 use ttrss::forgotpass;
 use ttrss::session::Sess;
 
-async fn setup(url: &str) -> AppState {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(common::test_config(), db)
-}
-
 /// Read an axum `Response` body to a UTF-8 string.
 async fn body_of(res: Response) -> String {
     let bytes = to_bytes(res.into_body(), usize::MAX)
@@ -44,7 +39,7 @@ async fn stored_token(pool: &sqlx::PgPool, login: &str) -> Option<String> {
 #[tokio::test]
 async fn test_forgotpass_full_flow() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let p = state.db.pool();
 
         // The `admin` fixture user has email = ''; seed one with a real email.
@@ -186,7 +181,7 @@ async fn test_forgotpass_full_flow() {
 #[tokio::test]
 async fn test_forgotpass_unknown_user() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let p = state.db.pool();
 
         let sess = Sess::new(String::new());

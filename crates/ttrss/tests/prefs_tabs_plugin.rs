@@ -17,25 +17,12 @@ use crate::common;
 use std::sync::Arc;
 use test_db::template::with_test_db;
 use ttrss::AppState;
-use ttrss::core::config::Config;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::pluginhost::host::HostCtx;
 use ttrss::session::Sess;
 
 use serde_json::Value;
-
-fn test_config(plugins: &str) -> Config {
-    let mut c = common::test_config();
-    c.plugins = plugins.into();
-    c
-}
-
-async fn setup(url: &str, plugins: &str) -> AppState {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(test_config(plugins), db)
-}
 
 /// A full session for `uid = 1` (seed admin hash + CSRF token).
 fn sess() -> Sess {
@@ -86,8 +73,8 @@ async fn call(state: &AppState, body: &str) -> String {
 #[tokio::test]
 async fn test_feeds_tab_plugin_panes() {
     with_test_db(|url| async move {
-    let state =
-        setup(&url, "bookmarklets,af_psql_trgm,af_comics,share").await;
+    let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+    state.config.plugins = "bookmarklets,af_psql_trgm,af_comics,share".into();
     let html = call(&state, "op=Pref_Feeds&method=index").await;
 
     // The wrapping pane (PHP: only when the trimmed tab data is non-empty).
@@ -127,7 +114,8 @@ async fn test_feeds_tab_plugin_panes() {
 #[tokio::test]
 async fn test_prefs_tab_nsfw_pane() {
     with_test_db(|url| async move {
-        let state = setup(&url, "nsfw").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "nsfw".into();
         {
             let mut c = HostCtx::for_user(
                 Arc::clone(&state.plugins),
@@ -172,7 +160,8 @@ async fn test_prefs_tab_nsfw_pane() {
 #[tokio::test]
 async fn test_tabs_empty_when_no_plugins() {
     with_test_db(|url| async move {
-        let state = setup(&url, "").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "".into();
 
         let feeds = call(&state, "op=Pref_Feeds&method=index").await;
         assert!(
@@ -212,7 +201,8 @@ async fn test_tabs_empty_when_no_plugins() {
 #[tokio::test]
 async fn test_setplugins_persists_enabled_set() {
     with_test_db(|url| async move {
-        let state = setup(&url, "").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "".into();
 
         // Enable `bookmarklets` (a bundled plugin). Void method (xhr.post) →
         // an empty body.
@@ -270,7 +260,8 @@ async fn test_setplugins_persists_enabled_set() {
 #[tokio::test]
 async fn test_unported_plugin_mgmt_methods_return_unknown_method() {
     with_test_db(|url| async move {
-        let state = setup(&url, "bookmarklets").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "bookmarklets".into();
         for method in [
             "installPlugin",
             "uninstallPlugin",

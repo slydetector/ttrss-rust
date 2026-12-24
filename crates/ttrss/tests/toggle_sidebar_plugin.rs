@@ -11,24 +11,11 @@ use test_db::template::with_test_db;
 use tower::ServiceExt;
 
 use ttrss::AppState;
-use ttrss::core::config::Config;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::pluginhost::host::HostCtx;
 use ttrss::pluginhost::plugin::Plugin;
 use ttrss::plugins::toggle_sidebar::ToggleSidebar;
-
-fn test_config(plugins: &str) -> Config {
-    let mut c = common::test_config();
-    c.plugins = plugins.into();
-    c
-}
-
-async fn setup(url: &str, plugins: &str) -> AppState {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(test_config(plugins), db)
-}
 
 fn ctx(state: &AppState) -> HostCtx {
     HostCtx::for_user(
@@ -47,7 +34,8 @@ fn ctx(state: &AppState) -> HostCtx {
 #[tokio::test]
 async fn test_toolbar_button() {
     with_test_db(|url| async move {
-        let state = setup(&url, "toggle_sidebar").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "toggle_sidebar".into();
         let mut host = ctx(&state);
         let plugin = ToggleSidebar;
 
@@ -68,7 +56,8 @@ async fn test_toolbar_button() {
 #[tokio::test]
 async fn test_get_js() {
     with_test_db(|url| async move {
-        setup(&url, "toggle_sidebar").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "toggle_sidebar".into();
         let plugin = ToggleSidebar;
 
         let js = plugin.get_js();
@@ -115,7 +104,8 @@ async fn shell_page(state: &AppState) -> String {
 #[tokio::test]
 async fn test_shell_carries_toolbar_button_when_plugin_active() {
     with_test_db(|url| async move {
-        let state = setup(&url, "toggle_sidebar").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "toggle_sidebar".into();
         let html = shell_page(&state).await;
         let marker_before = "<!-- order 0, default -->";
         let marker_after = "<!-- order 5: alert icons -->";
@@ -141,7 +131,8 @@ async fn test_shell_carries_toolbar_button_when_plugin_active() {
 #[tokio::test]
 async fn test_shell_toolbar_slot_empty_when_plugin_inactive() {
     with_test_db(|url| async move {
-        let state = setup(&url, "").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "".into();
         let html = shell_page(&state).await;
         let marker_before = "<!-- order 0, default -->";
         let marker_after = "<!-- order 5: alert icons -->";

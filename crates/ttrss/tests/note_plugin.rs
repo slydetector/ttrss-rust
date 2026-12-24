@@ -17,26 +17,12 @@ use std::sync::Arc;
 use test_db::template::with_test_db;
 
 use serde_json::{Map, Value, json};
-use ttrss::AppState;
-use ttrss::core::config::Config;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::pluginhost::dispatch::pluginhandler;
 use ttrss::pluginhost::plugin::MethodOutput;
 use ttrss::pluginhost::{HostCtx, PluginHost};
 use ttrss::session::Sess;
-
-fn test_config(plugins: &str) -> Config {
-    let mut c = common::test_config();
-    c.plugins = plugins.into();
-    c
-}
-
-async fn setup(url: &str, plugins: &str) -> AppState {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(test_config(plugins), db)
-}
 
 /// A logged-in session for `uid` with CSRF token `tok` (as login would
 /// create).
@@ -88,7 +74,8 @@ fn json_of(v: &MethodOutput) -> &Value {
 #[tokio::test]
 async fn test_setnote_then_edit() {
     with_test_db(|url| async move {
-        let state = setup(&url, "note").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "note".into();
         let sess = session(1);
 
         let v = pluginhandler(
@@ -133,7 +120,8 @@ async fn test_setnote_then_edit() {
 #[tokio::test]
 async fn test_setnote_strips_tags() {
     with_test_db(|url| async move {
-        let state = setup(&url, "note").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "note".into();
         let sess = session(1);
 
         let v = pluginhandler(&state, &sess, "tok", "setnote", &req("1", Some("a<b>c")))
@@ -151,7 +139,8 @@ async fn test_setnote_strips_tags() {
 #[tokio::test]
 async fn test_edit_no_row_footer_only() {
     with_test_db(|url| async move {
-        let state = setup(&url, "note").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "note".into();
         let sess = session(1);
 
         let v = pluginhandler(&state, &sess, "tok", "edit", &req("9999", None))
@@ -171,7 +160,8 @@ async fn test_edit_no_row_footer_only() {
 #[tokio::test]
 async fn test_setnote_no_row_noop() {
     with_test_db(|url| async move {
-        let state = setup(&url, "note").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "note".into();
         let sess = session(1);
 
         let v = pluginhandler(&state, &sess, "tok", "setnote", &req("9999", Some("x")))
@@ -194,7 +184,8 @@ async fn test_setnote_no_row_noop() {
 #[tokio::test]
 async fn test_owner_scoping() {
     with_test_db(|url| async move {
-    let state = setup(&url, "note").await;
+    let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+    state.config.plugins = "note".into();
 
     // A self-contained fixture: owner 2 + an entry no one else reads (the
     // seed gives owner 1 a row for every seeded article).
@@ -249,7 +240,8 @@ async fn test_owner_scoping() {
 #[tokio::test]
 async fn test_per_article_scoping() {
     with_test_db(|url| async move {
-        let state = setup(&url, "note").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "note".into();
         let sess = session(1);
 
         let v = pluginhandler(
@@ -285,7 +277,8 @@ async fn test_per_article_scoping() {
 #[tokio::test]
 async fn test_csrf_fail() {
     with_test_db(|url| async move {
-        let state = setup(&url, "note").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "note".into();
         let sess = session(1);
 
         let v = pluginhandler(&state, &sess, "WRONG", "setnote", &req("1", Some("x")))
@@ -303,7 +296,8 @@ async fn test_csrf_fail() {
 #[tokio::test]
 async fn test_inactive_plugin_unknown() {
     with_test_db(|url| async move {
-        let state = setup(&url, "auth_internal").await; // `note` not enabled
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "auth_internal".into(); // `note` not enabled
         let sess = session(1);
 
         let v = pluginhandler(&state, &sess, "tok", "edit", &req("1", None))
@@ -321,7 +315,8 @@ async fn test_inactive_plugin_unknown() {
 #[tokio::test]
 async fn test_button_row() {
     with_test_db(|url| async move {
-        let state = setup(&url, "note").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "note".into();
         let plugin = state.plugins.get_plugin("note").expect("note registered");
         let mut ctx = HostCtx::empty(
             Arc::clone(&state.plugins),
@@ -347,7 +342,8 @@ async fn test_button_row() {
 #[tokio::test]
 async fn test_method_exists() {
     with_test_db(|url| async move {
-        let state = setup(&url, "note").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "note".into();
         let plugin = state.plugins.get_plugin("note").expect("note registered");
 
         for m in ["edit", "setnote", "EDIT", "SetNote"] {

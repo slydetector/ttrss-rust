@@ -12,28 +12,15 @@ use crate::common;
 
 use std::sync::Arc;
 use test_db::template::with_test_db;
-use ttrss::core::config::Config;
 
 use serde_json::{Map, Value, json};
 use ttrss::AppState;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::pluginhost::dispatch::pluginhandler;
 use ttrss::pluginhost::host::HostCtx;
 use ttrss::pluginhost::plugin::MethodOutput;
 use ttrss::session::Sess;
-
-fn test_config() -> Config {
-    let mut c = common::test_config();
-    c.plugins = "nsfw".into();
-    c
-}
-
-async fn setup(url: &str) -> AppState {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(test_config(), db)
-}
 
 fn session() -> Sess {
     let mut data = Session::new();
@@ -101,7 +88,8 @@ async fn stored_tags(ctx: &mut HostCtx) -> String {
 #[tokio::test]
 async fn test_save_roundtrip() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "nsfw".into();
         let sess = session();
 
         let v = pluginhandler(
@@ -127,7 +115,8 @@ async fn test_save_roundtrip() {
 #[tokio::test]
 async fn test_render_wrap() {
     with_test_db(|url| async move {
-    let state = setup(&url).await;
+    let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "nsfw".into();
 
     // Seed the stored tag list directly (as `save` would).
     {
@@ -166,7 +155,8 @@ async fn test_render_wrap() {
 #[tokio::test]
 async fn test_render_api_fallback() {
     with_test_db(|url| async move {
-    let state = setup(&url).await;
+    let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "nsfw".into();
     {
         let mut c = ctx(&state);
         let host = c.host_arc();
@@ -206,7 +196,8 @@ async fn test_render_api_fallback() {
 #[tokio::test]
 async fn test_image_hook() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "nsfw".into();
         {
             let mut c = ctx(&state);
             let host = c.host_arc();
@@ -261,7 +252,8 @@ async fn test_image_hook() {
 #[tokio::test]
 async fn test_prefs_tab() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "nsfw".into();
         {
             let mut c = ctx(&state);
             let host = c.host_arc();
@@ -309,7 +301,8 @@ async fn test_prefs_tab() {
 #[tokio::test]
 async fn test_csrf_gate() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "nsfw".into();
         let sess = session();
 
         // `save` is not `csrf_ignore`d.
@@ -334,7 +327,8 @@ async fn test_disabled_plugin_unknown() {
     with_test_db(|url| async move {
         // A registered but system-disabled plugin is an unknown plugin on the
         // protected path (M7.3's active-aware `get_plugin`).
-        let state = setup(&url).await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "nsfw".into();
         let sess = session();
         let v = pluginhandler(
             &state,
@@ -358,7 +352,8 @@ async fn test_disabled_plugin_unknown() {
 #[tokio::test]
 async fn test_get_image_runs_article_image_chain() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "nsfw".into();
         {
             let mut c = ctx(&state);
             let host = c.host_arc();
@@ -399,7 +394,8 @@ async fn test_get_image_runs_article_image_chain() {
 #[tokio::test]
 async fn test_cdm_view_runs_render_article_chain() {
     with_test_db(|url| async move {
-    let state = setup(&url).await;
+    let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "nsfw".into();
     {
         let mut c = ctx(&state);
         let host = c.host_arc();

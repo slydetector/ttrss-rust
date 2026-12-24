@@ -24,19 +24,10 @@ use axum::http::{Method, Request, StatusCode};
 use test_db::template::with_test_db;
 use tower::ServiceExt;
 use ttrss::AppState;
-use ttrss::core::config::Config;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::i18n::{I18nCache, ngettext, translate};
 use ttrss::pref_ui::get_translations;
-
-fn test_config(plugins: &str) -> Config {
-    let mut c = common::test_config();
-    c.plugins = plugins.into();
-    c.docroot = tt_rss_dir();
-    c
-}
 
 /// The 5 locales under test — each has all three sample strings in its
 /// catalog (verified against `tt-rss/locale/*/LC_MESSAGES/messages.mo`).
@@ -64,11 +55,6 @@ fn expected(locale: &str, msg: &str) -> String {
         .expect("locale must have a catalog")
         .gettext(msg)
         .to_string()
-}
-
-async fn setup(url: &str, plugins: &str) -> AppState {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(test_config(plugins), db)
 }
 
 /// Persist a fully-logged-in admin session (uid 1 + CSRF) so both the shell
@@ -163,7 +149,11 @@ async fn view_not_found(state: &AppState) -> String {
 async fn test_cross_locale_shell() {
     with_test_db(|url| async move {
         for locale in LOCALES {
-            let state = setup(&url, "auth_internal").await;
+            let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url)
+                .with_real_docroot()
+                .build()
+                .await;
+            state.config.plugins = "auth_internal".into();
             save_admin_session(&state).await;
             set_user_language(&state, locale).await;
             let want = expected(locale, SHELL_STR);
@@ -188,7 +178,11 @@ async fn test_cross_locale_shell() {
 async fn test_cross_locale_api_view() {
     with_test_db(|url| async move {
         for locale in LOCALES {
-            let state = setup(&url, "auth_internal").await;
+            let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url)
+                .with_real_docroot()
+                .build()
+                .await;
+            state.config.plugins = "auth_internal".into();
             save_admin_session(&state).await;
             set_user_language(&state, locale).await;
             let want = expected(locale, API_STR);
@@ -210,7 +204,11 @@ async fn test_cross_locale_api_view() {
 async fn test_cross_locale_plugin() {
     with_test_db(|url| async move {
         for locale in LOCALES {
-            let state = setup(&url, "auth_internal,toggle_sidebar").await;
+            let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url)
+                .with_real_docroot()
+                .build()
+                .await;
+            state.config.plugins = "auth_internal,toggle_sidebar".into();
             save_admin_session(&state).await;
             set_user_language(&state, locale).await;
             let want = expected(locale, PLUGIN_STR);
@@ -232,7 +230,11 @@ async fn test_cross_locale_plugin() {
 #[tokio::test]
 async fn test_unavailable_locale_falls_back_english() {
     with_test_db(|url| async move {
-        let state = setup(&url, "auth_internal").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
+        state.config.plugins = "auth_internal".into();
         save_admin_session(&state).await;
         set_user_language(&state, "zz_ZZ").await;
         let html = shell_page(&state).await;

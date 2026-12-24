@@ -13,24 +13,8 @@ use axum::http::{Method, Request, StatusCode};
 use test_db::template::with_test_db;
 use tower::ServiceExt;
 use ttrss::AppState;
-use ttrss::core::config::Config;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
-
-fn test_config() -> Config {
-    let mut c = common::test_config();
-    // The real docroot so the gettext catalogs load (docs: i18n parity).
-    c.docroot = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("tt-rss");
-    c
-}
-
-async fn setup(url: &str) -> AppState {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(test_config(), db)
-}
 
 /// Persist a logged-in session (uid 1) and GET `/tt-rss/index.php` with its
 /// cookie (the browser's authenticated shell request).
@@ -65,7 +49,10 @@ async fn shell_page(state: &AppState, accept_language: Option<&str>) -> String {
 #[tokio::test]
 async fn test_shell_uses_user_language_pref() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         sqlx::query(
             "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
          VALUES (1, 'USER_LANGUAGE', NULL, 'de_DE')",
@@ -98,7 +85,10 @@ async fn test_shell_uses_user_language_pref() {
 #[tokio::test]
 async fn test_shell_stays_english_without_pref() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
 
         let html = shell_page(&state, None).await;
         assert!(

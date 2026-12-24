@@ -17,25 +17,9 @@ use serde_json::Value;
 use test_db::template::with_test_db;
 use tower::ServiceExt;
 use ttrss::AppState;
-use ttrss::core::config::Config;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::schema::SCHEMA_VERSION;
 use ttrss::core::session::Session;
-
-fn test_config() -> Config {
-    let mut c = common::test_config();
-    // The real docroot so the gettext catalogs load (docs: i18n parity).
-    c.docroot = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("tt-rss");
-    c
-}
-
-async fn setup(url: &str) -> AppState {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(test_config(), db)
-}
 
 /// Persist a logged-in session (uid 1, a CSRF token) and GET the `init`
 /// (`sanitycheck`) RPC with its cookie. Returns the decoded JSON response.
@@ -94,7 +78,10 @@ fn translations(v: &Value) -> &serde_json::Map<String, Value> {
 #[tokio::test]
 async fn test_init_translations_follow_user_language_pref() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         sqlx::query(
             "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
          VALUES (1, 'USER_LANGUAGE', NULL, 'de_DE')",
@@ -126,7 +113,10 @@ async fn test_init_translations_follow_user_language_pref() {
 #[tokio::test]
 async fn test_init_translations_empty_for_english() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         let content = init_rpc(&state, None).await;
         assert!(
             translations(&content).is_empty(),
@@ -142,7 +132,10 @@ async fn test_init_translations_empty_for_english() {
 #[tokio::test]
 async fn test_init_translations_fall_back_to_accept_language() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         let content = init_rpc(&state, Some("de-DE")).await;
         assert!(
             !translations(&content).is_empty(),
@@ -202,7 +195,10 @@ async fn view_rpc(state: &AppState, feed: &str) -> String {
 #[tokio::test]
 async fn test_view_feed_not_found_translated() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         sqlx::query(
             "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
          VALUES (1, 'USER_LANGUAGE', NULL, 'de_DE')",
@@ -230,7 +226,10 @@ async fn test_view_feed_not_found_translated() {
 #[tokio::test]
 async fn test_sanitycheck_schema_mismatch_blocks_boot() {
     with_test_db(|url| async move {
-        let state = setup(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         let pool = state.db.pool();
         let set_version = |v: i32| async move {
             sqlx::query("UPDATE ttrss_version SET schema_version = $1")

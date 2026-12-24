@@ -16,25 +16,11 @@ use std::sync::Arc;
 use test_db::template::with_test_db;
 
 use serde_json::{Map, Value, json};
-use ttrss::AppState;
-use ttrss::core::config::Config;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::pluginhost::dispatch::{pluginhandler, public_dispatch};
 use ttrss::pluginhost::plugin::MethodOutput;
 use ttrss::session::Sess;
-
-fn test_config(plugins: &str) -> Config {
-    let mut c = common::test_config();
-    c.plugins = plugins.into();
-    c
-}
-
-async fn setup(url: &str, plugins: &str) -> AppState {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(test_config(plugins), db)
-}
 
 /// A logged-in session for `uid` with CSRF token `tok` (as login would create).
 fn session(uid: i32) -> Sess {
@@ -103,7 +89,8 @@ async fn shared_count(pool: &sqlx::PgPool, owner: i32) -> i64 {
 #[tokio::test]
 async fn test_newkey_mints_key() {
     with_test_db(|url| async move {
-        let state = setup(&url, "share").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "share".into();
         let sess = session(1);
         let before = stored_uuid(state.db.pool(), 1, 1).await;
 
@@ -126,7 +113,8 @@ async fn test_newkey_mints_key() {
 #[tokio::test]
 async fn test_unshare_clears_key() {
     with_test_db(|url| async move {
-        let state = setup(&url, "share").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "share".into();
         let sess = session(1);
 
         let v = pluginhandler(&state, &sess, "tok", "unshare", &req(Some("1")))
@@ -144,7 +132,8 @@ async fn test_unshare_clears_key() {
 #[tokio::test]
 async fn test_clear_article_keys() {
     with_test_db(|url| async move {
-        let state = setup(&url, "share").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "share".into();
         let sess = session(1);
         assert!(
             shared_count(state.db.pool(), 1).await > 0,
@@ -167,7 +156,8 @@ async fn test_clear_article_keys() {
 #[tokio::test]
 async fn test_share_dialog_reuses_key() {
     with_test_db(|url| async move {
-        let state = setup(&url, "share").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "share".into();
         let sess = session(1);
 
         let v = pluginhandler(&state, &sess, "tok", "sharedialog", &req(Some("1")))
@@ -192,7 +182,8 @@ async fn test_share_dialog_reuses_key() {
 #[tokio::test]
 async fn test_share_dialog_mints_when_empty() {
     with_test_db(|url| async move {
-        let state = setup(&url, "share").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "share".into();
         let sess = session(1);
 
         // Clear the seed key first.
@@ -220,7 +211,8 @@ async fn test_share_dialog_mints_when_empty() {
 #[tokio::test]
 async fn test_share_dialog_no_row() {
     with_test_db(|url| async move {
-        let state = setup(&url, "share").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "share".into();
         let sess = session(1);
 
         let v = pluginhandler(&state, &sess, "tok", "sharedialog", &req(Some("9999")))
@@ -239,7 +231,8 @@ async fn test_share_dialog_no_row() {
 #[tokio::test]
 async fn test_owner_scoping() {
     with_test_db(|url| async move {
-        let state = setup(&url, "share").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "share".into();
         let owner2 = session(2);
 
         // owner 2's unshare on owner 1's article is a no-op (no row for owner 2).
@@ -267,7 +260,8 @@ async fn test_owner_scoping() {
 #[tokio::test]
 async fn test_get_public_route() {
     with_test_db(|url| async move {
-        let state = setup(&url, "share").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "share".into();
 
         // The seed pre-sets uuid-hn-001 on article 1 (owner 1).
         let v = public_dispatch(
@@ -318,7 +312,8 @@ async fn test_get_public_route() {
 #[tokio::test]
 async fn test_get_public_route_404() {
     with_test_db(|url| async move {
-        let state = setup(&url, "share").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "share".into();
 
         let v = public_dispatch(
             &state,
@@ -354,7 +349,8 @@ async fn test_get_public_route_404() {
 #[tokio::test]
 async fn test_get_public_route_render_chain_seam() {
     with_test_db(|url| async move {
-        let state = setup(&url, "share,nsfw").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "share,nsfw".into();
         {
             let mut c = ttrss::pluginhost::host::HostCtx::for_user(
                 Arc::clone(&state.plugins),

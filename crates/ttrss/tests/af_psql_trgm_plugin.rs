@@ -7,22 +7,9 @@ use test_db::template::with_test_db;
 
 use serde_json::json;
 use ttrss::AppState;
-use ttrss::core::config::Config;
-use ttrss::core::db::Db;
 use ttrss::pluginhost::host::HostCtx;
 use ttrss::pluginhost::plugin::Plugin;
 use ttrss::plugins::af_psql_trgm::AfPsqlTrgm;
-
-fn test_config(plugins: &str) -> Config {
-    let mut c = common::test_config();
-    c.plugins = plugins.into();
-    c
-}
-
-async fn setup(url: &str, plugins: &str) -> AppState {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(test_config(plugins), db)
-}
 
 fn ctx(state: &AppState) -> HostCtx {
     HostCtx::for_user(
@@ -78,7 +65,8 @@ async fn insert_entry(pool: &sqlx::PgPool, feed_id: i32, guid: &str, title: &str
 #[tokio::test]
 async fn test_save() {
     with_test_db(|url| async move {
-        setup(&url, "af_psql_trgm").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "af_psql_trgm".into();
 
         let msg = AfPsqlTrgm::save(0.85, 32, true);
         assert_eq!(msg, "Data saved (0.85, on)");
@@ -95,7 +83,8 @@ async fn test_save() {
 #[tokio::test]
 async fn test_article_button() {
     with_test_db(|url| async move {
-        let state = setup(&url, "af_psql_trgm").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "af_psql_trgm".into();
         let mut host = ctx(&state);
         let plugin = AfPsqlTrgm;
 
@@ -113,7 +102,8 @@ async fn test_article_button() {
 #[tokio::test]
 async fn test_prefs_tab() {
     with_test_db(|url| async move {
-        let state = setup(&url, "af_psql_trgm").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "af_psql_trgm".into();
         let mut host = ctx(&state);
         let plugin = AfPsqlTrgm;
 
@@ -166,7 +156,8 @@ async fn test_prefs_tab() {
 #[tokio::test]
 async fn test_filter_not_enabled() {
     with_test_db(|url| async move {
-        let state = setup(&url, "af_psql_trgm").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "af_psql_trgm".into();
         let pool = state.db.pool();
 
         let result = AfPsqlTrgm::filter(
@@ -192,7 +183,8 @@ async fn test_filter_not_enabled() {
 #[tokio::test]
 async fn test_filter_too_short() {
     with_test_db(|url| async move {
-        let state = setup(&url, "af_psql_trgm").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "af_psql_trgm".into();
         let pool = state.db.pool();
 
         let result = AfPsqlTrgm::filter(
@@ -218,7 +210,8 @@ async fn test_filter_too_short() {
 #[tokio::test]
 async fn test_filter_similar() {
     with_test_db(|url| async move {
-        let state = setup(&url, "af_psql_trgm").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "af_psql_trgm".into();
         let pool = state.db.pool();
 
         let feed_id = insert_feed(pool).await;
@@ -263,7 +256,8 @@ async fn test_filter_similar() {
 #[tokio::test]
 async fn test_showrelated() {
     with_test_db(|url| async move {
-        let state = setup(&url, "af_psql_trgm").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "af_psql_trgm".into();
         let pool = state.db.pool();
 
         let feed_id = insert_feed(pool).await;
@@ -297,7 +291,8 @@ async fn test_showrelated() {
 #[tokio::test]
 async fn test_showrelated_missing() {
     with_test_db(|url| async move {
-        let state = setup(&url, "af_psql_trgm").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "af_psql_trgm".into();
         let pool = state.db.pool();
 
         let html = AfPsqlTrgm::showrelated(pool, 1, 999999).await.unwrap();
@@ -328,7 +323,8 @@ fn sess(uid: i32) -> ttrss::session::Sess {
 #[tokio::test]
 async fn test_editfeed_payload_carries_trgm_checkbox_when_active() {
     with_test_db(|url| async move {
-        let state = setup(&url, "af_psql_trgm").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "af_psql_trgm".into();
         let extra: serde_json::Map<String, serde_json::Value> =
             serde_json::json!({ "id": 1 }).as_object().unwrap().clone();
 
@@ -350,7 +346,8 @@ async fn test_editfeed_payload_carries_trgm_checkbox_when_active() {
 #[tokio::test]
 async fn test_editfeed_payload_plugin_data_empty_when_inactive() {
     with_test_db(|url| async move {
-        let state = setup(&url, "").await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.plugins = "".into();
         let extra: serde_json::Map<String, serde_json::Value> =
             serde_json::json!({ "id": 1 }).as_object().unwrap().clone();
 
