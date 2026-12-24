@@ -24,20 +24,8 @@ use crate::common;
 use serde_json::json;
 use sqlx::Row;
 use test_db::template::with_test_db;
-use ttrss::AppState;
 use ttrss::core::db::Db;
 use ttrss::headlines::{HeadlinesParams, get_headlines_query};
-use ttrss::session::Sess;
-
-async fn setup(url: &str) -> (AppState, Sess, Db) {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db.clone());
-    let mut data = ttrss::core::session::Session::new();
-    data.set("uid", ttrss::core::phpser::Value::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    (state, sess, db)
-}
 
 fn params(feed: &str, search: &str, search_language: &str) -> HeadlinesParams {
     let mut p = HeadlinesParams::new(feed, 1);
@@ -78,7 +66,7 @@ async fn entries(db: &Db) -> Vec<Entry> {
 #[tokio::test]
 async fn headline_fts_filters_rows() {
     with_test_db(|url| async move {
-        let (_state, _sess, db) = setup(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::uid(&url, 1).build().await;
         let lang = "english";
 
         // Bare words → FTS (stemmed, english config). Feed 1 = HN (refs 1-3),
@@ -111,7 +99,7 @@ async fn headline_fts_filters_rows() {
 #[tokio::test]
 async fn headline_fts_empty_language_is_unexecutable() {
     with_test_db(|url| async move {
-        let (_state, _sess, db) = setup(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::uid(&url, 1).build().await;
 
         // Default search language "" → to_tsquery('', …) → parse error in the
         // dry run → filter degrades to `false`, no rows, override message.
@@ -128,7 +116,7 @@ async fn headline_fts_empty_language_is_unexecutable() {
 #[tokio::test]
 async fn headline_title_like_filters() {
     with_test_db(|url| async move {
-        let (_state, _sess, db) = setup(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::uid(&url, 1).build().await;
         let lang = "english";
 
         // `title:` is a case-insensitive substring match on the title — no FTS
@@ -147,7 +135,7 @@ async fn headline_title_like_filters() {
 #[tokio::test]
 async fn headline_star_search() {
     with_test_db(|url| async move {
-        let (_state, _sess, db) = setup(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::uid(&url, 1).build().await;
         let lang = "english";
 
         // Only ref 3 is marked in feed 1; only ref 8 in feed 3.
@@ -172,7 +160,7 @@ async fn headline_star_search() {
 #[tokio::test]
 async fn headline_dry_run_errors() {
     with_test_db(|url| async move {
-        let (_state, _sess, db) = setup(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::uid(&url, 1).build().await;
 
         // `note:` resolves against `ttrss_user_entries.note` (valid SQL); the
         // fixture has no notes until we add one.
@@ -207,7 +195,7 @@ async fn headline_dry_run_errors() {
 #[tokio::test]
 async fn headline_dry_run_escapes_search_words() {
     with_test_db(|url| async move {
-        let (_state, _sess, db) = setup(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::uid(&url, 1).build().await;
 
         // #537: search words are echoed into the error message as HTML;
         // they must be escaped once, server-side.
@@ -226,7 +214,7 @@ async fn headline_dry_run_escapes_search_words() {
 #[tokio::test]
 async fn headline_dry_run_date_keyword_escaped_once() {
     with_test_db(|url| async move {
-        let (_state, _sess, db) = setup(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::uid(&url, 1).build().await;
 
         // The date-keyword diagnostic is a search word, so it is escaped
         // at the message level; the value must not be double-escaped.
@@ -245,7 +233,7 @@ async fn headline_dry_run_date_keyword_escaped_once() {
 #[tokio::test]
 async fn catchup_scoped_to_search() {
     with_test_db(|url| async move {
-        let (state, sess, db) = setup(&url).await;
+        let common::TestEnv { state, sess, db } = common::TestEnv::uid(&url, 1).build().await;
         let before = entries(&db).await;
 
         // `RPC::catchupFeed` with a search: only the unread entries matching
@@ -280,7 +268,7 @@ async fn catchup_scoped_to_search() {
 #[tokio::test]
 async fn catchup_search_with_mode_window() {
     with_test_db(|url| async move {
-        let (state, sess, db) = setup(&url).await;
+        let common::TestEnv { state, sess, db } = common::TestEnv::uid(&url, 1).build().await;
 
         // A FRESH unread "task" article in feed 1 (date_entered = NOW()).
         sqlx::query(

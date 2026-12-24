@@ -20,15 +20,9 @@ use test_db::template::with_test_db;
 use ttrss::article::{
     self, CATCHUP_MODE_MARK_AS_READ, CATCHUP_MODE_MARK_AS_UNREAD, CATCHUP_MODE_TOGGLE,
 };
-use ttrss::core::db::Db;
 
 /// `DbTestCase::setUp`: `$_SESSION["uid"] = 1`.
 const SESSION_UID: i32 = 1;
-
-/// `DbTestCase::setUp` on top of the harness-injected pool.
-async fn setup(url: &str) -> Db {
-    common::make_db_from_url(url).await.expect("test db")
-}
 
 fn enclosure(content_type: &str, url: &str) -> Value {
     json!({ "content_type": content_type, "content_url": url })
@@ -40,7 +34,7 @@ fn enclosure(content_type: &str, url: &str) -> Value {
 #[tokio::test]
 async fn test_get_tags_returns_tags_from_cache() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // seed.sql: article 1 has tag_cache = 'rust|open-source'
         let tags = article::get_tags(db.pool(), SESSION_UID, 1, None, None).await;
         assert_eq!(tags, vec!["rust|open-source".to_string()]);
@@ -56,7 +50,7 @@ async fn test_get_tags_returns_tags_from_cache() {
 #[tokio::test]
 async fn test_get_tags_returns_empty_for_no_tags() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // seed.sql: article 2 has tag_cache = 'database|postgresql'
         let tags = article::get_tags(db.pool(), SESSION_UID, 2, None, None).await;
         assert_eq!(tags, vec!["database|postgresql".to_string()]);
@@ -70,7 +64,7 @@ async fn test_get_tags_returns_empty_for_no_tags() {
 #[tokio::test]
 async fn test_get_tags_with_custom_owner_uid() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // uid=1 has tags; uid=999 has no user_entries
         let tags = article::get_tags(db.pool(), SESSION_UID, 1, Some(999), None).await;
         assert_eq!(tags, Vec::<String>::new());
@@ -84,7 +78,7 @@ async fn test_get_tags_with_custom_owner_uid() {
 #[tokio::test]
 async fn test_get_tags_with_explicit_tag_cache() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // When tag_cache is provided, it is split by comma
         let tags = article::get_tags(
             db.pool(),
@@ -114,7 +108,7 @@ async fn test_get_tags_with_explicit_tag_cache() {
 #[tokio::test]
 async fn test_get_labels_returns_cached_labels() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // seed.sql: article 1 has label_cache = '' (empty)
         // This means it should query the database
         let labels = article::get_labels(db.pool(), SESSION_UID, 1, None).await;
@@ -129,7 +123,7 @@ async fn test_get_labels_returns_cached_labels() {
 #[tokio::test]
 async fn test_get_labels_returns_no_labels_marker() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let labels = article::get_labels(db.pool(), SESSION_UID, 1, None).await;
         assert_eq!(labels, Vec::<Value>::new());
 
@@ -156,7 +150,7 @@ async fn test_get_labels_returns_no_labels_marker() {
 #[tokio::test]
 async fn test_get_labels_with_cached_labels() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Manually set a label cache
         let labels: Vec<Value> = vec![json!(["1", "test-label-1", "#000000", "#ffffff"])];
         let labels_json = Value::Array(labels.clone()).to_string();
@@ -180,7 +174,7 @@ async fn test_get_labels_with_cached_labels() {
 #[tokio::test]
 async fn test_get_labels_different_owner() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let labels = article::get_labels(db.pool(), SESSION_UID, 1, Some(999)).await;
         assert_eq!(labels, Vec::<Value>::new());
         Ok(())
@@ -195,7 +189,7 @@ async fn test_get_labels_different_owner() {
 #[tokio::test]
 async fn test_catchup_mark_as_read() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Article 1 is unread (from seed.sql)
         let (before_unread, before_last_read): (bool, Option<NaiveDateTime>) = sqlx::query_as(
             "SELECT unread, last_read FROM ttrss_user_entries WHERE ref_id = 1 AND owner_uid = 1",
@@ -233,7 +227,7 @@ async fn test_catchup_mark_as_read() {
 #[tokio::test]
 async fn test_catchup_mark_as_unread() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Article 3 is read (from seed.sql)
         let before: bool = sqlx::query_scalar(
             "SELECT unread FROM ttrss_user_entries WHERE ref_id = 3 AND owner_uid = 1",
@@ -269,7 +263,7 @@ async fn test_catchup_mark_as_unread() {
 #[tokio::test]
 async fn test_catchup_toggle() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Article 1 is unread → toggle should make it read
         article::catchup_by_id(db.pool(), &[1], CATCHUP_MODE_TOGGLE, SESSION_UID, None).await;
 
@@ -301,7 +295,7 @@ async fn test_catchup_toggle() {
 #[tokio::test]
 async fn test_catchup_multiple_articles() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Mark articles 1, 2, 3 as read at once
         article::catchup_by_id(
             db.pool(),
@@ -332,7 +326,7 @@ async fn test_catchup_multiple_articles() {
 #[tokio::test]
 async fn test_catchup_custom_owner_uid() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Should not affect uid=999's entries
         article::catchup_by_id(
             db.pool(),
@@ -365,7 +359,7 @@ async fn test_catchup_custom_owner_uid() {
 #[tokio::test]
 async fn test_purge_orphans_removes_orphaned_entries() {
     with_test_db(|url| async move {
-    let db = setup(&url).await;
+    let db = common::make_db_from_url(&url).await.expect("test db");
     // Insert an article without a corresponding user_entry
     let orphan_id: i32 = sqlx::query_scalar(
         "INSERT INTO ttrss_entries (title, guid, link, updated, content, content_hash, date_entered, date_updated)
@@ -404,7 +398,7 @@ async fn test_purge_orphans_removes_orphaned_entries() {
 #[tokio::test]
 async fn test_purge_orphans_keeps_valid_entries() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Article 1 has both ttrss_entries and ttrss_user_entries
         article::purge_orphans(db.pool()).await;
 
@@ -425,7 +419,7 @@ async fn test_purge_orphans_keeps_valid_entries() {
 #[tokio::test]
 async fn test_get_enclosures_returns_enclosures_for_article() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // seed.sql adds 2 enclosures for article id=1
         // (no disk cache in this test — empty dir, empty self URL)
         let enclosures = article::get_enclosures(db.pool(), 1, std::path::Path::new(""), "").await;
@@ -448,7 +442,7 @@ async fn test_get_enclosures_returns_enclosures_for_article() {
 #[tokio::test]
 async fn test_get_enclosures_returns_empty_for_no_enclosures() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Article 2 has no enclosures in seed.sql
         let enclosures = article::get_enclosures(db.pool(), 2, std::path::Path::new(""), "").await;
         assert!(enclosures.is_empty());
@@ -464,7 +458,7 @@ async fn test_get_enclosures_returns_empty_for_no_enclosures() {
 #[tokio::test]
 async fn test_labels_of_returns_empty_for_empty_array() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let labels = article::labels_of(db.pool(), &[], SESSION_UID).await;
         assert_eq!(labels, Vec::<i32>::new());
         Ok(())
@@ -477,7 +471,7 @@ async fn test_labels_of_returns_empty_for_empty_array() {
 #[tokio::test]
 async fn test_labels_of_returns_unique_labels() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Articles 1 and 2 are in the same feed but have different tags
         // Labels are not assigned to these articles in seed, so should be empty
         let labels = article::labels_of(db.pool(), &[1, 2], SESSION_UID).await;
@@ -492,7 +486,7 @@ async fn test_labels_of_returns_unique_labels() {
 #[tokio::test]
 async fn test_feeds_of_returns_empty_for_empty_array() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let feeds = article::feeds_of(db.pool(), &[], SESSION_UID).await;
         assert_eq!(feeds, Vec::<i32>::new());
         Ok(())
@@ -505,7 +499,7 @@ async fn test_feeds_of_returns_empty_for_empty_array() {
 #[tokio::test]
 async fn test_feeds_of_returns_unique_feeds() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Articles 1, 2, 3 are all in feed_id=1 (Hacker News)
         let feeds = article::feeds_of(db.pool(), &[1, 2, 3], SESSION_UID).await;
         assert_eq!(feeds, vec![1]);
@@ -519,7 +513,7 @@ async fn test_feeds_of_returns_unique_feeds() {
 #[tokio::test]
 async fn test_feeds_of_returns_multiple_feeds() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Articles 1 (feed 1) and 4 (feed 2)
         let feeds = article::feeds_of(db.pool(), &[1, 4], SESSION_UID).await;
         assert_eq!(feeds, vec![1, 2]);
@@ -568,7 +562,7 @@ async fn get_image_stock(
 #[tokio::test]
 async fn test_get_image_extract_youtube_embed() {
     with_test_db(|url| async move {
-    let db = setup(&url).await;
+    let db = common::make_db_from_url(&url).await.expect("test db");
     let _ = db;
     let content = "<p>Check out this video: <iframe src=\"https://www.youtube.com/embed/dQw4w9WgXcQ\"></iframe></p>";
     let (image, stream, kind) = get_image_stock(&[], content, "https://example.com").await;
@@ -590,7 +584,7 @@ async fn test_get_image_extract_youtube_embed() {
 #[tokio::test]
 async fn test_get_image_extract_video_poster() {
     with_test_db(|url| async move {
-    let db = setup(&url).await;
+    let db = common::make_db_from_url(&url).await.expect("test db");
     let _ = db;
     let content = "<video poster=\"https://example.com/poster.jpg\"><source src=\"https://example.com/video.mp4\"></video>";
     let (image, stream, kind) = get_image_stock(&[], content, "https://example.com").await;
@@ -612,7 +606,7 @@ async fn test_get_image_extract_video_poster() {
 #[tokio::test]
 async fn test_get_image_extract_first_image() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let _ = db;
         let content = "<p>Some text <img src=\"https://example.com/photo.jpg\"></p>";
         let (image, stream, kind) = get_image_stock(&[], content, "https://example.com").await;
@@ -633,7 +627,7 @@ async fn test_get_image_extract_first_image() {
 #[tokio::test]
 async fn test_get_image_skips_data_uris() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let _ = db;
         let content = "<img src=\"data:image/png;base64,abc123\">";
         let (image, stream, kind) = get_image_stock(&[], content, "https://example.com").await;
@@ -651,7 +645,7 @@ async fn test_get_image_skips_data_uris() {
 #[tokio::test]
 async fn test_get_image_falls_back_to_enclosure_image() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let _ = db;
         let content = "<p>No images in content</p>";
         let enclosures = [enclosure("image/jpeg", "https://example.com/enclosure.jpg")];
@@ -677,7 +671,7 @@ async fn test_get_image_falls_back_to_enclosure_image() {
 #[tokio::test]
 async fn test_get_image_does_not_select_non_image_enclosure() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let _ = db;
         let content = "<p>No images in content</p>";
         let enclosures = [enclosure("video/mp4", "https://example.com/video.mp4")];
@@ -700,7 +694,7 @@ async fn test_get_image_does_not_select_non_image_enclosure() {
 #[tokio::test]
 async fn test_get_image_mark_album_with_multiple_enclosures() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let _ = db;
         let content = "<p>Single image</p>";
         let enclosures = [
@@ -725,7 +719,7 @@ async fn test_get_image_mark_album_with_multiple_enclosures() {
 #[tokio::test]
 async fn test_get_image_rewrites_relative_urls() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let _ = db;
         // Per RFC 3986, both /path and path resolve to root when base ends with /
         // dirname('/base/') = '/' so relative URLs append to root

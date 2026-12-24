@@ -148,10 +148,6 @@ fn test_zero_label_and_feed_produce_same_value() {
 
 // ── LabelsIntegrationTest ───────────────────────────────────────────────────
 
-async fn setup(url: &str) -> Db {
-    common::make_db_from_url(url).await.expect("test db")
-}
-
 /// PHP helper `countUserLabels`.
 async fn count_user_labels(db: &Db, label_id: i32, article_id: i32) -> i64 {
     sqlx::query_scalar(
@@ -181,7 +177,7 @@ async fn get_label_cache(db: &Db, ref_id: i32) -> String {
 #[tokio::test]
 async fn test_find_id_existing_label() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // seed.sql inserts label id=1 with caption 'test-label-1'
         let id = labels::find_id(db.pool(), "test-label-1", 1).await;
         assert_eq!(1, id, "Should find the label by exact caption");
@@ -195,7 +191,7 @@ async fn test_find_id_existing_label() {
 #[tokio::test]
 async fn test_find_id_non_existing_label() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let id = labels::find_id(db.pool(), "nonexistent-label", 1).await;
         assert_eq!(0, id, "Should return 0 for a label that does not exist");
         Ok(())
@@ -208,7 +204,7 @@ async fn test_find_id_non_existing_label() {
 #[tokio::test]
 async fn test_find_id_case_insensitive() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let id_upper = labels::find_id(db.pool(), "TEST-LABEL-1", 1).await;
         let id_mixed = labels::find_id(db.pool(), "Test-Label-1", 1).await;
         let id_lower = labels::find_id(db.pool(), "test-label-1", 1).await;
@@ -226,7 +222,7 @@ async fn test_find_id_case_insensitive() {
 #[tokio::test]
 async fn test_find_id_different_owner() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // seed data is for uid=1; uid=999 has no labels
         let id = labels::find_id(db.pool(), "test-label-1", 999).await;
         assert_eq!(0, id, "Should not find label for a different owner");
@@ -240,7 +236,7 @@ async fn test_find_id_different_owner() {
 #[tokio::test]
 async fn test_find_caption_existing() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let caption = labels::find_caption(db.pool(), 1, 1).await;
         assert_eq!("test-label-1", caption);
         Ok(())
@@ -253,7 +249,7 @@ async fn test_find_caption_existing() {
 #[tokio::test]
 async fn test_find_caption_non_existing() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let caption = labels::find_caption(db.pool(), 9999, 1).await;
         assert_eq!("", caption);
         Ok(())
@@ -266,7 +262,7 @@ async fn test_find_caption_non_existing() {
 #[tokio::test]
 async fn test_find_caption_different_owner() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let caption = labels::find_caption(db.pool(), 1, 999).await;
         assert_eq!("", caption);
         Ok(())
@@ -279,7 +275,7 @@ async fn test_find_caption_different_owner() {
 #[tokio::test]
 async fn test_get_all_returns_seed_labels() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let all = labels::get_all(db.pool(), 1).await;
         assert_eq!(2, all.len());
         Ok(())
@@ -292,7 +288,7 @@ async fn test_get_all_returns_seed_labels() {
 #[tokio::test]
 async fn test_get_all_ordered_by_caption() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let all = labels::get_all(db.pool(), 1).await;
         // Seed: 'test-label-1' (id=1), 'test-label-2' (id=2)
         assert_eq!(
@@ -313,7 +309,7 @@ async fn test_get_all_ordered_by_caption() {
 #[tokio::test]
 async fn test_get_all_empty_for_nonexistent_owner() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let all = labels::get_all(db.pool(), 9999).await;
         assert!(all.is_empty());
         Ok(())
@@ -326,7 +322,7 @@ async fn test_get_all_empty_for_nonexistent_owner() {
 #[tokio::test]
 async fn test_get_all_includes_color_fields() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let all = labels::get_all(db.pool(), 1).await;
         let first = &all[0];
         assert!(first.contains_key("id"));
@@ -343,7 +339,7 @@ async fn test_get_all_includes_color_fields() {
 #[tokio::test]
 async fn test_get_as_hash_returns_associative_array() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let hash = labels::get_as_hash(db.pool(), 1).await;
         assert_eq!(2, hash.len());
         Ok(())
@@ -356,7 +352,7 @@ async fn test_get_as_hash_returns_associative_array() {
 #[tokio::test]
 async fn test_get_as_hash_keys_are_ids() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let hash = labels::get_as_hash(db.pool(), 1).await;
         assert!(hash.contains_key(&1));
         assert!(hash.contains_key(&2));
@@ -370,7 +366,7 @@ async fn test_get_as_hash_keys_are_ids() {
 #[tokio::test]
 async fn test_get_as_hash_values_match_get_all() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let hash = labels::get_as_hash(db.pool(), 1).await;
         let all = labels::get_all(db.pool(), 1).await;
 
@@ -389,7 +385,7 @@ async fn test_get_as_hash_values_match_get_all() {
 #[tokio::test]
 async fn test_create_new_label() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let result = labels::create(
             &db,
             "integration-test-label",
@@ -420,7 +416,7 @@ async fn test_create_new_label() {
 #[tokio::test]
 async fn test_create_label_with_default_colors() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let result = labels::create(&db, "minimal-label", None, None, 1, None)
             .await
             .expect("create label");
@@ -444,7 +440,7 @@ async fn test_create_label_with_default_colors() {
 #[tokio::test]
 async fn test_create_duplicate_label_returns_false() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // seed has 'test-label-1'
         let result = labels::create(&db, "test-label-1", None, None, 1, None)
             .await
@@ -463,7 +459,7 @@ async fn test_create_duplicate_label_returns_false() {
 #[tokio::test]
 async fn test_create_duplicate_label_case_insensitive() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // seed has 'test-label-1'
         let result = labels::create(&db, "TEST-LABEL-1", None, None, 1, None)
             .await
@@ -479,7 +475,7 @@ async fn test_create_duplicate_label_case_insensitive() {
 #[tokio::test]
 async fn test_create_different_owner() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // The test database only has uid=1 (admin). Creating for other UIDs
         // would require additional seed data, so we verify that uid=1 works and
         // that the owner_uid parameter is correctly passed through.
@@ -516,7 +512,7 @@ async fn test_create_different_owner() {
 #[tokio::test]
 async fn test_remove_existing_label() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Create a label to remove
         let result = labels::create(
             &db,
@@ -550,7 +546,7 @@ async fn test_remove_existing_label() {
 #[tokio::test]
 async fn test_remove_cleans_label_cache() {
     with_test_db(|url| async move {
-    let db = setup(&url).await;
+    let db = common::make_db_from_url(&url).await.expect("test db");
     // Create a label
     let result = labels::create(
         &db,
@@ -594,7 +590,7 @@ async fn test_remove_cleans_label_cache() {
 #[tokio::test]
 async fn test_remove_nonexistent_label() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Should not throw — removing a non-existent label is a no-op
         labels::remove(&db, 99999, 1, None)
             .await
@@ -609,7 +605,7 @@ async fn test_remove_nonexistent_label() {
 #[tokio::test]
 async fn test_add_article_to_existing_label() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // seed has label id=1, caption='test-label-1'; article ref_id=1
         labels::add_article(db.pool(), 1, "test-label-1", 1).await;
 
@@ -629,7 +625,7 @@ async fn test_add_article_to_existing_label() {
 #[tokio::test]
 async fn test_add_article_to_nonexistent_label() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Label 'nonexistent' does not exist, so find_id returns 0 and
         // add_article returns early without modifying anything
         let initial_count = count_user_labels(&db, 0, 1).await;
@@ -651,7 +647,7 @@ async fn test_add_article_to_nonexistent_label() {
 #[tokio::test]
 async fn test_add_article_is_idempotent() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         labels::add_article(db.pool(), 1, "test-label-1", 1).await;
         let count1 = count_user_labels(&db, 1, 1).await;
 
@@ -672,7 +668,7 @@ async fn test_add_article_is_idempotent() {
 #[tokio::test]
 async fn test_add_article_different_article() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         labels::add_article(db.pool(), 1, "test-label-1", 1).await;
         let count1 = count_user_labels(&db, 1, 1).await;
 
@@ -691,7 +687,7 @@ async fn test_add_article_different_article() {
 #[tokio::test]
 async fn test_remove_article_from_existing_label() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // First add the label relation
         labels::add_article(db.pool(), 1, "test-label-1", 1).await;
         let count_before = count_user_labels(&db, 1, 1).await;
@@ -712,7 +708,7 @@ async fn test_remove_article_from_existing_label() {
 #[tokio::test]
 async fn test_remove_article_nonexistent_relation() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Removing a label relation that doesn't exist should be a no-op
         let initial_count = count_user_labels(&db, 1, 9999).await;
         labels::remove_article(db.pool(), 9999, "test-label-1", 1).await;
@@ -728,7 +724,7 @@ async fn test_remove_article_nonexistent_relation() {
 #[tokio::test]
 async fn test_remove_article_clears_cache() {
     with_test_db(|url| async move {
-    let db = setup(&url).await;
+    let db = common::make_db_from_url(&url).await.expect("test db");
     // Add a label to article 1
     labels::add_article(db.pool(), 1, "test-label-1", 1).await;
 
@@ -754,7 +750,7 @@ async fn test_remove_article_clears_cache() {
 #[tokio::test]
 async fn test_clear_cache_clears_label_cache() {
     with_test_db(|url| async move {
-    let db = setup(&url).await;
+    let db = common::make_db_from_url(&url).await.expect("test db");
     // Set a label_cache
     sqlx::query(
         "UPDATE ttrss_user_entries SET label_cache = '{\"test\":true}' WHERE ref_id = 1 AND owner_uid = 1",
@@ -779,7 +775,7 @@ async fn test_clear_cache_clears_label_cache() {
 #[tokio::test]
 async fn test_clear_cache_nonexistent_article() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Should not throw even if article doesn't exist
         labels::clear_cache(db.pool(), 99999).await;
         Ok(())
@@ -792,7 +788,7 @@ async fn test_clear_cache_nonexistent_article() {
 #[tokio::test]
 async fn test_update_cache_force_mode() {
     with_test_db(|url| async move {
-    let db = setup(&url).await;
+    let db = common::make_db_from_url(&url).await.expect("test db");
     // Force mode first clears the cache, then repopulates from the
     // article's actual labels (via Article::_get_labels). Since article
     // 1 has no labels in ttrss_user_labels2, the result is an empty array.
@@ -824,7 +820,7 @@ async fn test_update_cache_force_mode() {
 #[tokio::test]
 async fn test_update_cache_with_labels() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // Labels format: [[label_id, caption, fg_color, bg_color], ...]
         let labels_arg = vec![json!([1, "test-label-1", "#ff0000", "#ffffff"])];
         labels::update_cache(&db, 1, 1, 1, &labels_arg, false).await;
@@ -855,7 +851,7 @@ async fn test_update_cache_with_labels() {
 #[tokio::test]
 async fn test_update_cache_empty_labels() {
     with_test_db(|url| async move {
-    let db = setup(&url).await;
+    let db = common::make_db_from_url(&url).await.expect("test db");
     // Set a label_cache first
     sqlx::query(
         "UPDATE ttrss_user_entries SET label_cache = '{\"existing\":true}' WHERE ref_id = 1 AND owner_uid = 1",
@@ -880,7 +876,7 @@ async fn test_update_cache_empty_labels() {
 #[tokio::test]
 async fn test_full_label_lifecycle() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // 1. Create a new label
         let result = labels::create(
             &db,

@@ -11,39 +11,28 @@
 
 use crate::common;
 
-use std::path::PathBuf;
+use ttrss::AppState;
+use ttrss::session::Sess;
 
 use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
-use ttrss::AppState;
-use ttrss::core::db::Db;
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
 use ttrss::headlines::view;
-use ttrss::session::Sess;
 use ttrss::util::sha1_hex;
 
 /// A valid-enough PNG for the content sniffing (the serve path checks
 /// magic bytes; the tests only assert URL rewriting, not the bytes).
 const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0];
 
-async fn setup(url: &str) -> (AppState, Sess, PathBuf) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
+/// Build a `TestEnv` admin state/session with a per-test cache dir
+/// (the `TempDir` guard cleans it up when the test ends).
+async fn setup(url: &str) -> (AppState, Sess, tempfile::TempDir) {
     let cache = tempfile::tempdir().expect("per-test cache dir");
-    let mut cfg = common::test_config();
-    cfg.cache_dir = cache.path().to_path_buf();
-    let state = AppState::new(cfg, db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    data.set(
-        "pwd_hash",
-        PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-    );
-    data.set("access_level", PValue::Int(10));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess, cache.keep())
+    let common::TestEnv { state, sess, .. } = common::TestEnv::admin(url)
+        .with_cache_dir(cache.path().to_path_buf())
+        .with_self_url()
+        .build()
+        .await;
+    (state, sess, cache)
 }
 
 /// The `op=cached` serve URL for a media URL (the `DiskCache::get_url` form
@@ -102,7 +91,7 @@ async fn test_cdm_view_rewrites_cached_image() {
         let media = "https://example.com/pic.png";
         seed_article(pool, 901, &format!("<p>text</p><img src=\"{media}\">")).await;
         // A locally cached copy of the media.
-        let images = cache_dir.join("images");
+        let images = cache_dir.path().join("images");
         std::fs::create_dir_all(&images).unwrap();
         std::fs::write(images.join(sha1_hex(media)), PNG).unwrap();
 
@@ -135,7 +124,7 @@ async fn test_cdm_view_rewrites_cached_image() {
 #[tokio::test]
 async fn test_cdm_view_rewrites_cached_enclosure_url() {
     with_test_db(|url| async move {
-        let (state, sess, cache_dir) = setup(&url).await;
+                let (state, sess, cache_dir) = setup(&url).await;
         let pool = state.db.pool();
         let self_url = sess.self_url();
 
@@ -149,7 +138,7 @@ async fn test_cdm_view_rewrites_cached_enclosure_url() {
         .execute(pool)
         .await
         .unwrap();
-        let images = cache_dir.join("images");
+        let images = cache_dir.path().join("images");
         std::fs::create_dir_all(&images).unwrap();
         std::fs::write(images.join(sha1_hex(media)), b"ftypisom").unwrap();
 
@@ -234,7 +223,7 @@ async fn test_api_getheadlines_rewrites_cached_image() {
 
         let media = "https://example.com/api-pic.png";
         seed_article(pool, 904, &format!("<img src=\"{media}\">")).await;
-        let images = cache_dir.join("images");
+        let images = cache_dir.path().join("images");
         std::fs::create_dir_all(&images).unwrap();
         std::fs::write(images.join(sha1_hex(media)), PNG).unwrap();
 
@@ -352,7 +341,7 @@ async fn test_feed_update_caches_media_when_enabled() {
             outcome.error
         );
 
-        let images = cache_dir.join("images");
+        let images = cache_dir.path().join("images");
         assert!(
             images.join(sha1_hex(&img)).is_file(),
             "the article's <img> must be downloaded to the images cache"
@@ -430,7 +419,11 @@ async fn test_feed_update_skips_cache_when_disabled() {
         .unwrap();
         assert_eq!(ingested, 1, "the article was ingested");
         assert!(
-            !cache_dir.join("images").join(sha1_hex(&img)).exists(),
+            !cache_dir
+                .path()
+                .join("images")
+                .join(sha1_hex(&img))
+                .exists(),
             "cache_images off: no media download"
         );
         Ok(())

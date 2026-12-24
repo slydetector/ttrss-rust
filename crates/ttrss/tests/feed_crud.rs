@@ -20,17 +20,6 @@ use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::session::Sess;
 
-async fn setup_from_url(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
-}
-
 /// `$_REQUEST` payload as the handler's `extra` map.
 /// One feed row: the columns `editsaveops` reads/writes.
 struct Feed {
@@ -114,7 +103,8 @@ async fn ref_ids(db: &Db) -> Vec<i32> {
 #[tokio::test]
 async fn test_edit_save_single() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         let result = ttrss::feeds::edit_save(
@@ -164,7 +154,8 @@ async fn test_edit_save_single() {
 #[tokio::test]
 async fn test_edit_save_cat_id_null() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         // Feed 1 is in category 1; clearing it sets `cat_id` to NULL.
@@ -187,7 +178,8 @@ async fn test_edit_save_cat_id_null() {
 #[tokio::test]
 async fn test_edit_save_nonexistent() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         // id 999 does not exist; no error, no row created.
@@ -211,7 +203,8 @@ async fn test_edit_save_nonexistent() {
 #[tokio::test]
 async fn test_batch_edit_save() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         let _ = ttrss::feeds::batch_edit_save(
@@ -249,7 +242,8 @@ async fn test_batch_edit_save() {
 #[tokio::test]
 async fn test_batch_edit_save_empty_ids() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         let _ = ttrss::feeds::batch_edit_save(
@@ -277,7 +271,8 @@ async fn test_batch_edit_save_empty_ids() {
 #[tokio::test]
 async fn test_batch_edit_save_cat_respects_pref() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         // Default `ENABLE_FEED_CATS` is on: the category moves to 2.
@@ -319,7 +314,8 @@ async fn test_batch_edit_save_cat_respects_pref() {
 #[tokio::test]
 async fn test_batch_edit_save_auth_pass() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         let _ = ttrss::feeds::batch_edit_save(
@@ -357,7 +353,8 @@ async fn test_batch_edit_save_auth_pass() {
 #[tokio::test]
 async fn test_remove_feed() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         // Seed an access key for feed 3 (removed alongside the feed).
@@ -403,7 +400,8 @@ async fn test_remove_feed() {
 #[tokio::test]
 async fn test_remove_label() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         // Assign label 1 to refs 4 and 7.
@@ -438,7 +436,8 @@ async fn test_remove_label() {
 #[tokio::test]
 async fn test_add_cat() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         let _ =
@@ -463,7 +462,8 @@ async fn test_add_cat() {
 #[tokio::test]
 async fn test_rename_cat() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         // Rename category 1 (Technology).
@@ -508,7 +508,8 @@ async fn test_rename_cat() {
 #[tokio::test]
 async fn test_remove_cat() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         // Category 1 contains feeds 1, 2, 3.
@@ -578,7 +579,8 @@ async fn access_key_for(db: &Db, feed_id: &str, is_cat: bool) -> Option<String> 
 #[tokio::test]
 async fn test_catsortreset() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
         sqlx::query("UPDATE ttrss_feed_categories SET order_id = 5 WHERE id = 1")
             .execute(db.pool())
@@ -603,7 +605,8 @@ async fn test_catsortreset() {
 #[tokio::test]
 async fn test_feedsortreset() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
         sqlx::query("UPDATE ttrss_feeds SET order_id = 9 WHERE id = 1")
             .execute(db.pool())
@@ -626,7 +629,7 @@ async fn test_feedsortreset() {
 #[tokio::test]
 async fn test_savefeedorder_reorder() {
     with_test_db(|url| async move {
-    let (state, sess) = setup_from_url(&url).await;
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).with_self_url().build().await;
     let db = &state.db;
 
     let payload = json!({
@@ -662,7 +665,8 @@ async fn test_savefeedorder_reorder() {
 #[tokio::test]
 async fn test_savefeedorder_move() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         let payload = json!({
@@ -697,7 +701,8 @@ async fn test_savefeedorder_move() {
 #[tokio::test]
 async fn test_clear_keys() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
         sqlx::query(
             "INSERT INTO ttrss_access_keys (access_key, feed_id, is_cat, owner_uid) \
@@ -722,7 +727,8 @@ async fn test_clear_keys() {
 #[tokio::test]
 async fn test_regen_feed_key() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         let r1 = ttrss::feeds::regen_feed_key(
@@ -756,7 +762,8 @@ async fn test_regen_feed_key() {
 #[tokio::test]
 async fn test_get_shared_url() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
 
         let r = ttrss::feeds::get_shared_url(
@@ -786,7 +793,8 @@ async fn test_get_shared_url() {
 #[tokio::test]
 async fn test_rss_access_key_is_cat() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
 
         // Feed 1's key is created with is_cat = false.
         let r = ttrss::feeds::get_shared_url(
@@ -844,7 +852,8 @@ async fn test_rss_access_key_is_cat() {
 #[tokio::test]
 async fn test_self_url_carries_is_cat_and_search() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let base = "http://127.0.0.1:9000/tt-rss";
 
         let r = ttrss::feeds::get_shared_url(
@@ -941,7 +950,7 @@ async fn test_self_url_carries_is_cat_and_search() {
 #[tokio::test]
 async fn test_remove_icon() {
     with_test_db(|url| async move {
-    let (state, sess) = setup_from_url(&url).await;
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).with_self_url().build().await;
     let db = &state.db;
     // A real, writable icon dir for this test.
     let icon_dir = std::env::temp_dir().join(format!("ttrss-feedicon-{}", std::process::id()));
@@ -992,7 +1001,8 @@ async fn test_remove_icon() {
 #[tokio::test]
 async fn test_remove_icon_missing_file() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
         let icon_dir =
             std::env::temp_dir().join(format!("ttrss-feedicon-miss-{}", std::process::id()));
@@ -1048,7 +1058,8 @@ async fn test_remove_icon_missing_file() {
 async fn test_upload_icon() {
     with_test_db(|url| async move {
         use sqlx::Row as _;
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
         let icon_dir =
             std::env::temp_dir().join(format!("ttrss-feedicon-up-{}", std::process::id()));
@@ -1159,7 +1170,8 @@ async fn test_upload_icon() {
 async fn test_batch_add_feeds() {
     with_test_db(|url| async move {
         use sqlx::Row as _;
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
         ttrss::feeds::batch_add_feeds(
         &state,
@@ -1210,7 +1222,8 @@ async fn test_batch_add_feeds() {
 #[tokio::test]
 async fn test_batch_add_feeds_skip_existing() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
         let before: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM ttrss_feeds WHERE owner_uid = 1")
@@ -1253,7 +1266,8 @@ async fn test_batch_add_feeds_skip_existing() {
 #[tokio::test]
 async fn test_batch_add_feeds_invalid_skipped() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
         ttrss::feeds::batch_add_feeds(
             &state,
@@ -1281,7 +1295,8 @@ async fn test_batch_add_feeds_invalid_skipped() {
 #[tokio::test]
 async fn test_batch_add_feeds_readonly_noop() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         sess.with_mut(|s| {
             s.set(
                 "access_level",
@@ -1316,7 +1331,8 @@ async fn test_batch_add_feeds_readonly_noop() {
 #[tokio::test]
 async fn test_batch_subscribe() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let v = ttrss::feeds::batch_subscribe(&state, &sess).await;
         // The PHP `(int)` cast — an int, not a JSON boolean.
         let enable = v.get("enable_cats").and_then(|x| x.as_i64());
@@ -1443,7 +1459,8 @@ fn feed_ids(node: &Value, out: &mut Vec<i64>) {
 /// `getfeedtree` (mode 2) with an optional `search` term → the sorted
 /// deduped feed ids in the reply.
 async fn fetch_ids(url: &str, search: Option<&str>) -> Vec<i64> {
-    let (state, sess) = setup_from_url(url).await;
+    let common::TestEnv { state, sess, .. } =
+        common::TestEnv::uid(url, 1).with_self_url().build().await;
     let mut req = common::params![("mode", json!("2"))];
     if let Some(s) = search {
         req.insert("search".to_string(), json!(s));
@@ -1492,7 +1509,8 @@ async fn test_getfeedtree_search_filters_feeds() {
 /// regression: before the fix the port hardcoded `""` here, so a search
 /// like "ha dev blog" showed every feed.
 async fn fetch_ids_mode0(url: &str, session_search: Option<&str>) -> Vec<i64> {
-    let (state, sess) = setup_from_url(url).await;
+    let common::TestEnv { state, sess, .. } =
+        common::TestEnv::uid(url, 1).with_self_url().build().await;
     if let Some(s) = session_search {
         sess.with_mut(|d| {
             d.set("prefs_feed_search", PValue::Bytes(s.as_bytes().to_vec()));
@@ -1543,7 +1561,8 @@ async fn test_getfeedtree_mode0_session_search() {
 #[tokio::test]
 async fn test_getfeedtree_mode2_cats_disabled_flattens_specials() {
     with_test_db(|url| async move {
-        let (state, sess) = setup_from_url(&url).await;
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
         let db = &state.db;
         sqlx::query(
             "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value) \

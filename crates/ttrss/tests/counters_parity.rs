@@ -34,20 +34,6 @@ const SESSION_UID: i32 = 1;
 /// update tests only create icons for their own (high-numbered) feeds.
 const ICON_DIR: &str = "no-such-test-icon-dir"; // nonexistent on purpose — see above
 
-/// `DbTestCase::setUp` + the test class `setUp` on top of the harness pool.
-async fn setup(url: &str) -> Db {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    // Prefs::set(Prefs::FRESH_ARTICLE_MAX_AGE, 999999, 1, null)
-    sqlx::query(
-        "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
-         VALUES (1, 'FRESH_ARTICLE_MAX_AGE', NULL, '999999')",
-    )
-    .execute(db.pool())
-    .await
-    .expect("set FRESH_ARTICLE_MAX_AGE");
-    db
-}
-
 /// Seed label ids for owner 1 (ttrss_labels2: 1 'test-label-1', 2 'test-label-2').
 async fn seed_label_ids(db: &Db) -> Vec<i32> {
     sqlx::query_scalar::<_, i32>("SELECT id FROM ttrss_labels2 WHERE owner_uid = 1")
@@ -81,6 +67,26 @@ fn is_label_entry(v: &Value) -> bool {
 // ── Return type ─────────────────────────────────────────────────────────────
 
 // PHP: test_get_counters_returns_int
+/// A `Db` with `FRESH_ARTICLE_MAX_AGE` pinned so due-feed selection
+/// is deterministic.
+async fn setup(url: &str) -> Db {
+    common::TestEnv::admin(url)
+        .with_pref("FRESH_ARTICLE_MAX_AGE", "999999")
+        .build()
+        .await
+        .db
+}
+
+/// A state/session over [`setup`]'s `Db`, with a self URL.
+async fn setup_state(url: &str) -> (AppState, Sess) {
+    let common::TestEnv { state, sess, .. } = common::TestEnv::admin(url)
+        .with_pref("FRESH_ARTICLE_MAX_AGE", "999999")
+        .with_self_url()
+        .build()
+        .await;
+    (state, sess)
+}
+
 #[tokio::test]
 async fn test_get_counters_returns_int() {
     with_test_db(|url| async move {
@@ -1098,19 +1104,6 @@ async fn test_counters_get_conditional_with_both_feed_and_label_ids() {
 // ($feed_ids) && !Prefs::get(...)` → `Counters::get_all()`), the `seq` echo
 // (`(int)` cast from string or numeric), and the label-subset wiring on the
 // conditional path (`get_conditional($feed_ids, $label_ids)`).
-
-/// [`setup`] + the `AppState`/`Sess` the handler takes (session `uid = 1`,
-/// the fixture owner).
-async fn setup_state(url: &str) -> (AppState, Sess) {
-    let db = setup(url).await;
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
-}
 
 /// The feed-entry ids in a counters response, sorted.
 fn feed_ids_in(counters: &[Value]) -> Vec<i64> {

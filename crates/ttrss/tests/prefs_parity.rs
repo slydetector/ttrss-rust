@@ -50,17 +50,13 @@ async fn get_raw_pref(
     .flatten()
 }
 
-async fn setup(url: &str) -> Db {
-    common::make_db_from_url(url).await.expect("test db")
-}
-
 // ── set() — basic ───────────────────────────────────────────────────────────
 
 /// PHP: test_set_inserts_new_row_into_db
 #[tokio::test]
 async fn test_set_inserts_new_row_into_db() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_test_user(&db, "test_insert").await;
         let value = 120;
 
@@ -87,7 +83,7 @@ async fn test_set_inserts_new_row_into_db() {
 #[tokio::test]
 async fn test_set_updates_existing_row() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_test_user(&db, "test_update").await;
         let value1 = 99;
         let value2 = 200;
@@ -114,7 +110,7 @@ async fn test_set_updates_existing_row() {
 #[tokio::test]
 async fn test_set_stores_bool_as_string_in_db() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_test_user(&db, "test_bool_db").await;
 
         // PHP passes the booleans `false`/`true`; the Rust port takes the string
@@ -148,7 +144,7 @@ async fn test_set_stores_bool_as_string_in_db() {
 #[tokio::test]
 async fn test_set_stores_string_in_db() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_test_user(&db, "test_string_db").await;
         let value = "Y-m-d H:i";
 
@@ -169,7 +165,7 @@ async fn test_set_stores_string_in_db() {
 #[tokio::test]
 async fn test_set_strips_tags_from_string_values() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_test_user(&db, "test_strip_tags").await;
         let malicious = "<script>alert('xss')</script>M d, G:i";
 
@@ -191,7 +187,7 @@ async fn test_set_strips_tags_from_string_values() {
 #[tokio::test]
 async fn test_set_returns_true_without_db_change_when_value_unchanged() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_test_user(&db, "test_noop").await;
         let value = 60; // This is the default
 
@@ -222,7 +218,7 @@ async fn test_set_returns_true_without_db_change_when_value_unchanged() {
 #[tokio::test]
 async fn test_get_all_returns_all_pref_definitions() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_test_user(&db, "test_get_all").await;
 
         let rows = prefs::load_rows(&db, uid, None).await;
@@ -253,7 +249,7 @@ async fn test_get_all_returns_all_pref_definitions() {
 #[tokio::test]
 async fn test_get_all_returns_default_values_for_new_user() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_test_user(&db, "test_get_all_defaults").await;
 
         let rows = prefs::load_rows(&db, uid, None).await;
@@ -279,7 +275,7 @@ async fn test_get_all_returns_default_values_for_new_user() {
 #[tokio::test]
 async fn test_set_profile_blacklisted_pref_returns_false() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_test_user(&db, "test_profile_bl").await;
         let profile_id = 100;
 
@@ -306,7 +302,7 @@ async fn test_set_profile_blacklisted_pref_returns_false() {
 #[tokio::test]
 async fn test_set_non_blacklisted_pref_works_with_profile() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_test_user(&db, "test_profile_nonbl").await;
         let profile_id = prefs::create_profile(&db, uid, "test_profile_nonbl").await;
         assert!(profile_id > 0, "create_profile should succeed");
@@ -344,7 +340,7 @@ async fn test_set_non_blacklisted_pref_works_with_profile() {
 #[tokio::test]
 async fn test_reset_clears_all_user_prefs() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_test_user(&db, "test_reset").await;
 
         // Set some prefs.
@@ -387,7 +383,7 @@ async fn test_reset_clears_all_user_prefs() {
 #[tokio::test]
 async fn test_reset_does_not_delete_migrated_flag() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_test_user(&db, "test_reset_mig").await;
 
         // First, simulate migration by setting _PREFS_MIGRATED.
@@ -413,7 +409,7 @@ async fn test_reset_does_not_delete_migrated_flag() {
 #[tokio::test]
 async fn test_set_returns_false_for_invalid_pref_name() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = create_test_user(&db, "test_invalid").await;
 
         // PHP set() triggers user_error() for invalid pref names (suppressed in
@@ -434,7 +430,7 @@ async fn test_set_returns_false_for_invalid_pref_name() {
 #[tokio::test]
 async fn test_multiple_users_have_isolated_prefs() {
     with_test_db(|url| async move {
-        let db = setup(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid1 = create_test_user(&db, "test_iso_1").await;
         let uid2 = create_test_user(&db, "test_iso_2").await;
 

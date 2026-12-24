@@ -13,24 +13,15 @@ use crate::common;
 
 use async_trait::async_trait;
 use test_db::template::with_test_db;
-use ttrss::core::config::Config;
 
 use std::sync::Arc;
 
 use serde_json::{Value, json};
 use ttrss::AppState;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
 use ttrss::pluginhost::host::{HostCtx, PluginHost};
 use ttrss::pluginhost::plugin::{About, MethodOutput, Plugin, PluginError};
 use ttrss::session::Sess;
-
-fn test_config() -> Config {
-    let mut c = common::test_config();
-    c.plugins = "auth_internal,dispatchtest".into();
-    c
-}
 
 // ── the test double plugin ──────────────────────────────────────────────────
 
@@ -92,23 +83,17 @@ impl Plugin for DispatchPlugin {
 
 /// A registry holding only the double (production's list is empty until
 /// M7.4+), a `Sess` with `uid = 1` + the given CSRF token (as login would).
+/// Build a `TestEnv` admin state/session, then wire the one-plugin host
+/// and the `csrf_token` the dispatch path checks.
 async fn setup(url: &str, plugin: DispatchPlugin, csrf: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let mut state = AppState::new(test_config(), db);
+    let common::TestEnv {
+        mut state, sess, ..
+    } = common::TestEnv::admin(url).with_self_url().build().await;
+    state.config.plugins = "auth_internal,dispatchtest".into();
     let mut host = PluginHost::new();
     host.register(Box::new(plugin));
     state.plugins = Arc::new(host);
-
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    data.set(
-        "access_level",
-        PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
-    );
-    data.set("csrf_token", PValue::Bytes(csrf.as_bytes().to_vec()));
-    let sess = Sess::new("test-sid".into());
-    sess.replace("test-sid".into(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
+    sess.with_mut(|data| data.set("csrf_token", PValue::Bytes(csrf.as_bytes().to_vec())));
     (state, sess)
 }
 

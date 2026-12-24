@@ -14,27 +14,14 @@
 
 use crate::common;
 
+use ttrss::core::db::Db;
+
 use sqlx::Row;
 use test_db::template::with_test_db;
-use ttrss::core::db::Db;
 use ttrss::headlines::{HeadlinesParams, get_headlines_query};
 
 /// `DbTestCase::setUp`: `$_SESSION["uid"] = 1`.
 const SESSION_UID: i32 = 1;
-
-/// `DbTestCase::setUp` + the test class `setUp` on top of the harness pool.
-async fn setup(url: &str) -> Db {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    // Prefs::set(Prefs::FRESH_ARTICLE_MAX_AGE, 999999, 1, null)
-    sqlx::query(
-        "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
-         VALUES (1, 'FRESH_ARTICLE_MAX_AGE', NULL, '999999')",
-    )
-    .execute(db.pool())
-    .await
-    .expect("set FRESH_ARTICLE_MAX_AGE");
-    db
-}
 
 fn params(feed: i64) -> HeadlinesParams {
     HeadlinesParams::new(feed.to_string(), SESSION_UID)
@@ -49,6 +36,16 @@ fn row_ids(rows: &[sqlx::postgres::PgRow]) -> Vec<i32> {
 // ── Return structure ────────────────────────────────────────────────────────
 
 // PHP: test_get_headlines_return_structure
+/// A `Db` with `FRESH_ARTICLE_MAX_AGE` pinned so due-feed selection
+/// is deterministic.
+async fn setup(url: &str) -> Db {
+    common::TestEnv::admin(url)
+        .with_pref("FRESH_ARTICLE_MAX_AGE", "999999")
+        .build()
+        .await
+        .db
+}
+
 #[tokio::test]
 async fn test_get_headlines_return_structure() {
     with_test_db(|url| async move {
