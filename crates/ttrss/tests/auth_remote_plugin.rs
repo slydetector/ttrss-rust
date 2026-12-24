@@ -25,39 +25,12 @@ use crate::common;
 
 use axum::body::Body;
 
-/// Init a tracing subscriber once per test process (the binary's
-/// `main` does this; test binaries don't run `main`).
-fn init_tracing() {
-    use std::sync::Once;
-    static INIT: Once = Once::new();
-    INIT.call_once(|| {
-        let _ = tracing_subscriber::fmt()
-            .with_env_filter(
-                tracing_subscriber::EnvFilter::try_from_default_env()
-                    .unwrap_or_else(|_| "info".into()),
-            )
-            .try_init();
-    });
-}
 use axum::Router;
 use axum::http::{Method, Request, StatusCode, header};
 use test_db::template::with_test_db;
 use tower::ServiceExt;
 use ttrss::AppState;
 use ttrss::http;
-
-async fn make_state(
-    url: &str,
-    mut mutate: impl FnMut(&mut ttrss::core::config::Config),
-) -> AppState {
-    init_tracing();
-    let db = common::make_db_from_url(url).await.expect("test db");
-    let mut cfg = common::test_config();
-    // M7.20: the auth chain runs over the **system** plugins (PHP
-    // `load_all(KIND_SYSTEM, 0, true)`) — `TTRSS_PLUGINS` does not gate it.
-    mutate(&mut cfg);
-    AppState::new(cfg, db)
-}
 
 fn app(state: AppState) -> Router {
     http::build_router(&state).with_state(state)
@@ -115,7 +88,7 @@ fn proxy_login_form(login: &str, password: &str) -> String {
 #[tokio::test]
 async fn test_remote_user_auto_creates_and_fake_login_session() {
     with_test_db(|url| async move {
-            let state = make_state(&url, |_| {}).await;
+            let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
             let resp = app(state.clone())
                 .oneshot(post_form(
                     &proxy_login_form("bob", "ignored"),
@@ -175,7 +148,7 @@ async fn test_remote_user_auto_creates_and_fake_login_session() {
 #[tokio::test]
 async fn test_remote_user_updates_lemonldap_name_email() {
     with_test_db(|url| async move {
-        let state = make_state(&url, |_| {}).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         // First login creates the account + the name/email.
         let resp = app(state.clone())
             .oneshot(post_form(
@@ -221,7 +194,7 @@ async fn test_remote_user_updates_lemonldap_name_email() {
 #[tokio::test]
 async fn test_basic_auth_header_maps_to_php_auth_user() {
     with_test_db(|url| async move {
-        let state = make_state(&url, |_| {}).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let basic = base64_encode("dave:anypass");
         let resp = app(state.clone())
             .oneshot(post_form(
@@ -249,7 +222,7 @@ async fn test_basic_auth_header_maps_to_php_auth_user() {
 #[tokio::test]
 async fn test_trusted_sources_default_order_prefers_http_remote_user() {
     with_test_db(|url| async move {
-        let state = make_state(&url, |_| {}).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let basic = base64_encode("bob:anypass");
         let resp = app(state.clone())
             .oneshot(post_form(
@@ -289,10 +262,10 @@ async fn test_trusted_sources_default_order_prefers_http_remote_user() {
 #[tokio::test]
 async fn test_trusted_sources_config_override() {
     with_test_db(|url| async move {
-        let state = make_state(&url, |cfg| {
-            cfg.auth_remote_trusted_sources = "PHP_AUTH_USER, ,REMOTE_USER".into();
-        })
-        .await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        // M7.20: the auth chain runs over the **system** plugins (PHP
+        // `load_all(KIND_SYSTEM, 0, true)`) — `TTRSS_PLUGINS` does not gate it.
+        state.config.auth_remote_trusted_sources = "PHP_AUTH_USER, ,REMOTE_USER".into();
         let basic = base64_encode("bob:anypass");
         let resp = app(state.clone())
             .oneshot(post_form(
@@ -325,7 +298,7 @@ async fn test_trusted_sources_config_override() {
 #[tokio::test]
 async fn test_no_proxy_credentials_falls_through_to_auth_internal() {
     with_test_db(|url| async move {
-            let state = make_state(&url, |_| {}).await;
+            let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
             // A real password account.
             let salt = "testsalt";
             let inner =
@@ -363,7 +336,7 @@ async fn test_no_proxy_credentials_falls_through_to_auth_internal() {
 #[tokio::test]
 async fn test_ssl_certificate_serial_maps_to_registered_user() {
     with_test_db(|url| async move {
-    let state = make_state(&url, |_| {}).await;
+    let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
     // A user with a registered cert serial pref (the fingerprint PHP
     // computes from the mod_ssl headers).
     let salt = "testsalt";
@@ -407,10 +380,8 @@ async fn test_ssl_certificate_serial_maps_to_registered_user() {
 #[tokio::test]
 async fn test_logout_redirects_to_post_logout_url_when_configured() {
     with_test_db(|url| async move {
-        let state = make_state(&url, |cfg| {
-            cfg.auth_remote_post_logout_url = "https://idp.example/logout-redirect".into();
-        })
-        .await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.auth_remote_post_logout_url = "https://idp.example/logout-redirect".into();
         // Log in via the proxy (a fake-login session).
         let resp = app(state.clone())
             .oneshot(post_form(
@@ -453,7 +424,7 @@ async fn test_logout_redirects_to_post_logout_url_when_configured() {
 #[tokio::test]
 async fn test_logout_defaults_to_index_when_url_unset() {
     with_test_db(|url| async move {
-        let state = make_state(&url, |_| {}).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let resp = app(state.clone())
             .oneshot(post_form(
                 &proxy_login_form("iris", ""),
@@ -495,10 +466,8 @@ async fn test_logout_defaults_to_index_when_url_unset() {
 #[tokio::test]
 async fn test_logout_ignores_invalid_post_logout_url() {
     with_test_db(|url| async move {
-        let state = make_state(&url, |cfg| {
-            cfg.auth_remote_post_logout_url = "javascript:alert(1)".into();
-        })
-        .await;
+        let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
+        state.config.auth_remote_post_logout_url = "javascript:alert(1)".into();
         let resp = app(state.clone())
             .oneshot(post_form(
                 &proxy_login_form("jack", ""),

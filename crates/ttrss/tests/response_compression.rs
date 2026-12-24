@@ -18,20 +18,6 @@ use tower::ServiceExt;
 use ttrss::AppState;
 use ttrss::http;
 
-/// The frozen reference tree (the docroot for static-asset tests).
-fn tt_rss_dir() -> std::path::PathBuf {
-    std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("tt-rss")
-}
-
-async fn make_state(url: &str) -> AppState {
-    let mut cfg = common::test_config();
-    cfg.docroot = tt_rss_dir();
-    let db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(cfg, db)
-}
-
 fn app(state: AppState) -> Router {
     http::build_router(&state).with_state(state)
 }
@@ -69,7 +55,10 @@ fn content_encoding(resp: &axum::response::Response) -> Option<String> {
 #[tokio::test]
 async fn gzip_negotiated_decodes() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         let resp = login_page(app(state), Some("gzip")).await;
         assert_eq!(content_encoding(&resp).as_deref(), Some("gzip"));
         // nginx parity: Vary so caches don't serve the encoded body to
@@ -99,7 +88,10 @@ async fn gzip_negotiated_decodes() {
 #[tokio::test]
 async fn brotli_negotiated_decodes() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         let resp = login_page(app(state), Some("br")).await;
         assert_eq!(content_encoding(&resp).as_deref(), Some("br"));
         let raw = body_bytes(resp).await;
@@ -118,7 +110,10 @@ async fn brotli_negotiated_decodes() {
 #[tokio::test]
 async fn zstd_negotiated_decodes() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         let resp = login_page(app(state), Some("zstd")).await;
         assert_eq!(content_encoding(&resp).as_deref(), Some("zstd"));
         let raw = body_bytes(resp).await;
@@ -134,7 +129,10 @@ async fn zstd_negotiated_decodes() {
 #[tokio::test]
 async fn deflate_not_offered() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         // deflate is legacy; the official image doesn't offer it either —
         // a client advertising only deflate gets the identity body.
         let resp = login_page(app(state), Some("deflate")).await;
@@ -151,7 +149,10 @@ async fn deflate_not_offered() {
 #[tokio::test]
 async fn no_accept_encoding_identity() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         let resp = login_page(app(state), None).await;
         assert_eq!(content_encoding(&resp), None);
         let html = String::from_utf8(body_bytes(resp).await).expect("valid utf-8");
@@ -165,7 +166,10 @@ async fn no_accept_encoding_identity() {
 #[tokio::test]
 async fn identity_negotiated() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         let resp = login_page(app(state), Some("identity")).await;
         assert_eq!(content_encoding(&resp), None);
         Ok(())
@@ -177,7 +181,10 @@ async fn identity_negotiated() {
 #[tokio::test]
 async fn multi_value_picks_an_offered_encoding() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         let resp = login_page(app(state), Some("gzip, br")).await;
         let enc = content_encoding(&resp).expect("a response encoding is set");
         assert!(
@@ -193,7 +200,10 @@ async fn multi_value_picks_an_offered_encoding() {
 #[tokio::test]
 async fn q_value_zero_means_not_acceptable() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         // gzip is advertised with q=0 (not acceptable); zstd must win.
         let resp = login_page(app(state), Some("gzip;q=0, zstd")).await;
         assert_eq!(content_encoding(&resp).as_deref(), Some("zstd"));
@@ -206,7 +216,10 @@ async fn q_value_zero_means_not_acceptable() {
 #[tokio::test]
 async fn image_asset_not_compressed() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url)
+            .with_real_docroot()
+            .build()
+            .await;
         // The default predicate excludes image/* (nginx's gzip_types omits it too).
         let resp = get(app(state), "/tt-rss/images/blank_icon.gif", Some("gzip")).await;
         assert_eq!(resp.status(), axum::http::StatusCode::OK);

@@ -18,11 +18,6 @@ use tower::ServiceExt;
 use ttrss::AppState;
 use ttrss::http;
 
-async fn make_state(url: &str) -> AppState {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(common::test_config(), db)
-}
-
 /// The router as the binary builds it (state consumed by `with_state`).
 fn app(state: AppState) -> Router {
     http::build_router(&state).with_state(state)
@@ -105,7 +100,7 @@ async fn expect_profiles(state: &AppState, v: &serde_json::Value, login: &str) {
 #[tokio::test]
 async fn test_getprofiles_form_post_populates_dropdown() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         // Inserted out of order; the response must be title-ascending.
         add_user_with_profiles(&state, "httpprofile", &["Work", "Home"]).await;
         let app = app(state.clone());
@@ -136,7 +131,7 @@ async fn test_getprofiles_form_post_populates_dropdown() {
 #[tokio::test]
 async fn test_getprofiles_query_string_still_works() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         add_user_with_profiles(&state, "queryprofile", &["Solo"]).await;
         let app = app(state.clone());
 
@@ -158,7 +153,7 @@ async fn test_getprofiles_query_string_still_works() {
 #[tokio::test]
 async fn test_getprofiles_form_post_missing_login_returns_empty() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let app = app(state);
 
         // `$_REQUEST["login"]` unset in either layer -> PHP `if ($login)` is
@@ -256,7 +251,7 @@ async fn expect_api_login_envelope(resp: axum::response::Response) {
 #[tokio::test]
 async fn test_api_login_via_directory_url() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         add_user_with_api_password(&state).await;
         let app = app(state);
 
@@ -279,7 +274,7 @@ async fn test_api_login_via_directory_url() {
 #[tokio::test]
 async fn test_api_login_via_bare_path() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         add_user_with_api_password(&state).await;
         let app = app(state);
 
@@ -341,7 +336,7 @@ async fn add_user_with_main_password(
 #[tokio::test]
 async fn test_api_login_main_password_fallback() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let login = add_user_with_main_password(&state, "mainlogin", "mainpass", false).await;
         let app = app(state);
 
@@ -364,7 +359,7 @@ async fn test_api_login_main_password_fallback() {
 #[tokio::test]
 async fn test_api_login_otp_enabled_requires_app_password() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let login = add_user_with_main_password(&state, "otplogin", "otppass", true).await;
         let app = app(state);
 
@@ -401,7 +396,7 @@ async fn test_api_login_otp_enabled_requires_app_password() {
 #[tokio::test]
 async fn test_web_login_otp_challenge_then_code() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let pool = state.db.pool();
 
         // OTP-enabled user with a known password and secret.
@@ -500,7 +495,7 @@ async fn test_local_theme_served_from_data_dir() {
 #[tokio::test]
 async fn test_base_path_redirects_to_trailing_slash() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let app = app(state);
 
         // GET /tt-rss (no trailing slash) must 301 → /tt-rss/
@@ -534,7 +529,7 @@ async fn test_base_path_redirects_to_trailing_slash() {
 #[tokio::test]
 async fn test_backend_shim_preserves_query_string() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let app = app(state);
 
         let req = Request::builder()
@@ -565,7 +560,7 @@ async fn test_backend_shim_preserves_query_string() {
 #[tokio::test]
 async fn test_base_path_redirect_preserves_query_string() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let app = app(state);
 
         let req = Request::builder()

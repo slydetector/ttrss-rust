@@ -11,10 +11,6 @@ use test_db::template::with_test_db;
 use ttrss::core::db::Db;
 use ttrss::core::user;
 
-async fn make_db(url: &str) -> Db {
-    common::make_db_from_url(url).await.expect("test db")
-}
-
 /// Seed a user the way `UserHelperTest::setUp` does (known SSHA-512 hash).
 async fn seed(db: &Db, login: &str, password: &str, level: i32) -> i32 {
     let (hash, salt) = test_db::ssha512_password(login, password);
@@ -28,7 +24,7 @@ async fn seed(db: &Db, login: &str, password: &str, level: i32) -> i32 {
 #[tokio::test]
 async fn test_user_add_creates_user() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         assert!(
             ttrss::users::user_add(db.pool(), "VerbUser", "secret123", 0)
                 .await
@@ -65,7 +61,7 @@ async fn test_user_add_creates_user() {
 #[tokio::test]
 async fn test_user_add_duplicate_rejected() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         seed(&db, "verbuser", "a", 0).await;
         assert!(
             !ttrss::users::user_add(db.pool(), "VERBUSER", "b", 0)
@@ -81,7 +77,7 @@ async fn test_user_add_duplicate_rejected() {
 #[tokio::test]
 async fn test_user_add_invalid_level_rejected() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // 7 is not a real access level (`map_access_level` → KEEP_CURRENT).
         assert!(
             !ttrss::users::user_add(db.pool(), "verbuser", "a", 7)
@@ -97,7 +93,7 @@ async fn test_user_add_invalid_level_rejected() {
 #[tokio::test]
 async fn test_user_add_blank_inputs_rejected() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         assert!(!ttrss::users::user_add(db.pool(), "", "a", 0).await.unwrap());
         assert!(
             !ttrss::users::user_add(db.pool(), "<br>", "a", 0)
@@ -120,7 +116,7 @@ async fn test_user_add_blank_inputs_rejected() {
 #[tokio::test]
 async fn test_user_modify_password_and_level() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = seed(&db, "verbuser", "oldpass", 0).await;
         assert!(
             ttrss::users::user_modify(db.pool(), uid, Some("newpass"), 5)
@@ -147,7 +143,7 @@ async fn test_user_modify_password_and_level() {
 #[tokio::test]
 async fn test_user_modify_unknown_user() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         assert!(
             !ttrss::users::user_modify(db.pool(), 999_999, Some("x"), 0)
                 .await
@@ -164,7 +160,7 @@ async fn test_user_modify_unknown_user() {
 #[tokio::test]
 async fn test_user_check_password() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = seed(&db, "verbuser", "the-password", 0).await;
         assert!(
             ttrss::users::user_has_password(db.pool(), uid, "the-password")
@@ -203,7 +199,7 @@ async fn test_user_check_password() {
 #[tokio::test]
 async fn test_user_exists_case_insensitive() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         seed(&db, "verbuser", "a", 0).await;
         assert!(
             ttrss::users::user_exists(db.pool(), "VERBUSER")
@@ -220,7 +216,7 @@ async fn test_user_exists_case_insensitive() {
 #[tokio::test]
 async fn test_user_set_password() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         seed(&db, "verbuser", "oldpass", 0).await;
         assert!(
             ttrss::users::user_set_password(db.pool(), "verbuser", "brand-new")
@@ -246,7 +242,7 @@ async fn test_user_set_password() {
 #[tokio::test]
 async fn test_user_set_access_level() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = seed(&db, "verbuser", "a", 0).await;
         assert!(
             ttrss::users::user_set_access_level(
@@ -295,7 +291,7 @@ async fn test_user_set_access_level() {
 #[tokio::test]
 async fn test_user_enable_api_round_trip() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let uid = seed(&db, "verbuser", "a", 0).await;
 
         assert!(ttrss::users::user_enable_api(&db, "verbuser", true).await);
@@ -334,7 +330,7 @@ async fn test_user_enable_api_round_trip() {
 #[tokio::test]
 async fn test_user_remove() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         seed(&db, "verbuser", "a", 0).await;
         assert!(
             ttrss::users::user_remove(db.pool(), "verbuser")
@@ -366,7 +362,7 @@ async fn test_user_remove() {
 #[tokio::test]
 async fn test_user_has_password_upgrades_legacy_hash() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         // A legacy SHA1X-format password (a pre-SSHA-512 installation).
         let salt = "legacy-salt";
         let hash = user::hash_password("legacy123", salt, user::ALGO_SHA1X).unwrap();

@@ -14,11 +14,6 @@ use test_db::template::with_test_db;
 use ttrss::AppState;
 use ttrss::auth;
 
-async fn make_state(url: &str) -> AppState {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    AppState::new(common::test_config(), db)
-}
-
 /// Insert a user + profiles; returns the user id.
 async fn add_user_with_profiles(state: &AppState, login: &str, profiles: &[&str]) -> i32 {
     let pool = state.db.pool();
@@ -43,7 +38,7 @@ async fn add_user_with_profiles(state: &AppState, login: &str, profiles: &[&str]
 #[tokio::test]
 async fn test_getprofiles_empty_login_returns_empty() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let v = auth::get_profiles(&state.db, "").await;
         assert_eq!(v, serde_json::json!([]), "no login -> []: {v}");
         Ok(())
@@ -55,7 +50,7 @@ async fn test_getprofiles_empty_login_returns_empty() {
 #[tokio::test]
 async fn test_getprofiles_unknown_login_returns_default_only() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         let v = auth::get_profiles(&state.db, "nouser").await;
         assert_eq!(
             v,
@@ -71,7 +66,7 @@ async fn test_getprofiles_unknown_login_returns_default_only() {
 #[tokio::test]
 async fn test_getprofiles_lists_profiles_title_asc() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         // Inserted out of order; the response must be title-ascending.
         let uid = add_user_with_profiles(&state, "profuser", &["Zeta", "Alpha", "Mid"]).await;
 
@@ -105,7 +100,7 @@ async fn test_getprofiles_lists_profiles_title_asc() {
 #[tokio::test]
 async fn test_getprofiles_login_case_insensitive() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
         add_user_with_profiles(&state, "CaseUser", &["P1"]).await;
 
         for login in ["caseuser", "CASEUSER", "CaseUser"] {

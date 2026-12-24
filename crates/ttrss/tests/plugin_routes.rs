@@ -85,14 +85,6 @@ impl Plugin for Stub {
     }
 }
 
-async fn make_state(url: &str) -> AppState {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    let mut state = AppState::new(common::test_config(), db);
-    // The stub-only host (the router only needs the route registry).
-    state.plugins = Arc::new(PluginHost::startup(&[|| Box::new(Stub)]));
-    state
-}
-
 fn app(state: AppState) -> Router {
     http::build_router(&state).with_state(state)
 }
@@ -181,7 +173,10 @@ async fn run(state: &AppState) {
 #[tokio::test]
 async fn plugin_route_round_trip() {
     with_test_db(|url| async move {
-        let state = make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
+        let mut state = state;
+        // The stub-only host (the router only needs the route registry).
+        state.plugins = Arc::new(PluginHost::startup(&[|| Box::new(Stub)]));
         run(&state).await;
         Ok(())
     })

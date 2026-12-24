@@ -14,10 +14,6 @@ use ttrss::bootstrap::{self, BootstrapVars};
 use ttrss::core::db::Db;
 use ttrss::users;
 
-async fn make_db(url: &str) -> Db {
-    common::make_db_from_url(url).await.expect("test db")
-}
-
 /// The whole user table + pref rows — the "nothing changed" snapshot.
 async fn snapshot(db: &Db) -> (Vec<(String, String, String, i32)>, Vec<(String, i64)>) {
     let users: Vec<(String, String, String, i32)> = sqlx::query_as(
@@ -40,7 +36,7 @@ async fn snapshot(db: &Db) -> (Vec<(String, String, String, i32)>, Vec<(String, 
 #[tokio::test]
 async fn test_admin_user_pass_applied() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let data = tempfile::tempdir().expect("data dir");
         assert!(
             users::user_check_password(db.pool(), "admin", "password")
@@ -74,7 +70,7 @@ async fn test_admin_user_pass_applied() {
 #[tokio::test]
 async fn test_admin_password_randomized_when_stock() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let data = tempfile::tempdir().expect("data dir");
 
         let report = bootstrap::run(&db, &BootstrapVars::default(), data.path())
@@ -105,7 +101,7 @@ async fn test_admin_password_randomized_when_stock() {
 #[tokio::test]
 async fn test_admin_password_untouched_when_not_stock() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let data = tempfile::tempdir().expect("data dir");
         users::user_set_password(db.pool(), "admin", "custom-pass")
             .await
@@ -145,7 +141,7 @@ async fn test_admin_password_untouched_when_not_stock() {
 #[tokio::test]
 async fn test_admin_level_applied() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let data = tempfile::tempdir().expect("data dir");
         let vars = BootstrapVars {
             admin_user_pass: Some("x".into()), // suppress the randomize step
@@ -170,7 +166,7 @@ async fn test_admin_level_applied() {
 #[tokio::test]
 async fn test_admin_level_invalid_fails() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let data = tempfile::tempdir().expect("data dir");
         let level_before: i32 =
             sqlx::query_scalar("SELECT access_level FROM ttrss_users WHERE login = $1")
@@ -208,7 +204,7 @@ async fn test_admin_level_invalid_fails() {
 #[tokio::test]
 async fn test_auto_user_created() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let data = tempfile::tempdir().expect("data dir");
         let vars = BootstrapVars {
             // Suppress the admin randomize (deterministic snapshot below).
@@ -241,7 +237,7 @@ async fn test_auto_user_created() {
 #[tokio::test]
 async fn test_auto_user_existing_untouched() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let data = tempfile::tempdir().expect("data dir");
         users::user_add(db.pool(), "autouser", "original-pass", 5)
             .await
@@ -276,7 +272,7 @@ async fn test_auto_user_existing_untouched() {
 #[tokio::test]
 async fn test_auto_user_enable_api() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let data = tempfile::tempdir().expect("data dir");
         let vars = BootstrapVars {
             auto_create_user: Some("apiuser".into()),
@@ -331,7 +327,7 @@ async fn test_auto_user_enable_api() {
 #[tokio::test]
 async fn test_all_unset_is_noop() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let data = tempfile::tempdir().expect("data dir");
         // A non-stock admin password so the randomize step has nothing to do
         // (with the stock one, "no-op" would still randomize — by design).
@@ -369,7 +365,7 @@ fn write_patches(data: &tempfile::TempDir, files: &[(&str, &str)]) {
 #[tokio::test]
 async fn test_post_init_patches_applied_in_order() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let data = tempfile::tempdir().expect("data dir");
         write_patches(
             &data,
@@ -408,7 +404,7 @@ async fn test_post_init_patches_applied_in_order() {
 #[tokio::test]
 async fn test_post_init_absent_dir_is_noop() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let data = tempfile::tempdir().expect("data dir");
         let report = bootstrap::run(&db, &BootstrapVars::default(), data.path())
             .await
@@ -423,7 +419,7 @@ async fn test_post_init_absent_dir_is_noop() {
 #[tokio::test]
 async fn test_post_init_failing_patch_fails_closed() {
     with_test_db(|url| async move {
-        let db = make_db(&url).await;
+        let db = common::make_db_from_url(&url).await.expect("test db");
         let data = tempfile::tempdir().expect("data dir");
         write_patches(
             &data,
