@@ -12,16 +12,6 @@
 use crate::common;
 
 use test_db::template::with_test_db;
-use ttrss::session::Sess;
-
-fn sess_for(uid: i32) -> Sess {
-    let mut data = ttrss::core::session::Session::new();
-    data.set("uid", ttrss::core::phpser::Value::Int(uid as i64));
-    data.set("name", ttrss::core::phpser::Value::Bytes(b"admin".to_vec()));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess
-}
 
 /// Fetch the stored profile-less USER_STYLESHEET for `uid`.
 async fn stored_css(state: &ttrss::AppState, uid: i32) -> String {
@@ -37,8 +27,7 @@ async fn stored_css(state: &ttrss::AppState, uid: i32) -> String {
 #[tokio::test]
 async fn test_import_preserves_newlines_and_decodes_entities() {
     with_test_db(|url| async move {
-        let state = common::make_app_state(&url).await;
-        let sess = sess_for(1);
+        let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
 
         // Exactly the shape of PHP's `opml_export`: htmlspecialchars'd
         // value, literal newlines inside the attribute.
@@ -78,8 +67,7 @@ a &gt; b {
 #[tokio::test]
 async fn test_export_escaping_is_round_trip_stable() {
     with_test_db(|url| async move {
-        let state = common::make_app_state(&url).await;
-        let sess = sess_for(1);
+        let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
 
         let opml = "<opml version=\"1.0\"><body>\
               <outline text=\"tt-rss-prefs\" schema-version=\"151\">\

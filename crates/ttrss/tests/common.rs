@@ -204,12 +204,6 @@ pub async fn make_state(url: &str) -> (ttrss::AppState, ttrss::session::Sess) {
     (state, admin_sess())
 }
 
-/// [`AppState`] only (for tests that build their own session).
-pub async fn make_app_state(url: &str) -> ttrss::AppState {
-    let db = make_db_from_url(url).await.expect("test db");
-    ttrss::AppState::new(test_config(), db)
-}
-
 /// Insert a user (`test-user-{uid}`, `SHA1:00` pwd hash) and return its id.
 pub async fn create_user(db: &Db, uid: i32, access_level: i32) -> i32 {
     sqlx::query(

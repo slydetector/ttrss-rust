@@ -13,16 +13,6 @@ use sqlx::AssertSqlSafe;
 use test_db::template::with_test_db;
 use ttrss::session::Sess;
 
-/// A logged-in session for `uid` (mirrors the `opml_export.rs` setup).
-fn sess_for(uid: i32) -> Sess {
-    let mut data = ttrss::core::session::Session::new();
-    data.set("uid", ttrss::core::phpser::Value::Int(uid as i64));
-    data.set("name", ttrss::core::phpser::Value::Bytes(b"admin".to_vec()));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess
-}
-
 async fn count(pool: &sqlx::PgPool, sql: &str) -> i64 {
     sqlx::query_scalar::<_, i64>(AssertSqlSafe(sql))
         .fetch_one(pool)
@@ -33,8 +23,7 @@ async fn count(pool: &sqlx::PgPool, sql: &str) -> i64 {
 #[tokio::test]
 async fn test_import_creates_category_and_feed() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
-    let sess = sess_for(1);
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
     let opml = r#"<?xml version="1.0" encoding="utf-8"?>
 <opml version="1.0">
   <head><title>test</title></head>
@@ -89,8 +78,7 @@ async fn test_import_lenient_int_attrs() {
     // leading-numeric-prefix parse — not a strict parse. Non-integer
     // attribute values must import their prefix, not 0.
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
-    let sess = sess_for(1);
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
     let opml = r#"<opml version="1.0"><body>
       <outline text="Len Cat" ttrssSortOrder=" 7x">
         <outline type="rss" text="Len Feed" xmlUrl="https://example.com/len" ttrssUpdateInterval="3.14" ttrssSortOrder=" 5" ttrssPurgeInterval="5abc"/>
@@ -125,8 +113,7 @@ async fn test_import_lenient_int_attrs() {
 #[tokio::test]
 async fn test_import_dedupes_feeds() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
-    let sess = sess_for(1);
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
     let opml = r#"<opml version="1.0"><body>
       <outline text="Dup Cat">
         <outline type="rss" text="Dup Feed" xmlUrl="https://example.com/dup"/>
@@ -153,8 +140,7 @@ async fn test_import_dedupes_feeds() {
 #[tokio::test]
 async fn test_import_top_level_feed_uncategorized() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
-    let sess = sess_for(1);
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
     // A top-level feed (not inside a category) goes to the "Imported feeds"
     // category if it exists, else NULL (uncategorized). No such category here.
     let opml = r#"<opml version="1.0"><body>
@@ -177,8 +163,7 @@ async fn test_import_top_level_feed_uncategorized() {
 #[tokio::test]
 async fn test_import_top_level_feed_uses_imported_cat() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
-    let sess = sess_for(1);
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
     // Pre-create the "Imported feeds" category: a top-level feed now lands in it.
     sqlx::query(
         "INSERT INTO ttrss_feed_categories (owner_uid, title) VALUES (1, 'Imported feeds')",
@@ -212,8 +197,7 @@ async fn test_import_top_level_feed_uses_imported_cat() {
 #[tokio::test]
 async fn test_import_unknown_feed_title() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
-    let sess = sess_for(1);
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
     // No text/title → the feed title defaults to "[Unknown]".
     let opml = r#"<opml version="1.0"><body>
       <outline type="rss" xmlUrl="https://example.com/untitled"/>
@@ -235,8 +219,7 @@ async fn test_import_unknown_feed_title() {
 #[tokio::test]
 async fn test_import_parse_error_returns_error() {
     with_test_db(|url| async move {
-        let state = common::make_app_state(&url).await;
-        let sess = sess_for(1);
+        let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
         let body = ttrss::opml::import(&state, &sess, Some(b"this is not xml <<<")).await;
         assert!(
             body.contains("Error while parsing document.<br/>"),
@@ -251,8 +234,7 @@ async fn test_import_parse_error_returns_error() {
 #[tokio::test]
 async fn test_import_labels() {
     with_test_db(|url| async move {
-        let state = common::make_app_state(&url).await;
-        let sess = sess_for(1);
+        let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
         let opml = r##"<opml version="1.0"><body>
       <outline text="tt-rss-labels">
         <outline label-name="My Label" label-fg-color="#ff0000" label-bg-color="#00ff00"/>
@@ -285,8 +267,7 @@ async fn test_import_labels() {
 #[tokio::test]
 async fn test_import_labels_dedup() {
     with_test_db(|url| async move {
-        let state = common::make_app_state(&url).await;
-        let sess = sess_for(1);
+        let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
         let opml = r#"<opml version="1.0"><body>
       <outline text="tt-rss-labels">
         <outline label-name="Dup Label"/>
@@ -309,8 +290,7 @@ async fn test_import_labels_dedup() {
 #[tokio::test]
 async fn test_import_prefs() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
-    let sess = sess_for(1);
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
     let opml = r#"<opml version="1.0"><body>
       <outline text="tt-rss-prefs">
         <outline pref-name="PURGE_OLD_DAYS" value="45"/>
@@ -336,8 +316,7 @@ async fn test_import_prefs() {
 #[tokio::test]
 async fn test_import_filter() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
-    let sess = sess_for(1);
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
     let opml = r#"<opml version="1.0"><body>
       <outline text="tt-rss-filters">
         <outline filter-type="2"><![CDATA[{"match_any_rule":false,"enabled":true,"inverse":false,"title":"My Filter","rules":[{"reg_exp":"spam","filter_type":1,"cat_filter":false,"feed":"Hacker News","inverse":false}],"actions":[{"action_id":1,"action_param":""}]}]]></outline>
@@ -384,8 +363,7 @@ async fn test_import_filter() {
 #[tokio::test]
 async fn test_import_filter_action_missing_id_rejected_by_fk() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
-    let sess = sess_for(1);
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
     let opml = r#"<opml version="1.0"><body>
       <outline text="tt-rss-filters">
         <outline filter-type="2"><![CDATA[{"match_any_rule":false,"enabled":true,"inverse":false,"title":"NoId Filter","rules":[],"actions":[{"action_param":"5"}]}]]></outline>
@@ -416,8 +394,7 @@ async fn test_import_filter_action_missing_id_rejected_by_fk() {
 #[tokio::test]
 async fn test_import_no_file_reports_upload_error() {
     with_test_db(|url| async move {
-        let state = common::make_app_state(&url).await;
-        let sess = sess_for(1);
+        let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
         let body = ttrss::opml::import(&state, &sess, None).await;
         // PHP: `$_FILES['opml_file']['error']` = UPLOAD_ERR_NO_FILE (4) → `print_error`.
         assert!(
@@ -467,7 +444,7 @@ fn sess_authed(uid: i32) -> Sess {
 #[tokio::test]
 async fn test_dispatch_pref_feeds_importopml() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
+    let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
     let opml = r#"<?xml version="1.0" encoding="utf-8"?>
 <opml version="1.0">
   <body>
@@ -530,8 +507,7 @@ async fn test_dispatch_pref_feeds_importopml() {
 #[tokio::test]
 async fn test_import_cleans_titles_and_captions() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
-    let sess = sess_for(1);
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
     let opml = r##"<?xml version="1.0"?><opml version="1.0"><body>
       <outline text="&lt;b&gt;Cat&lt;/b&gt;"><outline text="&lt;b&gt;Feed&lt;/b&gt; A &amp;amp; B" xmlUrl="https://opml.example/feed"/></outline>
       <outline text="tt-rss-labels"><outline label-name="&lt;b&gt;Lab&lt;/b&gt;" label-fg-color="#ff0000" label-bg-color="#00ff00"/></outline>
@@ -573,8 +549,7 @@ async fn test_import_cleans_titles_and_captions() {
 #[tokio::test]
 async fn test_import_skips_category_with_nothing_but_markup_in_title() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
-    let sess = sess_for(1);
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
     let opml = r##"<?xml version="1.0"?><opml version="1.0"><body>
       <outline text="Parent"><outline text="&lt;br&gt;"><outline text="Feed" xmlUrl="https://opml.example/feed"/></outline></outline>
     </body></opml>"##;
@@ -604,8 +579,7 @@ async fn test_import_skips_category_with_nothing_but_markup_in_title() {
 #[tokio::test]
 async fn test_import_binds_filter_rules_to_cleaned_titles() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
-    let sess = sess_for(1);
+    let common::TestEnv { state, sess, .. } = common::TestEnv::uid(&url, 1).build().await;
     let opml = r##"<opml version="1.0"><body>
       <outline text="&lt;b&gt;Feed&lt;/b&gt;" xmlUrl="https://opml.example/feed"/>
       <outline text="tt-rss-filters"><outline filter-type="2"><![CDATA[{"match_any_rule":false,"enabled":true,"inverse":false,"title":"opml filter","actions":[],"rules":[{"match":[["<b>Feed</b>",false,false]],"reg_exp":"x","filter_type":1,"inverse":false}]}]]></outline>

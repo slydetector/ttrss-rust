@@ -16,7 +16,7 @@ use ttrss::session::Sess;
 #[tokio::test]
 async fn test_export_feed_tree() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
+    let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
     let opml = ttrss::opml::build_opml(state.db.pool(), 1, false).await;
 
     // Envelope.
@@ -58,7 +58,7 @@ async fn test_export_feed_tree() {
 #[tokio::test]
 async fn test_export_include_settings() {
     with_test_db(|url| async move {
-    let state = common::make_app_state(&url).await;
+    let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
     let opml = ttrss::opml::build_opml(state.db.pool(), 1, true).await;
 
     // Category sort order.
@@ -85,7 +85,7 @@ async fn test_export_include_settings() {
 #[tokio::test]
 async fn test_export_handler() {
     with_test_db(|url| async move {
-        let state = common::make_app_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
         let mut data = ttrss::core::session::Session::new();
         data.set("uid", ttrss::core::phpser::Value::Int(1));
         data.set("name", ttrss::core::phpser::Value::Bytes(b"admin".to_vec()));
@@ -119,7 +119,7 @@ async fn test_export_handler() {
 #[tokio::test]
 async fn test_export_drops_empty_category() {
     with_test_db(|url| async move {
-        let state = common::make_app_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
         // Add an empty category (no feeds, no sub-cats).
         sqlx::query("INSERT INTO ttrss_feed_categories (owner_uid, title) VALUES (1, 'Empty Cat')")
             .execute(state.db.pool())
@@ -151,7 +151,7 @@ async fn test_export_drops_empty_category() {
 #[tokio::test]
 async fn test_export_import_settings_roundtrip() {
     with_test_db(|url| async move {
-      let state = common::make_app_state(&url).await;
+      let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
       let pool = state.db.pool();
 
       // Seed known settings for owner 1 (unique names keep the assertions precise).
@@ -276,7 +276,7 @@ async fn test_export_import_settings_roundtrip() {
 #[tokio::test]
 async fn test_feed_outline_title_matches_text() {
     with_test_db(|url| async move {
-            let state = common::make_app_state(&url).await;
+            let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
             let pool = state.db.pool();
             sqlx::query(
                 "INSERT INTO ttrss_feeds (id, owner_uid, title, cat_id, feed_url, update_interval, purge_interval, site_url)
@@ -303,7 +303,7 @@ async fn test_feed_outline_title_matches_text() {
 #[tokio::test]
 async fn test_category_outline_title_matches_text() {
     with_test_db(|url| async move {
-            let state = common::make_app_state(&url).await;
+            let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
             let pool = state.db.pool();
             // A feedless category would be pruned, so give it a feed (the PHP
             // case wraps its outline in a DOM containing a child feed).
@@ -339,7 +339,7 @@ async fn test_category_outline_title_matches_text() {
 #[tokio::test]
 async fn test_cleanup_empty_categories() {
     with_test_db(|url| async move {
-        let state = common::make_app_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
         let pool = state.db.pool();
 
         // An empty category (no feeds, no sub-cats) → dropped.
