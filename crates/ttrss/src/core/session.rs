@@ -167,29 +167,42 @@ pub fn encrypt_envelope(data: &[u8], key: &[u8; crypt::KEY_LEN]) -> Result<Vec<u
     Ok(phpser::serialize(&envelope))
 }
 
-/// Decrypt an envelope (the PHP-serialized `a:3:{algo,nonce,payload}` object
-/// from [`encrypt_envelope`]) back to the original data (PHP
-/// `Crypt::decrypt_string(unserialize($data))`).
-pub fn decrypt_envelope(inner: &[u8], key: &[u8; crypt::KEY_LEN]) -> Result<Vec<u8>> {
-    let envelope = phpser::deserialize(inner)?;
-    let algo = envelope
-        .get("algo")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| anyhow!("session envelope missing 'algo'"))?;
-    if algo != crypt::ALGO {
-        return Err(anyhow!("unsupported session algo: {algo}"));
+/// A parsed envelope (the PHP-serialized `a:3:{algo,nonce,payload}`
+/// array from [`encrypt_envelope`]).
+pub struct Envelope {
+    pub algo: Vec<u8>,
+    pub nonce: Vec<u8>,
+    pub payload: Vec<u8>,
+}
+
+/// Parse an envelope without ever instantiating anything (PHP's
+/// `allowed_classes => false`): `None` when the data isn't an array with
+/// byte-string values for all three keys.
+pub fn parse_envelope(inner: &[u8]) -> Option<Envelope> {
+    let v = phpser::deserialize(inner).ok()?;
+    Some(Envelope {
+        algo: v.get("algo")?.as_bytes()?.to_vec(),
+        nonce: v.get("nonce")?.as_bytes()?.to_vec(),
+        payload: v.get("payload")?.as_bytes()?.to_vec(),
+    })
+}
+
+/// Decrypt a parsed envelope (PHP `Crypt::decrypt_string`).
+pub fn decrypt_envelope_parts(env: &Envelope, key: &[u8; crypt::KEY_LEN]) -> Result<Vec<u8>> {
+    if env.algo.as_slice() != crypt::ALGO.as_bytes() {
+        return Err(anyhow!(
+            "unsupported session algo: {}",
+            String::from_utf8_lossy(&env.algo)
+        ));
     }
-    let nonce = envelope
-        .get("nonce")
-        .and_then(|v| v.as_bytes())
-        .ok_or_else(|| anyhow!("session envelope missing 'nonce'"))?
-        .to_vec();
-    let payload = envelope
-        .get("payload")
-        .and_then(|v| v.as_bytes())
-        .ok_or_else(|| anyhow!("session envelope missing 'payload'"))?
-        .to_vec();
-    crypt::decrypt(key, &nonce, &payload)
+    crypt::decrypt(key, &env.nonce, &env.payload)
+}
+
+/// Decrypt an envelope (the PHP-serialized `a:3:{algo,nonce,payload}` array
+/// from [`encrypt_envelope`]) back to the original data.
+pub fn decrypt_envelope(inner: &[u8], key: &[u8; crypt::KEY_LEN]) -> Result<Vec<u8>> {
+    let env = parse_envelope(inner).ok_or_else(|| anyhow!("session envelope missing 'algo'"))?;
+    decrypt_envelope_parts(&env, key)
 }
 
 /// Generate a new PHP-style session id: 16 random bytes as 32 lowercase hex
@@ -312,5 +325,54 @@ mod tests {
         let re = encode_data(&items).unwrap();
         // Byte-for-byte stable (round-trips the exact PHP output).
         assert_eq!(re, plaintext.as_bytes());
+    }
+    // ── Envelope parsing (upstream #533: decrypt_serialized) ──────────────
+
+    fn serialize_value(v: &Value) -> Vec<u8> {
+        phpser::serialize(v)
+    }
+
+    #[test]
+    fn parse_envelope_roundtrip() {
+        let key = [0x42u8; 32];
+        let env = encrypt_envelope(b"hello world".as_ref(), &key).unwrap();
+        let parsed = parse_envelope(&env).expect("envelope parses");
+        assert_eq!(
+            decrypt_envelope_parts(&parsed, &key).unwrap(),
+            b"hello world"
+        );
+    }
+
+    #[test]
+    fn parse_envelope_rejects_non_envelopes() {
+        // PHP: decrypt_serialized returns null for anything that isn't an
+        // array with string algo/nonce/payload.
+        let cases = [
+            b"plain".to_vec(),
+            serialize_value(&Value::Bool(false)), // b:0;
+            serialize_value(&Value::Bool(true)),  // b:1;
+            serialize_value(&Value::Bytes(b"text".to_vec())),
+            serialize_value(&Value::Array(vec![(
+                Key::Bytes(b"algo".to_vec()),
+                Value::Bytes(b"x".to_vec()),
+            )])),
+            serialize_value(&Value::Array(vec![
+                (Key::Bytes(b"algo".to_vec()), Value::Bytes(b"x".to_vec())),
+                // nonce is an int, not a string.
+                (Key::Bytes(b"nonce".to_vec()), Value::Int(1)),
+                (Key::Bytes(b"payload".to_vec()), Value::Bytes(b"x".to_vec())),
+            ])),
+        ];
+        for data in &cases {
+            assert!(parse_envelope(data).is_none(), "not an envelope: {data:?}");
+        }
+    }
+
+    #[test]
+    fn parse_envelope_rejects_objects() {
+        // A serialized object is not an array (PHP: allowed_classes=false
+        // degrades it to __PHP_Incomplete_Class); the parser refuses
+        // object tokens outright, so nothing is ever instantiated.
+        assert!(parse_envelope(b"O:8:\"stdClass\":0:{}").is_none());
     }
 }

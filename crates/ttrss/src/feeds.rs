@@ -2902,16 +2902,28 @@ pub async fn upload_icon(
 
 /// `Feeds::decrypt_feed_pass` — reverse the stored `auth_pass` envelope (base64 →
 /// PHP-unserialized `{algo,nonce,payload}` → decrypt) to the plaintext password.
-/// Returns the input unchanged when it can't be decoded.
+/// A value that isn't an envelope is returned unchanged; an envelope that
+/// fails to decrypt yields an empty password (upstream #533).
 pub fn decrypt_feed_pass(auth_pass: &str, key: Option<&[u8; 32]>) -> String {
-    if !auth_pass.is_empty()
-        && let Some(k) = key
-        && let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(auth_pass)
-        && let Ok(pt) = crate::core::session::decrypt_envelope(&decoded, k)
-    {
-        return String::from_utf8_lossy(&pt).to_string();
+    if auth_pass.is_empty() {
+        return auth_pass.to_string();
     }
-    auth_pass.to_string()
+    let Some(k) = key else {
+        return auth_pass.to_string();
+    };
+    let Ok(decoded) = base64::engine::general_purpose::STANDARD.decode(auth_pass) else {
+        return auth_pass.to_string();
+    };
+    let Some(env) = crate::core::session::parse_envelope(&decoded) else {
+        return auth_pass.to_string(); // not an envelope: plaintext
+    };
+    match crate::core::session::decrypt_envelope_parts(&env, k) {
+        Ok(pt) => String::from_utf8_lossy(&pt).to_string(),
+        Err(e) => {
+            tracing::warn!("Failed to decrypt a feed password: {e}");
+            String::new()
+        }
+    }
 }
 
 /// `Feeds::_get_icon` — the Material icon name for a virtual feed id, or the

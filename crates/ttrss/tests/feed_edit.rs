@@ -221,6 +221,55 @@ fn test_decrypt_feed_pass_roundtrip() {
     assert_eq!(ttrss::feeds::decrypt_feed_pass(&encoded, None), encoded);
 }
 
+/// `decrypt_feed_pass` (upstream #533, `FeedsTest::test_decrypt_feed_pass`):
+/// only envelope-shaped values are decrypted; undecryptable envelopes yield
+/// an empty password; anything else passes through unchanged.
+#[test]
+fn test_decrypt_feed_pass_undecryptable_envelope() {
+    use base64::engine::general_purpose::STANDARD as B64;
+    use ttrss::core::phpser::{self, Key, Value};
+
+    let key = [0x42u8; 32];
+    let envelope = |algo: &[u8], nonce: &[u8], payload: &[u8]| -> String {
+        let v = Value::Array(vec![
+            (Key::Bytes(b"algo".to_vec()), Value::Bytes(algo.to_vec())),
+            (Key::Bytes(b"nonce".to_vec()), Value::Bytes(nonce.to_vec())),
+            (
+                Key::Bytes(b"payload".to_vec()),
+                Value::Bytes(payload.to_vec()),
+            ),
+        ]);
+        B64.encode(phpser::serialize(&v))
+    };
+
+    // An envelope that won't decrypt (unknown algo / wrong nonce length)
+    // yields an empty password.
+    for (algo, nonce) in [
+        (&b"unsupported"[..], &b"short"[..]),
+        (
+            &b"xchacha20poly1305_ietf"[..],
+            &b"nnnnnnnnnnnnnnnnnnnnnnnn"[..],
+        ),
+    ] {
+        let stored = envelope(algo, nonce, &[b'p'; 40]);
+        assert_eq!(
+            ttrss::feeds::decrypt_feed_pass(&stored, Some(&key)),
+            "",
+            "undecryptable envelope ({algo:?})"
+        );
+    }
+
+    // Serialized values that aren't envelopes pass through unchanged.
+    for data in [b"b:1;".to_vec(), b"O:11:\"ArrayObject\":0:{}".to_vec()] {
+        let stored = B64.encode(&data);
+        assert_eq!(
+            ttrss::feeds::decrypt_feed_pass(&stored, Some(&key)),
+            stored,
+            "non-envelope passes through: {stored}"
+        );
+    }
+}
+
 /// `get_icon` maps virtual feed ids to Material icon names.
 #[tokio::test]
 async fn test_get_icon_virtual() {
