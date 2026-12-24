@@ -12,20 +12,11 @@ use crate::common;
 
 use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
-use ttrss::AppState;
 use ttrss::core::db::Db;
-use ttrss::session::Sess;
 
 /// `DbTestCase::setUp`: the template database + `$_SESSION["uid"] = 1`.
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = ttrss::core::session::Session::new();
-    data.set("uid", ttrss::core::phpser::Value::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
@@ -66,7 +57,7 @@ async fn marked_state(db: &Db, ref_id: i32) -> (bool, Option<chrono::NaiveDateTi
 async fn test_publ_publish_article() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             let ref_id = 1i32; // seed.sql entry with ref_id=1
@@ -101,7 +92,7 @@ async fn test_publ_publish_article() {
 async fn test_publ_unpublish_article() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             let ref_id = 3i32; // seed.sql entry with ref_id=3, initially marked=true
@@ -143,7 +134,7 @@ async fn test_publ_unpublish_article() {
 async fn test_mark_star_article() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             let ref_id = 6i32; // seed.sql entry with ref_id=6, initially marked=false
@@ -178,7 +169,7 @@ async fn test_mark_star_article() {
 async fn test_mark_unstar_article() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             let ref_id = 7i32; // seed.sql entry with ref_id=7, initially marked=false
@@ -220,7 +211,7 @@ async fn test_mark_unstar_article() {
 async fn test_publ_updates_last_published_timestamp() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             let ref_id = 5i32;
@@ -266,7 +257,7 @@ async fn test_publ_updates_last_published_timestamp() {
 async fn test_delete_removes_articles() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // Verify articles exist before deletion
@@ -305,7 +296,7 @@ async fn test_delete_removes_articles() {
 async fn test_markSelected_mark_as_read() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // Verify initial state: ref_id 9 should be unmarked
@@ -338,7 +329,7 @@ async fn test_markSelected_mark_as_read() {
 async fn test_markSelected_mark_as_unread() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // First mark as read
@@ -377,7 +368,7 @@ async fn test_markSelected_mark_as_unread() {
 async fn test_publishSelected_publish_articles() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // Verify initial state: ref_id 11 should be read and unpublished
@@ -409,7 +400,7 @@ async fn test_publishSelected_publish_articles() {
 async fn test_publishSelected_unpublish_articles() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // First publish the article

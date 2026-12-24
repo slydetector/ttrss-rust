@@ -11,22 +11,11 @@ use crate::common;
 
 use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
-use ttrss::AppState;
 use ttrss::core::db::Db;
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
-use ttrss::session::Sess;
 
 /// Fresh fixtures + a session carrying `uid = 1`.
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
@@ -141,7 +130,7 @@ async fn filter_count(db: &Db) -> i64 {
 async fn test_filtersortreset() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
             let id = insert_filter(db, "F1").await;
             sqlx::query("UPDATE ttrss_filters2 SET order_id = 5 WHERE id = $1")
@@ -172,7 +161,7 @@ async fn test_filtersortreset() {
 async fn test_savefilterorder() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
             let a = insert_filter(db, "A").await;
             let b = insert_filter(db, "B").await;
@@ -215,7 +204,7 @@ async fn test_savefilterorder() {
 #[tokio::test]
 async fn test_remove_filters() {
     with_test_db(|url| Box::pin(async move {
-    let (state, sess) = setup(&url).await;
+    let common::TestEnv { state, sess, .. } = setup(&url).await;
     let db = &state.db;
     let id = insert_filter(db, "F1").await;
     sqlx::query(
@@ -257,7 +246,7 @@ async fn test_remove_filters() {
 async fn test_edit_save() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
             let id = insert_filter(db, "  Old Title ").await;
             // A pre-existing rule that must be replaced.
@@ -334,7 +323,7 @@ async fn test_edit_save() {
 async fn test_add_filter() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
             let before = filter_count(db).await;
 
@@ -385,7 +374,7 @@ async fn test_add_filter() {
 async fn test_add_filter_score_action() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
             let req = request(&[
                 ("title", json!("Score")),
@@ -418,7 +407,7 @@ async fn test_add_filter_score_action() {
 async fn test_add_filter_tag_action() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
             let req = request(&[
                 ("title", json!("Tags")),
@@ -455,7 +444,7 @@ async fn test_add_filter_tag_action() {
 #[tokio::test]
 async fn test_clone_filters() {
     with_test_db(|url| Box::pin(async move {
-    let (state, sess) = setup(&url).await;
+    let common::TestEnv { state, sess, .. } = setup(&url).await;
     let db = &state.db;
     let src = insert_filter(db, "Source").await;
     sqlx::query("INSERT INTO ttrss_filters2_rules (filter_id, reg_exp, filter_type) VALUES ($1, 'rule1', 1)").bind(src).execute(db.pool()).await.unwrap();
@@ -511,7 +500,7 @@ async fn test_clone_filters() {
 #[tokio::test]
 async fn test_join_filters() {
     with_test_db(|url| Box::pin(async move {
-    let (state, sess) = setup(&url).await;
+    let common::TestEnv { state, sess, .. } = setup(&url).await;
     let db = &state.db;
     let base = insert_filter(db, "Base").await;
     let other = insert_filter(db, "Other").await;

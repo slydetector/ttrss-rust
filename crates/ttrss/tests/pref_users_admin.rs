@@ -11,37 +11,18 @@ use axum::http::{Method, header};
 use serde_json::{Map, Value};
 use test_db::template::with_test_db;
 use ttrss::AppState;
-use ttrss::core::config::Config;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::session::Sess;
 use ttrss::users;
 
-fn test_config() -> Config {
-    let mut c = common::test_config();
-    c.docroot = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("tt-rss");
-    c
-}
-
 /// Fresh fixtures + an admin session (`uid = 1`, `access_level = 10`).
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    data.set(
-        "access_level",
-        PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
-    );
-    data.set("auth_module", PValue::Bytes(b"auth_internal".to_vec()));
-    data.set("name", PValue::Bytes(b"admin".to_vec()));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::auth_module(url, 1)
+        .with_real_docroot()
+        .with_self_url()
+        .build()
+        .await
 }
 
 /// A `POST` form field map from (name, value) pairs.
@@ -64,7 +45,7 @@ async fn seed_plain_user(pool: &sqlx::PgPool, login: &str) -> i32 {
 async fn test_edit() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
 
             // Admin (uid 1) exists → the edit dialog data.
             let v = users::edit(&state, &sess, &form(&[("id", "1")])).await;
@@ -122,7 +103,7 @@ async fn read_user(
 async fn test_edit_save_update() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
             let id = seed_plain_user(pool, "TestUser").await;
 
@@ -159,7 +140,7 @@ async fn test_edit_save_update() {
 async fn test_edit_save_admin_forced_admin_login() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
 
             // id == 1 → the login is forced to "admin" regardless of the input.
@@ -190,7 +171,7 @@ async fn test_edit_save_admin_forced_admin_login() {
 async fn test_edit_save_empty_login_early_return() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
             let id = seed_plain_user(pool, "keepme").await;
 
@@ -227,7 +208,7 @@ async fn test_edit_save_empty_login_early_return() {
 async fn test_edit_save_password_reset() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
             let id = seed_plain_user(pool, "pwreset").await;
             let old_hash: String =
@@ -284,7 +265,7 @@ async fn test_edit_save_password_reset() {
 async fn test_remove() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
             let victim = seed_plain_user(pool, "victim").await;
 
@@ -309,7 +290,7 @@ async fn test_remove() {
 async fn test_add() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
 
             // A new user is created with a random password.
@@ -351,7 +332,7 @@ async fn test_add() {
 async fn test_reset_pass() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             // Reset an existing user's password to a random one.
             let out = users::reset_pass(&state, &sess, &form(&[("id", "1")])).await;
             assert!(
@@ -377,7 +358,7 @@ async fn test_reset_pass() {
 async fn test_admin_gate_denies_non_admin() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, _sess) = setup(&url).await;
+            let common::TestEnv { state, .. } = setup(&url).await;
 
             // A session for `uid = 1` (admin in the DB) carrying the admin's stored
             // pwd hash + a valid csrf token, so `validate_session` passes and the
@@ -455,7 +436,7 @@ async fn test_admin_gate_denies_non_admin() {
 async fn test_index_localizes_de_de() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let ctx = ttrss::i18n::I18nCtx {
                 locale: Some("de_DE".to_string()),
                 cache: state.i18n.clone(),
@@ -493,7 +474,7 @@ async fn test_index_localizes_de_de() {
 async fn test_admin_messages_localize_de_de() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let ctx = ttrss::i18n::I18nCtx {
                 locale: Some("de_DE".to_string()),
                 cache: state.i18n.clone(),
@@ -535,7 +516,7 @@ async fn test_admin_messages_localize_de_de() {
 async fn test_index_sort_param() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
 
             // admin (uid 1, level 10) + bob (0) + carol (5): the login-order
@@ -590,7 +571,7 @@ async fn test_index_sort_param() {
 async fn test_index_search_persistence() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
             for login in ["bob", "carol"] {
                 let (hash, salt) = test_db::ssha512_password(login, "password");
@@ -634,7 +615,7 @@ async fn test_index_search_persistence() {
 async fn test_index_english_without_scope() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let html = ttrss::users::index(&state, &sess, &serde_json::Map::new()).await;
             assert!(
                 html.contains("Create user"),

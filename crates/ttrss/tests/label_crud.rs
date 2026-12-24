@@ -11,22 +11,14 @@ use crate::common;
 
 use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
-use ttrss::AppState;
 use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::session::Sess;
 
 /// Fresh fixtures + a session carrying `uid = 1` (owner of all fixture rows).
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
@@ -84,7 +76,7 @@ async fn label_action_count(db: &Db, param: &str) -> i64 {
 async fn test_edit() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
 
             let v = ttrss::labels::edit(&state, &sess, &request(&[("id", json!(1))])).await;
             let v = v.expect("label found");
@@ -116,7 +108,7 @@ async fn test_edit() {
 async fn test_edit_not_found() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             assert!(
                 ttrss::labels::edit(&state, &sess, &request(&[("id", json!(9999))]))
                     .await
@@ -135,7 +127,7 @@ async fn test_edit_not_found() {
 async fn test_add_label() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             let out = ttrss::labels::add_label(
@@ -177,7 +169,7 @@ async fn test_add_label() {
 async fn test_add_label_output_suppress() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             let out = ttrss::labels::add_label(
@@ -201,7 +193,7 @@ async fn test_add_label_output_suppress() {
 #[tokio::test]
 async fn test_remove_labels() {
     with_test_db(|url| Box::pin(async move {
-    let (state, sess) = setup(&url).await;
+    let common::TestEnv { state, sess, .. } = setup(&url).await;
     let db = &state.db;
     let pool = db.pool();
 
@@ -252,7 +244,7 @@ async fn test_remove_labels() {
 #[tokio::test]
 async fn test_save_rename() {
     with_test_db(|url| Box::pin(async move {
-    let (state, sess) = setup(&url).await;
+    let common::TestEnv { state, sess, .. } = setup(&url).await;
     let db = &state.db;
     let pool = db.pool();
 
@@ -295,7 +287,7 @@ async fn test_save_rename() {
 async fn test_save_collision() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             let out = ttrss::labels::save(
@@ -322,7 +314,7 @@ async fn test_save_collision() {
 async fn test_save_not_found() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let out = ttrss::labels::save(
                 &state,
                 &sess,
@@ -344,7 +336,7 @@ async fn test_save_not_found() {
 async fn test_colorset_both() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
             let pool = db.pool();
 
@@ -389,7 +381,7 @@ async fn test_colorset_both() {
 async fn test_colorset_single() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             ttrss::labels::colorset(
@@ -419,7 +411,7 @@ async fn test_colorset_single() {
 async fn test_colorreset() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
             let pool = db.pool();
 

@@ -8,38 +8,16 @@ use crate::common;
 
 use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
-use ttrss::AppState;
-use ttrss::core::config::Config;
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
 use ttrss::core::user;
-use ttrss::session::Sess;
-
-fn test_config() -> Config {
-    let mut c = common::test_config();
-    c.docroot = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("tt-rss");
-    c
-}
 
 /// Fresh fixtures + a session carrying `uid = 1`, the admin access level, the
 /// `auth_internal` module and the `admin` login name.
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    data.set(
-        "access_level",
-        PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
-    );
-    data.set("auth_module", PValue::Bytes(b"auth_internal".to_vec()));
-    data.set("name", PValue::Bytes(b"admin".to_vec()));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::auth_module(url, 1)
+        .with_real_docroot()
+        .with_self_url()
+        .build()
+        .await
 }
 
 /// A `POST` form field map from (name, value) pairs.
@@ -54,7 +32,7 @@ fn form(pairs: &[(&str, &str)]) -> Map<String, Value> {
 async fn test_change_personal_data() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             let extra = form(&[("full_name", "Test User"), ("email", "test@example.com")]);
@@ -79,7 +57,7 @@ async fn test_change_personal_data() {
 async fn test_changepassword_success() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             let extra = form(&[
@@ -115,7 +93,7 @@ async fn test_changepassword_success() {
 async fn test_changepassword_validation_errors() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
 
             // Each pair is (form fields, expected message substring). The baseline
             // password is irrelevant — validation short-circuits before verification.
@@ -184,7 +162,7 @@ async fn test_changepassword_validation_errors() {
 async fn test_changepassword_wrong_old_password() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let extra = form(&[
                 ("old_password", "not-the-password"),
                 ("new_password", "newpass"),
@@ -203,7 +181,9 @@ async fn test_changepassword_wrong_old_password() {
 async fn test_changepassword_forbidden() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (mut state, sess) = setup(&url).await;
+            let common::TestEnv {
+                mut state, sess, ..
+            } = setup(&url).await;
             state.config.forbid_password_changes = true;
             let extra = form(&[
                 ("old_password", "password"),
@@ -225,7 +205,7 @@ async fn test_changepassword_forbidden() {
 async fn test_otp_enable() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // A known secret so we can compute the current TOTP code.
@@ -280,7 +260,7 @@ async fn test_otp_enable() {
 async fn test_otp_disable() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // Wrong password first.
@@ -326,7 +306,7 @@ async fn test_otp_disable() {
 async fn test_customize_css() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             sqlx::query(

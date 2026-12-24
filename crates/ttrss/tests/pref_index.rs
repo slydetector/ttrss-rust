@@ -10,25 +10,14 @@
 use crate::common;
 
 use test_db::template::with_test_db;
-use ttrss::AppState;
-use ttrss::core::config::Config;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
-use ttrss::session::Sess;
-
-fn test_config() -> Config {
-    let mut c = common::test_config();
-    c.docroot = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("tt-rss");
-    c
-}
 
 /// Fresh fixtures + a session carrying `uid = 1` and an admin access level.
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(test_config(), db);
-    (state, common::admin_sess())
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::admin(url)
+        .with_real_docroot()
+        .build()
+        .await
 }
 
 /// Strip all whitespace so structural comparisons are whitespace-agnostic.
@@ -40,7 +29,7 @@ fn normalize(s: &str) -> String {
 async fn test_index_structure() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
 
             let html = ttrss::pref_ui::index(&state, &sess).await.expect("render");
             let n = normalize(&html);
@@ -116,7 +105,7 @@ async fn test_index_structure() {
 async fn test_index_profile_hides_blacklisted() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // Create + activate a named profile (the session `profile` key is set).
@@ -157,7 +146,7 @@ async fn test_index_profile_hides_blacklisted() {
 async fn test_index_localizes_de_de() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let ctx = ttrss::i18n::I18nCtx {
                 locale: Some("de_DE".to_string()),
                 cache: state.i18n.clone(),
@@ -199,7 +188,7 @@ async fn test_index_localizes_de_de() {
 async fn test_preferences_escape_stored_values() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
 
             for (name, value) in [

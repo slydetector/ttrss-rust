@@ -29,7 +29,6 @@ use sqlx::AssertSqlSafe;
 use test_db::template::with_test_db;
 use ttrss::AppState;
 use ttrss::api;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::session::Sess;
@@ -37,26 +36,11 @@ use ttrss::session::Sess;
 const MOCK_FEED: &str = include_str!("../../../tt-rss/tests_integration/feed.xml");
 
 /// Fixtures + a fresh session carrying `uid = 1` + the per-user API gate.
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    data.set(
-        "pwd_hash",
-        PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-    );
-    data.set("access_level", PValue::Int(10));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sqlx::query(
-        "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
-         VALUES (1, 'ENABLE_API_ACCESS', NULL, 'true')",
-    )
-    .execute(state.db.pool())
-    .await
-    .expect("set ENABLE_API_ACCESS");
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::admin(url)
+        .with_pref("ENABLE_API_ACCESS", "true")
+        .build()
+        .await
 }
 
 fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
@@ -118,7 +102,7 @@ async fn add_search_fixtures(pool: &sqlx::PgPool) {
 async fn test_search_filters_headlines() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
             // Plain FTS words need a search language (the API path leaves
             // `search_language` at "" → the `DEFAULT_SEARCH_LANGUAGE` pref).
@@ -204,7 +188,7 @@ async fn add_start_ts_fixtures(pool: &sqlx::PgPool) {
 async fn test_start_ts_filters_headlines() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             add_start_ts_fixtures(state.db.pool()).await;
 
             // No `start_ts` → both articles (newest first).
@@ -257,7 +241,7 @@ async fn test_start_ts_filters_headlines() {
 async fn test_headline_row_archived_article() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             sqlx::query("UPDATE ttrss_user_entries SET feed_id = NULL WHERE ref_id = 1")
                 .execute(state.db.pool())
                 .await
@@ -303,7 +287,7 @@ async fn test_headline_row_archived_article() {
 async fn test_check_first_id_changed_result_set() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             add_search_fixtures(state.db.pool()).await;
 
             // `offset > 0` + a matching `check_first_id` (the current top id, 51)
@@ -405,7 +389,7 @@ async fn stamps(pool: &sqlx::PgPool) -> (String, String, Option<String>) {
 #[tokio::test]
 async fn test_force_update_stale_feed_fetches() {
     with_test_db(|url| Box::pin(async move {
-        let (state, sess) = setup(&url).await;
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
         let pool = state.db.pool();
         let mock = feed_mock(200);
         add_force_feed(pool, &mock.url("/feed"), "2020-01-01 00:00:00", false).await;
@@ -442,7 +426,7 @@ async fn test_force_update_stale_feed_fetches() {
 async fn test_force_update_recent_feed_resets_stamps() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
             let mock = feed_mock(500);
             add_force_feed(pool, &mock.url("/feed"), "2099-01-01 00:00:00", false).await;
@@ -477,7 +461,7 @@ async fn test_force_update_recent_feed_resets_stamps() {
 async fn test_force_update_cache_images_feed_resets_stamps() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
             let mock = feed_mock(500);
             add_force_feed(pool, &mock.url("/feed"), "2020-01-01 00:00:00", true).await;
@@ -568,7 +552,7 @@ async fn view_rows(state: &AppState) -> Vec<Value> {
 async fn test_cdm_excerpt_states() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, _sess) = setup(&url).await;
+            let common::TestEnv { state, .. } = setup(&url).await;
             let pool = state.db.pool();
             add_search_fixtures(pool).await;
 
@@ -633,7 +617,7 @@ async fn test_cdm_excerpt_states() {
 async fn test_force_update_other_users_feed_untouched() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
             // A second user, re-owning feed 5 (stale, non-cache-images).
             sqlx::query(

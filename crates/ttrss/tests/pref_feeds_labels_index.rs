@@ -10,22 +10,10 @@ use crate::common;
 
 use serde_json::{Map, Value};
 use test_db::template::with_test_db;
-use ttrss::AppState;
-use ttrss::core::db::Db;
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
-use ttrss::session::Sess;
 
 /// Fresh fixtures + a session carrying `uid = 1` (the fixture owner).
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
 /// Strip all whitespace so structural comparisons are whitespace-agnostic.
@@ -39,7 +27,7 @@ fn normalize(s: &str) -> String {
 async fn test_labels_index_structure() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let html = ttrss::labels::index(&state, &sess, &Map::new()).await;
             let n = normalize(&html);
 
@@ -81,7 +69,7 @@ async fn test_labels_index_structure() {
 async fn test_feeds_index_structure() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let html = ttrss::feeds::index(&state, &sess, &Map::new()).await;
             let n = normalize(&html);
 
@@ -157,7 +145,7 @@ async fn test_feeds_index_structure() {
 async fn test_feeds_index_search_term_and_cache() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
 
             // 1. No search param → empty term, autoExpand false.
             let html = ttrss::feeds::index(&state, &sess, &Map::new()).await;

@@ -10,24 +10,13 @@ use crate::common;
 
 use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
-use ttrss::AppState;
-use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
-use ttrss::session::Sess;
 
 type Pool = sqlx::PgPool;
 
 /// Fresh fixtures + a session carrying `uid = 1` (owner of the fixture rows).
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
@@ -119,7 +108,7 @@ async fn insert_user(db: &Pool, id: i32, login: &str) {
 async fn test_add_profile() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             assert_eq!(profile_count(db).await, 0);
@@ -152,7 +141,7 @@ async fn test_add_profile() {
 async fn test_add_profile_empty_title() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
             // A whitespace-only (cleaned-to-empty) title is a no-op.
             ttrss::settings::add_profile(&state, &sess, &request(&[("title", json!("   "))]))
@@ -170,7 +159,7 @@ async fn test_add_profile_empty_title() {
 async fn test_save_profile() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
             let id = insert_profile(db, "Old").await;
 
@@ -214,7 +203,7 @@ async fn test_save_profile() {
 async fn test_remove_profiles() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
             let a = insert_profile(db, "A").await;
             let b = insert_profile(db, "B").await;
@@ -238,7 +227,7 @@ async fn test_remove_profiles() {
 async fn test_remove_profiles_keeps_active() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
             let a = insert_profile(db, "A").await;
             let b = insert_profile(db, "B").await;
@@ -262,7 +251,7 @@ async fn test_remove_profiles_keeps_active() {
 async fn test_activate_profile() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
             let id = insert_profile(db, "Work").await;
 
@@ -297,7 +286,7 @@ async fn test_activate_profile() {
 async fn test_clone_profile_from_default() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
             // Default-profile (profile = NULL) overrides: one normal, one blacklisted.
             insert_pref(db, "HEADLINES_PER_PAGE", "50", None).await;
@@ -339,7 +328,7 @@ async fn test_clone_profile_from_default() {
 async fn test_clone_profile_from_named() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
             let src = insert_profile(db, "Source").await;
             // A named profile's overrides (including a blacklisted name — copied
@@ -388,7 +377,7 @@ async fn test_clone_profile_from_named() {
 async fn test_clone_profile_bad_input() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // Non-digit old_profile → no-op (no new profile).

@@ -12,30 +12,21 @@
 use crate::common;
 
 use test_db::template::with_test_db;
-use ttrss::AppState;
-use ttrss::core::db::Db;
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
-use ttrss::session::Sess;
 
 const SESSION_UID: i32 = 1;
 
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(SESSION_UID as i64));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::uid(url, SESSION_UID)
+        .with_self_url()
+        .build()
+        .await
 }
 
 #[tokio::test]
 async fn test_digest_shows_article_labels() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, _sess) = setup(&url).await;
+            let common::TestEnv { state, .. } = setup(&url).await;
             let p = state.db.pool();
 
             // Push two articles (feeds 1 and 2) into the digest window.
@@ -121,7 +112,7 @@ async fn test_digest_shows_article_labels() {
 async fn test_digest_escapes_feed_values() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, _sess) = setup(&url).await;
+            let common::TestEnv { state, .. } = setup(&url).await;
             let p = state.db.pool();
 
             sqlx::query("UPDATE ttrss_entries SET title = 'A &amp; B < C', link = 'mailto:a\"x=\"y', content = '&lt;b&gt;bold', date_updated = NOW() WHERE id = 1")

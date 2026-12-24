@@ -13,32 +13,14 @@ use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
 use ttrss::AppState;
 use ttrss::api;
-use ttrss::core::db::Db;
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
 use ttrss::session::Sess;
 
 /// Fixtures + a fresh session carrying `uid = 1` + the per-user API gate.
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    data.set(
-        "pwd_hash",
-        PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-    );
-    data.set("access_level", PValue::Int(10));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sqlx::query(
-        "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
-         VALUES (1, 'ENABLE_API_ACCESS', NULL, 'true')",
-    )
-    .execute(state.db.pool())
-    .await
-    .expect("set ENABLE_API_ACCESS");
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::admin(url)
+        .with_pref("ENABLE_API_ACCESS", "true")
+        .build()
+        .await
 }
 
 fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
@@ -119,7 +101,7 @@ async fn article_content(state: &AppState, sess: &Sess) -> Option<String> {
 async fn test_headlines_strips_iframe_without_flag() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             add_iframe_entry(state.db.pool()).await;
 
             let content = headline_content(
@@ -148,7 +130,7 @@ async fn test_headlines_strips_iframe_without_flag() {
 async fn test_headlines_keeps_hardened_iframe_with_flag() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             add_iframe_entry(state.db.pool()).await;
 
             let content = headline_content(
@@ -186,7 +168,7 @@ async fn test_headlines_keeps_hardened_iframe_with_flag() {
 async fn test_getarticle_reads_the_session_flag() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             add_iframe_entry(state.db.pool()).await;
 
             // A session that never called getHeadlines: flag unset → stripped.
@@ -236,7 +218,7 @@ async fn test_getarticle_reads_the_session_flag() {
 async fn test_headlines_score_is_json_string() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             add_iframe_entry(state.db.pool()).await;
 
             let (status, content) = api::before_and_dispatch(

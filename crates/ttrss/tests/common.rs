@@ -152,6 +152,37 @@ pub fn admin_sess() -> ttrss::session::Sess {
     sess
 }
 
+/// Standard uid-only session: `uid` only (no access_level / pwd_hash).
+pub fn sess_uid(uid: i32) -> ttrss::session::Sess {
+    use ttrss::core::phpser::Value as PValue;
+    use ttrss::core::session::Session;
+    use ttrss::session::Sess;
+    let mut data = Session::new();
+    data.set("uid", PValue::Int(uid as i64));
+    let sess = Sess::new("test-sid".to_string());
+    sess.replace("test-sid".to_string(), data);
+    sess
+}
+
+/// Standard auth-module session: `uid`, admin access level, `auth_internal`
+/// module and the `admin` login name.
+pub fn sess_auth_module(uid: i32) -> ttrss::session::Sess {
+    use ttrss::core::phpser::Value as PValue;
+    use ttrss::core::session::Session;
+    use ttrss::session::Sess;
+    let mut data = Session::new();
+    data.set("uid", PValue::Int(uid as i64));
+    data.set(
+        "access_level",
+        PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
+    );
+    data.set("auth_module", PValue::Bytes(b"auth_internal".to_vec()));
+    data.set("name", PValue::Bytes(b"admin".to_vec()));
+    let sess = Sess::new("test-sid".to_string());
+    sess.replace("test-sid".to_string(), data);
+    sess
+}
+
 /// Standard test state: [`AppState`] + admin [`Sess`] (the most common pattern).
 pub async fn make_state(url: &str) -> (ttrss::AppState, ttrss::session::Sess) {
     let db = make_db_from_url(url).await.expect("test db");
@@ -169,6 +200,137 @@ pub async fn make_app_state(url: &str) -> ttrss::AppState {
 pub async fn make_db_ref(url: &str) -> Db {
     make_db_from_url(url).await.expect("test db")
 }
+
+/// The standard test environment: state + session + db, built in one place.
+pub struct TestEnv {
+    pub state: ttrss::AppState,
+    pub sess: ttrss::session::Sess,
+    pub db: Db,
+}
+
+impl TestEnv {
+    /// Start a builder for the standard admin session ([`admin_sess`]).
+    /// Chain `with_*` setters, then `.build().await`.
+    pub fn admin(url: impl Into<String>) -> TestEnvBuilder {
+        TestEnvBuilder {
+            url: url.into(),
+            session: SessionKind::Admin,
+            cache_dir: None,
+            real_docroot: false,
+            prefs: Vec::new(),
+            self_url: false,
+        }
+    }
+
+    /// Start a builder for an auth-module session ([`sess_auth_module`]).
+    pub fn auth_module(url: impl Into<String>, uid: i32) -> TestEnvBuilder {
+        TestEnvBuilder {
+            url: url.into(),
+            session: SessionKind::AuthModule(uid),
+            cache_dir: None,
+            real_docroot: false,
+            prefs: Vec::new(),
+            self_url: false,
+        }
+    }
+
+    /// Start a builder for a uid-only session (no access_level / pwd_hash).
+    pub fn uid(url: impl Into<String>, uid: i32) -> TestEnvBuilder {
+        TestEnvBuilder {
+            url: url.into(),
+            session: SessionKind::Uid(uid),
+            cache_dir: None,
+            real_docroot: false,
+            prefs: Vec::new(),
+            self_url: false,
+        }
+    }
+
+    /// Insert a per-user pref row (owner 1, no profile).
+    pub async fn with_pref(&mut self, name: &str, value: &str) {
+        sqlx::query(
+            "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value) \
+             VALUES (1, $1, NULL, $2)",
+        )
+        .bind(name)
+        .bind(value)
+        .execute(self.db.pool())
+        .await
+        .expect("set pref");
+    }
+}
+
+/// Builder for [`TestEnv`]: accumulate config synchronously, then `build()`
+/// does the async work (db connect, state, session, prefs).
+enum SessionKind {
+    Admin,
+    Uid(i32),
+    AuthModule(i32),
+}
+
+pub struct TestEnvBuilder {
+    url: String,
+    session: SessionKind,
+    cache_dir: Option<std::path::PathBuf>,
+    real_docroot: bool,
+    prefs: Vec<(String, String)>,
+    self_url: bool,
+}
+
+impl TestEnvBuilder {
+    /// Point `docroot` at the real `tt-rss/` submodule (gettext catalogs
+    /// load from there).
+    pub fn with_real_docroot(mut self) -> Self {
+        self.real_docroot = true;
+        self
+    }
+
+    /// Use a custom cache dir (the icon tests write favicons there).
+    pub fn with_cache_dir(mut self, cache_dir: std::path::PathBuf) -> Self {
+        self.cache_dir = Some(cache_dir);
+        self
+    }
+
+    /// Insert a per-user pref row (owner 1, no profile) when building.
+    pub fn with_pref(mut self, name: impl Into<String>, value: impl Into<String>) -> Self {
+        self.prefs.push((name.into(), value.into()));
+        self
+    }
+
+    /// Seed the session's self_url from the state config.
+    pub fn with_self_url(mut self) -> Self {
+        self.self_url = true;
+        self
+    }
+
+    pub async fn build(self) -> TestEnv {
+        let mut config = test_config();
+        if self.real_docroot {
+            config.docroot = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join("tt-rss");
+        }
+        if let Some(dir) = self.cache_dir {
+            config.cache_dir = dir;
+        }
+        let db = make_db_from_url(&self.url).await.expect("test db");
+        let state = ttrss::AppState::new(config, db.clone());
+        let sess = match self.session {
+            SessionKind::Admin => admin_sess(),
+            SessionKind::Uid(uid) => sess_uid(uid),
+            SessionKind::AuthModule(uid) => sess_auth_module(uid),
+        };
+        if self.self_url {
+            sess.set_self_url(&state.config.self_url_rtrim());
+        }
+        let mut env = TestEnv { state, sess, db };
+        for (name, value) in self.prefs {
+            env.with_pref(&name, &value).await;
+        }
+        env
+    }
+}
+
 // ── Loopback mock HTTP server (shared by the fetch / on-demand-update tests) ─
 
 /// A canned HTTP response served by [`MockServer`].

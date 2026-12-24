@@ -14,36 +14,16 @@ use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
 use ttrss::AppState;
 use ttrss::api;
-use ttrss::core::config::Config;
 use ttrss::core::db::Db;
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
 use ttrss::session::Sess;
 
-fn test_config() -> Config {
-    let mut c = common::test_config();
-    // The real docroot so the gettext catalogs load (docs: i18n parity).
-    c.docroot = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("tt-rss");
-    c
-}
-
 /// Fresh fixtures + a session carrying `uid = 1` (owner of all fixture rows).
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    data.set(
-        "pwd_hash",
-        PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-    );
-    data.set("access_level", PValue::Int(10));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::admin(url)
+        .with_real_docroot()
+        .with_self_url()
+        .build()
+        .await
 }
 
 /// `$_REQUEST` payload as the handler's body map.
@@ -77,7 +57,7 @@ async fn getconfig(state: &AppState, sess: &Sess) -> Value {
 async fn test_getconfig_shape_and_no_translations_field() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             enable_api(&state.db).await;
 
             let content = getconfig(&state, &sess).await;
@@ -108,7 +88,7 @@ async fn test_getconfig_shape_and_no_translations_field() {
 async fn test_browser_origin_block() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             enable_api(&state.db).await;
 
             // Non-browser (no `Sec-Fetch-Mode`): passes.

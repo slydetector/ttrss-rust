@@ -16,15 +16,8 @@ type Pool = sqlx::PgPool;
 
 /// The template database + a session carrying `uid = 1` (owner of the
 /// fixture rows).
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = ttrss::core::session::Session::new();
-    data.set("uid", ttrss::core::phpser::Value::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
@@ -68,7 +61,7 @@ async fn last_digest_sent(db: &Pool) -> Option<chrono::NaiveDateTime> {
 async fn test_saveconfig_sets_prefs() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             let msg = ttrss::settings::saveconfig(
@@ -103,7 +96,7 @@ async fn test_saveconfig_sets_prefs() {
 async fn test_saveconfig_boolean_default() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // `boolean_prefs` lists a pref the form did not submit; it defaults to
@@ -139,7 +132,7 @@ async fn test_saveconfig_boolean_default() {
 async fn test_saveconfig_ignores_invalid_pref() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // A made-up pref name is not a valid pref key, so it is not stored.
@@ -169,7 +162,7 @@ async fn test_saveconfig_ignores_invalid_pref() {
 async fn test_saveconfig_blacklisted_tags_normalized() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // `BLACKLISTED_TAGS` is normalized: lowercased, numeric tags get the
@@ -196,7 +189,7 @@ async fn test_saveconfig_blacklisted_tags_normalized() {
 async fn test_saveconfig_need_reload_on_theme_change() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // A changed `USER_CSS_THEME` (default "") triggers a reload.
@@ -223,7 +216,7 @@ async fn test_saveconfig_need_reload_on_theme_change() {
 async fn test_saveconfig_no_reload_unchanged() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
 
             // Saving an unchanged `USER_CSS_THEME` (still the default "") does not
             // trigger a reload.
@@ -246,7 +239,7 @@ async fn test_saveconfig_no_reload_unchanged() {
 async fn test_saveconfig_digest_time_resets() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // Seed a non-NULL digest time.
@@ -282,7 +275,7 @@ async fn test_saveconfig_digest_time_resets() {
 async fn test_resetconfig_discards_overrides() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // Seed some overrides (plus `_PREFS_MIGRATED`, which `Prefs::reset` keeps).

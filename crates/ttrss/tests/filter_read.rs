@@ -10,22 +10,11 @@ use crate::common;
 
 use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
-use ttrss::AppState;
 use ttrss::core::db::Db;
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
-use ttrss::session::Sess;
 
 /// Fresh fixtures + a session carrying `uid = 1` (owner of the fixture rows).
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
@@ -52,7 +41,7 @@ async fn insert_filter(db: &Db, title: &str) -> i32 {
 async fn test_edit_new_filter() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let Some(json) =
                 ttrss::filters::edit(&state, &sess, &request(&[("id", json!(0))])).await
             else {
@@ -93,7 +82,7 @@ async fn test_edit_new_filter() {
 async fn test_edit_not_found() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let json =
                 ttrss::filters::edit(&state, &sess, &request(&[("id", json!(999999))])).await;
             assert!(json.is_none(), "missing filter should print nothing");
@@ -111,7 +100,7 @@ async fn test_edit_not_found() {
 async fn test_edit_existing() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
             let fid = insert_filter(&state.db, "My filter").await;
 
@@ -188,7 +177,7 @@ async fn test_edit_existing() {
 async fn test_print_rule_name() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
 
             let rule = json!({ "reg_exp": "(?i)rust", "filter_type": 1, "feed_id": ["1"] });
             let name = ttrss::filters::print_rule_name(
@@ -232,7 +221,7 @@ async fn test_print_rule_name() {
 async fn test_print_action_name() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
 
             let action = json!({ "action_id": 4, "action_param": "hello, world" });
             let name = ttrss::filters::print_action_name(

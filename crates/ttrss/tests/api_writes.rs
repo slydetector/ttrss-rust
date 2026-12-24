@@ -14,29 +14,15 @@ use crate::common;
 
 use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
-use ttrss::AppState;
 use ttrss::api;
 use ttrss::core::db::Db;
-use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::session::Sess;
 
 /// A test-only config (the handlers only need `db` for these cases).
 /// Fresh fixtures + a session carrying `uid = 1` (owner of all fixture rows).
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    data.set(
-        "pwd_hash",
-        PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-    );
-    data.set("access_level", PValue::Int(10));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::admin(url).with_self_url().build().await
 }
 
 /// `$_REQUEST` payload as the handler's body map.
@@ -59,7 +45,7 @@ async fn enable_api(db: &Db) {
 async fn test_get_version() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             enable_api(&state.db).await;
             let (status, content) =
                 api::before_and_dispatch(&state, &sess, "getversion", &request(&[]), None, false)
@@ -77,7 +63,7 @@ async fn test_get_version() {
 async fn test_get_api_level() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             enable_api(&state.db).await;
             let (status, content) =
                 api::before_and_dispatch(&state, &sess, "getapilevel", &request(&[]), None, false)
@@ -96,7 +82,7 @@ async fn test_get_api_level() {
 async fn test_api_disabled() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let (status, content) =
                 api::before_and_dispatch(&state, &sess, "getversion", &request(&[]), None, false)
                     .await;
@@ -115,7 +101,7 @@ async fn test_api_disabled() {
 async fn test_logout() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             enable_api(&state.db).await;
             assert_eq!(sess.data().uid(), Some(1));
 
@@ -137,7 +123,7 @@ async fn test_logout() {
 async fn test_logout_not_logged_in() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, _sess) = setup(&url).await;
+            let common::TestEnv { state, .. } = setup(&url).await;
             let anon = Sess::new("anon-sid".to_string()); // no `uid`
 
             let (status, content) =
@@ -156,7 +142,7 @@ async fn test_logout_not_logged_in() {
 async fn test_catchup_feed_ok() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             // refs 1,2 are feed 1 and unread; ref 3 is feed 1 and already read.
             let (status, content) =
                 api::catchup_feed(&state, &sess, &request(&[("feed_id", json!("1"))])).await;
@@ -181,7 +167,7 @@ async fn test_catchup_feed_ok() {
 async fn test_update_marked() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let (status, content) = api::update_article(
                 &state,
                 &sess,
@@ -216,7 +202,7 @@ async fn test_update_marked() {
 async fn test_update_unread_mode0() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let (status, content) = api::update_article(
                 &state,
                 &sess,
@@ -252,7 +238,7 @@ async fn test_update_unread_mode0() {
 async fn test_update_toggle() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             // Seed refs 1,2,4 are unmarked; pre-mark ref 4 so the toggle flips it back.
             sqlx::query("UPDATE ttrss_user_entries SET marked = true WHERE ref_id = 4")
                 .execute(state.db.pool())
@@ -296,7 +282,7 @@ async fn test_update_toggle() {
 async fn test_update_note() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let (status, content) = api::update_article(
                 &state,
                 &sess,
@@ -328,7 +314,7 @@ async fn test_update_note() {
 async fn test_update_score() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let (status, content) = api::update_article(
                 &state,
                 &sess,
@@ -376,7 +362,7 @@ async fn test_update_score() {
 async fn test_update_incorrect_usage_empty() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let (status, content) = api::update_article(
                 &state,
                 &sess,
@@ -397,7 +383,7 @@ async fn test_update_incorrect_usage_empty() {
 async fn test_update_incorrect_usage_badmode() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let (status, content) = api::update_article(
                 &state,
                 &sess,
@@ -422,7 +408,7 @@ async fn test_update_incorrect_usage_badmode() {
 async fn test_unsubscribe_ok() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let (status, content) =
                 api::unsubscribe_feed(&state, &sess, &request(&[("feed_id", json!(1))])).await;
             assert_eq!(status, 0);
@@ -454,7 +440,7 @@ const MOCK_FEED: &str = include_str!("../../../tt-rss/tests_integration/feed.xml
 async fn test_subscribe_to_feed_with_update_interval() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             enable_api(&state.db).await;
             let feed = common::MockServer::new(vec![common::Canned {
                 status: 200,
@@ -500,7 +486,7 @@ async fn test_subscribe_to_feed_with_update_interval() {
 async fn test_subscribe_to_feed_bad_update_interval() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             enable_api(&state.db).await;
             for bad in [json!(9000), json!("abc")] {
                 let (status, content) = api::before_and_dispatch(
@@ -532,7 +518,7 @@ async fn test_subscribe_to_feed_bad_update_interval() {
 async fn test_subscribe_code9_invalid_interval() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let rc = ttrss::feeds::subscribe(
                 &state.config,
                 state.db.pool(),
@@ -576,7 +562,7 @@ async fn test_subscribe_html_retry_gives_up_code3() {
     for (access, expect_snippet) in [(10, true), (1, false)] {
         with_test_db(|url| {
             Box::pin(async move {
-                let (state, _sess) = setup(&url).await;
+                let common::TestEnv { state, .. } = setup(&url).await;
                 let srv_b = common::MockServer::new(vec![html(page_b.to_string())]);
                 let b_url = srv_b.url("/page-b");
                 let srv_a = common::MockServer::new(vec![html(page_a(b_url.clone()))]);
@@ -633,7 +619,7 @@ fn test_get_feeds_from_html_xml_type() {
 async fn test_get_feed_update_intervals() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             enable_api(&state.db).await;
             let (status, content) = api::before_and_dispatch(
                 &state,
@@ -662,7 +648,7 @@ async fn test_get_feed_update_intervals() {
 async fn test_set_label_assign() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let (status, content) = api::set_article_label(
                 &state,
                 &sess,
@@ -694,7 +680,7 @@ async fn test_set_label_assign() {
 async fn test_set_label_remove() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             // Pre-attach label 1 to ref 1.
             sqlx::query("INSERT INTO ttrss_user_labels2 (label_id, article_id) VALUES (1, 1)")
                 .execute(state.db.pool())
@@ -731,7 +717,7 @@ async fn test_set_label_remove() {
 async fn test_set_label_missing() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let (status, content) = api::set_article_label(
                 &state,
                 &sess,
@@ -755,7 +741,7 @@ async fn test_set_label_missing() {
 async fn test_share_to_published_ok() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
             let (status, content) = api::share_to_published(
                 &state,
@@ -806,7 +792,7 @@ async fn test_share_to_published_ok() {
 async fn test_share_to_published_invalid_url() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let (status, content) = api::share_to_published(
                 &state,
                 &sess,
@@ -830,7 +816,7 @@ async fn test_share_to_published_invalid_url() {
 async fn test_share_to_published_no_title_or_url() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let (status, content) = api::share_to_published(
                 &state,
                 &sess,
@@ -854,7 +840,7 @@ async fn test_share_to_published_no_title_or_url() {
 async fn test_share_to_published_updates_existing() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let pool = state.db.pool();
 
             // Share the same URL twice (different content).
@@ -919,22 +905,12 @@ fn icon_dir(tag: &str) -> std::path::PathBuf {
 }
 
 /// A uid-1 `AppState` + `Sess` whose `cache_dir` is `dir` (icons at `dir/feed-icons`).
-async fn setup_icon(url: &str, dir: std::path::PathBuf) -> (AppState, Sess) {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    let mut config = common::test_config();
-    config.cache_dir = dir;
-    let state = AppState::new(config, db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    data.set(
-        "pwd_hash",
-        PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-    );
-    data.set("access_level", PValue::Int(10));
-    let sess = Sess::new("icon-sid".to_string());
-    sess.replace("icon-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup_icon(url: &str, dir: std::path::PathBuf) -> common::TestEnv {
+    common::TestEnv::admin(url)
+        .with_cache_dir(dir)
+        .with_self_url()
+        .build()
+        .await
 }
 
 /// Read an axum `Response` body to bytes (for the raw / JSON response).
@@ -950,7 +926,7 @@ async fn response_bytes(res: axum::response::Response) -> Vec<u8> {
 async fn test_get_feed_icon_not_logged_in() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, _) = setup(&url).await;
+            let common::TestEnv { state, .. } = setup(&url).await;
             let sess = Sess::new("anon".to_string());
             sess.replace("anon".to_string(), Session::new());
             let body = request(&[("id", json!(55))]);
@@ -978,7 +954,7 @@ async fn test_get_feed_icon_not_logged_in() {
 async fn test_get_feed_icon_not_found() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             enable_api(&state.db).await;
             let body = request(&[("id", json!(55))]);
             let res = api::get_feed_icon(
@@ -1008,7 +984,7 @@ async fn test_get_feed_icon_found_png() {
             let dir = icon_dir("png");
             let png = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
             std::fs::write(dir.join("feed-icons").join("55"), &png).expect("write icon");
-            let (state, sess) = setup_icon(&url, dir).await;
+            let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
             let body = request(&[("id", json!(55))]);
             let res = api::get_feed_icon(
@@ -1041,7 +1017,7 @@ async fn test_get_feed_icon_found_jpeg() {
             let dir = icon_dir("jpeg");
             let jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
             std::fs::write(dir.join("feed-icons").join("7"), &jpeg).expect("write icon");
-            let (state, sess) = setup_icon(&url, dir).await;
+            let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
             let body = request(&[("id", json!(7))]);
             let res = api::get_feed_icon(
@@ -1092,7 +1068,7 @@ async fn test_get_feed_icon_headers() {
             let dir = icon_dir("headers");
             let png = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3];
             write_icon(&dir, 55, &png);
-            let (state, sess) = setup_icon(&url, dir).await;
+            let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
             let body = request(&[("id", json!(55))]);
             let res = api::get_feed_icon(
@@ -1173,7 +1149,7 @@ async fn test_get_feed_icon_304_if_modified_since() {
                 b"",
             )
             .expect("marker");
-            let (state, sess) = setup_icon(&url, dir).await;
+            let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
             let body = request(&[("id", json!(9))]);
             // First request: 200 with the stamps the client echoes back.
@@ -1248,7 +1224,7 @@ async fn test_get_feed_icon_304_if_none_match() {
                 b"",
             )
             .expect("marker");
-            let (state, sess) = setup_icon(&url, dir).await;
+            let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
             let body = request(&[("id", json!(9))]);
             let res = api::get_feed_icon(
@@ -1292,7 +1268,7 @@ async fn test_get_feed_icon_bom_svg() {
             let svg: Vec<u8> = b"\xEF\xBB\xBF  \n<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>"
                 .to_vec();
             write_icon(&dir, 9, &svg);
-            let (state, sess) = setup_icon(&url, dir).await;
+            let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
             let body = request(&[("id", json!(9))]);
             let res = api::get_feed_icon(&state, &sess, &body, 1, &axum::http::HeaderMap::new(), false)
@@ -1324,7 +1300,7 @@ async fn test_get_feed_icon_svg_served() {
         Box::pin(async move {
             let dir = icon_dir("svg");
             write_icon(&dir, 3, b"<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>");
-            let (state, sess) = setup_icon(&url, dir).await;
+            let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
             let body = request(&[("id", json!(3))]);
             let res = api::get_feed_icon(&state, &sess, &body, 1, &axum::http::HeaderMap::new(), false)
@@ -1359,7 +1335,7 @@ async fn test_get_feed_icon_html_rejected() {
                 4,
                 b"<!DOCTYPE html><html><body>Not Found</body></html>",
             );
-            let (state, sess) = setup_icon(&url, dir).await;
+            let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
             let body = request(&[("id", json!(4))]);
             let res = api::get_feed_icon(
@@ -1401,7 +1377,7 @@ async fn test_get_feed_icon_ico() {
                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
             ];
             write_icon(&dir, 8, &ico);
-            let (state, sess) = setup_icon(&url, dir).await;
+            let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
             let body = request(&[("id", json!(8))]);
             let res = api::get_feed_icon(
@@ -1447,7 +1423,7 @@ async fn test_get_feed_icon_unknown_binary_served_mp4() {
             let dir = icon_dir("mp4");
             let bin = b"\x00\x01\x02\x03\x04";
             write_icon(&dir, 6, bin);
-            let (state, sess) = setup_icon(&url, dir).await;
+            let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
             let body = request(&[("id", json!(6))]);
             let res = api::get_feed_icon(

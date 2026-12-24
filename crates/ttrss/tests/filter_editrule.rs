@@ -10,11 +10,6 @@ use crate::common;
 
 use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
-use ttrss::AppState;
-use ttrss::core::db::Db;
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
-use ttrss::session::Sess;
 
 const EM: char = '\u{2003}';
 const ATTRS: &str = "required=\"1\" style=\"width : 100%; height : 300px\" dojoType=\"fox.form.ValidationMultiSelect\"";
@@ -90,15 +85,8 @@ fn expected_nested(selected: &[&str]) -> String {
     )
 }
 
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
 fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
@@ -112,7 +100,7 @@ fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
 async fn test_editrule_nested() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             insert_nested_dataset(state.db.pool()).await;
 
             let result =
@@ -133,7 +121,7 @@ async fn test_editrule_nested() {
 async fn test_editrule_selected() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             insert_nested_dataset(state.db.pool()).await;
 
             let result = ttrss::filters::editrule(
@@ -157,7 +145,7 @@ async fn test_editrule_selected() {
 async fn test_editrule_cat_selected() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             insert_nested_dataset(state.db.pool()).await;
 
             let result = ttrss::filters::editrule(
@@ -182,7 +170,7 @@ async fn test_editrule_cat_selected() {
 async fn test_editrule_flat() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
             insert_nested_dataset(db).await;
             // Disable feed categories (a user pref override for the default profile).

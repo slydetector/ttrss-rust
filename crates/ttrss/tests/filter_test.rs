@@ -19,15 +19,8 @@ use ttrss::core::session::Session;
 use ttrss::session::Sess;
 
 /// Fresh fixtures + a session carrying `uid = 1`.
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
@@ -136,7 +129,7 @@ async fn do_test(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> V
 async fn test_test_filter_do_title_match() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             add_entry(
@@ -204,7 +197,7 @@ async fn test_test_filter_do_title_match() {
 async fn test_test_filter_do_feed_scope() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // Feed 1 (cat 1) and feed 4 (cat 2).
@@ -259,7 +252,7 @@ async fn test_test_filter_do_feed_scope() {
 async fn test_test_filter_do_category_scope() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             add_entry(db, 101, "cat one feed two", "<p>x</p>", "", "", 2).await;
@@ -304,7 +297,7 @@ async fn test_test_filter_do_category_scope() {
 async fn test_test_filter_do_uncategorized_scope() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // A feed without a category (the fixture feeds all have one).
@@ -357,7 +350,7 @@ async fn test_test_filter_do_uncategorized_scope() {
 async fn test_test_filter_do_content_preview() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             add_entry(
@@ -413,7 +406,7 @@ async fn test_test_filter_do_content_preview() {
 async fn test_test_filter_do_content_preview_strips_tags() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // The rule matches only inside a tag attribute (the href); the
@@ -462,7 +455,7 @@ async fn test_test_filter_do_content_preview_strips_tags() {
 async fn test_test_filter_do_match_any_vs_all() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // Title matches `aaa`; author does NOT match `bob`.
@@ -505,7 +498,7 @@ async fn test_test_filter_do_match_any_vs_all() {
 async fn test_test_filter_do_inverse_all_match_empty_items() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             add_entry(db, 101, "boring title", "<p>x</p>", "", "", 1).await;
@@ -542,7 +535,7 @@ async fn test_test_filter_do_inverse_all_match_empty_items() {
 async fn test_test_filter_do_inverse_no_match_fatal() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             add_entry(db, 101, "boring title", "<p>x</p>", "", "", 1).await;
@@ -577,7 +570,7 @@ async fn test_test_filter_do_inverse_no_match_fatal() {
 async fn test_test_filter_do_tag_rule() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             add_entry(db, 101, "Tagged article", "<p>x</p>", "", "news,rust", 1).await;
@@ -623,7 +616,7 @@ async fn test_test_filter_do_tag_rule() {
 async fn test_test_filter_do_limit_offset() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             for (id, i) in (0..5).enumerate() {
@@ -670,7 +663,7 @@ async fn test_test_filter_do_limit_offset() {
 async fn test_test_filter_do_no_rules_no_match() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             add_entry(db, 101, "Any article", "<p>x</p>", "", "", 1).await;
@@ -694,7 +687,7 @@ async fn test_test_filter_do_no_rules_no_match() {
 async fn test_test_filter_do_invalid_rule_json_skipped() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             add_entry(db, 101, "needle article", "<p>x</p>", "", "", 1).await;

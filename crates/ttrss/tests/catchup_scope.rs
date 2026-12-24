@@ -16,21 +16,12 @@ use crate::common;
 use serde_json::{Map, Value, json};
 use sqlx::AssertSqlSafe;
 use test_db::template::with_test_db;
-use ttrss::AppState;
 use ttrss::core::db::Db;
-use ttrss::session::Sess;
 
 /// The template database + a session carrying `uid = 1` (owner of all
 /// fixture rows).
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = ttrss::core::session::Session::new();
-    data.set("uid", ttrss::core::phpser::Value::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
@@ -102,7 +93,7 @@ fn assert_catchup(before: &[Row], after: &[Row], in_scope: impl Fn(&Row) -> bool
 async fn test_catchup_single_feed() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             let before = entry_rows(db).await;
@@ -130,7 +121,7 @@ async fn test_catchup_single_feed() {
 async fn test_catchup_category() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
             let before = entry_rows(db).await;
 
@@ -157,7 +148,7 @@ async fn test_catchup_category() {
 async fn test_catchup_all() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
             let before = entry_rows(db).await;
 
@@ -180,7 +171,7 @@ async fn test_catchup_all() {
 async fn test_catchup_starred() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // Star the unread ref 5 so the scope (marked = true) contains an unread
@@ -212,7 +203,7 @@ async fn test_catchup_starred() {
 async fn test_catchup_published() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // Publish the unread ref 6 so the scope (published = true) contains an
@@ -243,7 +234,7 @@ async fn test_catchup_published() {
 async fn test_catchup_label() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // Label 1: unread refs 4 and 7 plus already-read ref 8 (the seed has
@@ -281,7 +272,7 @@ async fn test_catchup_label() {
 async fn test_catchup_cat_labels() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // Entries belonging to >= 1 label, across two different labels.
@@ -321,7 +312,7 @@ async fn test_catchup_cat_labels() {
 async fn test_catchup_tag() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // Tag the unread ref 4 and the already-read ref 8 (the seed has no tag
@@ -375,7 +366,7 @@ async fn test_catchup_tag() {
 async fn test_catchup_uncategorized() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // All four fixture feeds have a category, so add a feed without one plus
@@ -479,7 +470,7 @@ async fn add_entry(
 async fn test_catchup_fresh() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // All fixture entries are months old, so add two fresh (NOW()) unread
@@ -525,7 +516,7 @@ async fn test_catchup_fresh() {
 async fn test_catchup_mode_1day() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // A NOW() entry (inside the 1-day window) and a 3-day-old entry (outside
@@ -573,7 +564,7 @@ async fn test_catchup_mode_1day() {
 async fn test_catchup_mode_1week() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = &state.db;
 
             // Same shape as the 1day test: the 3-day-old entry is now INSIDE the

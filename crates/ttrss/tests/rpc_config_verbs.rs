@@ -9,22 +9,13 @@ use crate::common;
 
 use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
-use ttrss::AppState;
-use ttrss::session::Sess;
 
 type Pool = sqlx::PgPool;
 
 /// The template database + a session carrying `uid = 1` (owner of the
 /// fixture rows).
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = ttrss::core::session::Session::new();
-    data.set("uid", ttrss::core::phpser::Value::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
@@ -49,7 +40,7 @@ async fn pref_value(db: &Pool, pref_name: &str) -> Option<String> {
 async fn test_set_pref_sets_bool() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // `COMBINED_DISPLAY_MODE` default is "true"; posting "false" stores "" and
@@ -82,7 +73,7 @@ async fn test_set_pref_sets_bool() {
 async fn test_set_pref_stylesheet_keeps_tags() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // `USER_STYLESHEET`: `strip_tags` is off, so a CSS value with `<...>` is
@@ -110,7 +101,7 @@ async fn test_set_pref_stylesheet_keeps_tags() {
 async fn test_set_pref_strips_tags_other() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // A non-stylesheet Str pref: `strip_tags` is on, so the stored value is
@@ -143,7 +134,7 @@ async fn test_set_pref_strips_tags_other() {
 async fn test_toggle_pref_flips_bool() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             // `HIDE_READ_FEEDS` default is "false"; toggling stores "1" and echoes the
@@ -180,7 +171,7 @@ async fn test_toggle_pref_flips_bool() {
 async fn test_set_widescreen() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let db = state.db.pool();
 
             let rv1 =
@@ -208,7 +199,7 @@ async fn test_set_widescreen() {
 async fn test_client_log_acks() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
 
             let rv = ttrss::settings::client_log(
                 &state,
@@ -233,7 +224,7 @@ async fn test_client_log_acks() {
 async fn test_client_log_empty_noop() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
 
             // An empty `msg` logs nothing and echoes nothing (JSON `null`).
             let rv =

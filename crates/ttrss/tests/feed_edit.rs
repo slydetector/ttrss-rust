@@ -14,21 +14,11 @@ use base64::Engine as _;
 use scraper::{Html, Selector};
 use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
-use ttrss::AppState;
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::{self, Session};
-use ttrss::session::Sess;
+use ttrss::core::session;
 
 /// Fresh fixtures + a session carrying `uid = 1` (owner of all fixture rows).
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sess.set_self_url(&state.config.self_url_rtrim());
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
@@ -42,7 +32,7 @@ fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
 #[tokio::test]
 async fn test_editfeed_basic() {
     with_test_db(|url| Box::pin(async move {
-    let (state, sess) = setup(&url).await;
+    let common::TestEnv { state, sess, .. } = setup(&url).await;
 
     let result = ttrss::feeds::editfeed(&state, &sess, &request(&[("id", json!(1))])).await;
     assert!(result.is_object(), "expected object, got {result}");
@@ -165,7 +155,7 @@ async fn test_editfeed_basic() {
 async fn test_editfeed_unknown_feed() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let result =
                 ttrss::feeds::editfeed(&state, &sess, &request(&[("id", json!(9999))])).await;
             assert!(result.is_null(), "expected null, got {result}");
@@ -180,7 +170,7 @@ async fn test_editfeed_unknown_feed() {
 #[tokio::test]
 async fn test_editfeed_cats_nested() {
     with_test_db(|url| Box::pin(async move {
-    let (state, sess) = setup(&url).await;
+    let common::TestEnv { state, sess, .. } = setup(&url).await;
     let db = &state.db;
     // Add a child category under "Technology" (id 1).
     sqlx::query(
@@ -275,7 +265,7 @@ fn test_decrypt_feed_pass_undecryptable_envelope() {
 async fn test_get_icon_virtual() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, _sess) = setup(&url).await;
+            let common::TestEnv { state, .. } = setup(&url).await;
             use ttrss::feeds::get_icon;
             let base = "http://127.0.0.1:9000/tt-rss";
             assert_eq!(get_icon(&state, base, 0), "archive");
@@ -314,7 +304,7 @@ fn parse_doc(html: &str) -> Html {
 async fn test_editfeeds_overview() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let html =
                 ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
             let doc = parse_doc(&html);
@@ -362,7 +352,7 @@ async fn test_editfeeds_overview() {
 async fn test_editfeeds_general_tab() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let html =
                 ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
             let doc = parse_doc(&html);
@@ -430,7 +420,7 @@ async fn test_editfeeds_general_tab() {
 async fn test_editfeeds_auth_tab() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let html =
                 ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
             let doc = parse_doc(&html);
@@ -470,7 +460,7 @@ async fn test_editfeeds_auth_tab() {
 async fn test_editfeeds_options_tab() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let html =
                 ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
             let doc = parse_doc(&html);
@@ -517,7 +507,7 @@ async fn test_editfeeds_options_tab() {
 async fn test_editfeeds_category_options() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let html =
                 ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
             let doc = parse_doc(&html);
@@ -564,7 +554,7 @@ async fn test_editfeeds_category_options() {
 async fn test_subscribe_to_feed() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
 
             let result = ttrss::feeds::subscribe_to_feed(&state, &sess).await;
 
@@ -616,7 +606,7 @@ async fn test_subscribe_to_feed() {
 #[tokio::test]
 async fn test_opensite() {
     with_test_db(|url| Box::pin(async move {
-    let (state, sess) = setup(&url).await;
+    let common::TestEnv { state, sess, .. } = setup(&url).await;
     let db = state.db.pool();
 
     // Extra feeds to exercise the failure paths:
@@ -691,7 +681,9 @@ async fn test_opensite() {
 async fn test_editfeed_icon_uses_request_self_url() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (mut state, sess) = setup(&url).await;
+            let common::TestEnv {
+                mut state, sess, ..
+            } = setup(&url).await;
             let dir = std::env::temp_dir().join("ttrss-editfeed-icon-regression");
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(dir.join("feed-icons")).unwrap();

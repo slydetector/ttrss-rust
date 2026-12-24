@@ -19,33 +19,15 @@ use serde_json::{Map, Value, json};
 use test_db::template::with_test_db;
 use ttrss::AppState;
 use ttrss::api;
-use ttrss::core::db::Db;
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
 use ttrss::session::Sess;
 
 /// Fixtures + a session carrying `uid = 1` (owner of all fixture rows) + the
 /// per-user API gate enabled (the `before_and_dispatch` auth check).
-async fn setup(url: &str) -> (AppState, Sess) {
-    let db: Db = common::make_db_from_url(url).await.expect("test db");
-    let state = AppState::new(common::test_config(), db);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    data.set(
-        "pwd_hash",
-        PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-    );
-    data.set("access_level", PValue::Int(10));
-    let sess = Sess::new("test-sid".to_string());
-    sess.replace("test-sid".to_string(), data);
-    sqlx::query(
-        "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
-         VALUES (1, 'ENABLE_API_ACCESS', NULL, 'true')",
-    )
-    .execute(state.db.pool())
-    .await
-    .expect("set ENABLE_API_ACCESS");
-    (state, sess)
+async fn setup(url: &str) -> common::TestEnv {
+    common::TestEnv::admin(url)
+        .with_pref("ENABLE_API_ACCESS", "true")
+        .build()
+        .await
 }
 
 fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
@@ -83,7 +65,7 @@ fn unread_of(content: &Value, id: i32) -> i64 {
 async fn special_feeds_cat_minus_1() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let c = get_feeds(
                 &state,
                 &sess,
@@ -127,7 +109,7 @@ async fn special_feeds_cat_minus_1() {
 async fn labels_cat_minus_2() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let c = get_feeds(&state, &sess, &[("cat_id", json!(ttrss::cats::CAT_LABELS))]).await;
             // Both labels (0 unread each, but unread_only=false so they appear).
             let titles: std::collections::BTreeSet<String> = c
@@ -157,7 +139,7 @@ async fn labels_cat_minus_2() {
 async fn all_except_virtual_cat_minus_3_full_shape() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             let c = get_feeds(
                 &state,
                 &sess,
@@ -208,7 +190,7 @@ async fn all_except_virtual_cat_minus_3_full_shape() {
 async fn real_cat_lists_only_that_cats_feeds() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             // Cat 1 (Technology) has feeds 1,2,3 and no children.
             let c = get_feeds(&state, &sess, &[("cat_id", json!(1))]).await;
             let mut got = ids(&c);
@@ -225,7 +207,7 @@ async fn real_cat_lists_only_that_cats_feeds() {
 async fn uncategorized_cat_0_is_empty() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             // No uncategorized (cat_id NULL/0) feeds in the fixture → empty.
             let c = get_feeds(&state, &sess, &[("cat_id", json!(0))]).await;
             assert_eq!(c.as_array().unwrap().len(), 0);
@@ -239,7 +221,7 @@ async fn uncategorized_cat_0_is_empty() {
 #[tokio::test]
 async fn unread_only_drops_zero_unread_feeds() {
     with_test_db(|url| Box::pin(async move {
-    let (state, sess) = setup(&url).await;
+    let common::TestEnv { state, sess, .. } = setup(&url).await;
     // Add a feed in cat 1 with no entries (0 unread).
     sqlx::query(
         "INSERT INTO ttrss_feeds (id, owner_uid, title, cat_id, feed_url, update_interval, purge_interval, site_url)
@@ -264,7 +246,7 @@ async fn unread_only_drops_zero_unread_feeds() {
 async fn limit_and_offset_paginate() {
     with_test_db(|url| {
         Box::pin(async move {
-            let (state, sess) = setup(&url).await;
+            let common::TestEnv { state, sess, .. } = setup(&url).await;
             // Ordered by title: Ars(3), HN(1), MIT(4), Register(2).
             let first = get_feeds(
                 &state,
@@ -297,7 +279,7 @@ async fn limit_and_offset_paginate() {
 #[tokio::test]
 async fn include_nested_folds_child_cat_unread() {
     with_test_db(|url| Box::pin(async move {
-    let (state, sess) = setup(&url).await;
+    let common::TestEnv { state, sess, .. } = setup(&url).await;
     // Add a child cat 3 under cat 1, with feed 5 (1 unread entry).
     let p = state.db.pool();
     sqlx::query("INSERT INTO ttrss_feed_categories (id, owner_uid, parent_cat, title) VALUES (3, 1, 1, 'Hardware')")
