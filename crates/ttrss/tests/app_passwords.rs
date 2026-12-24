@@ -46,7 +46,7 @@ async fn fetch(db: &Pool) -> Vec<(i32, String, String, String, Option<String>)> 
 #[tokio::test]
 async fn test_generate_app_password() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = state.db.pool();
 
         let resp = ttrss::settings::generate_app_password(
@@ -97,7 +97,7 @@ async fn test_generate_app_password() {
 #[tokio::test]
 async fn test_api_login_upgrades_outdated_app_password_algo() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = state.db.pool();
 
         // A legacy SHA1X-format app password (pre-SSHA-512 installations).
@@ -155,7 +155,7 @@ async fn test_api_login_upgrades_outdated_app_password_algo() {
 #[tokio::test]
 async fn test_api_login_upgrades_outdated_main_password() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = state.db.pool();
 
         // The fixture's admin hash is legacy SHA1 (a pre-SSHA-512 install).
@@ -219,7 +219,7 @@ async fn test_api_login_upgrades_outdated_main_password() {
 #[tokio::test]
 async fn test_generate_app_password_unique_chars() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = state.db.pool();
 
         // The alphabet (no vowels / `l`/`o`/`u` lookalikes).
@@ -249,7 +249,7 @@ async fn test_generate_app_password_unique_chars() {
 #[tokio::test]
 async fn test_delete_app_passwords() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = state.db.pool();
 
         // Two passwords.
@@ -295,7 +295,7 @@ async fn test_delete_app_passwords() {
 #[tokio::test]
 async fn test_delete_app_passwords_foreign_noop() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = state.db.pool();
 
         // A password owned by a *different* user must not be deleted.
@@ -342,7 +342,7 @@ async fn test_delete_app_passwords_foreign_noop() {
 #[tokio::test]
 async fn test_delete_app_passwords_empty_ids_noop() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = state.db.pool();
 
         ttrss::settings::generate_app_password(
@@ -368,7 +368,7 @@ async fn test_delete_app_passwords_empty_ids_noop() {
 #[tokio::test]
 async fn test_app_password_list_escapes_title() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = state.db.pool();
 
         // A title with HTML-special characters (stored raw, cleaned only).

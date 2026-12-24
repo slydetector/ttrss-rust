@@ -36,7 +36,7 @@ use ttrss::i18n::{I18N, I18nCache, I18nCtx};
 #[tokio::test]
 async fn test_get_title_special_feeds() {
     with_test_db(|url| async move {
-        let db = common::make_db_ref(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::admin(&url).build().await;
         let uid = 1i32;
         assert_eq!(
             "Starred articles",
@@ -75,7 +75,7 @@ async fn test_get_title_special_feeds() {
 #[tokio::test]
 async fn test_get_title_special_feeds_translated() {
     with_test_db(|url| async move {
-        let db = common::make_db_ref(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::admin(&url).build().await;
         let cache = std::sync::Arc::new(I18nCache::new(
             std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../..")
@@ -105,7 +105,7 @@ async fn test_get_title_special_feeds_translated() {
 #[tokio::test]
 async fn test_get_title_error_feed() {
     with_test_db(|url| async move {
-        let db = common::make_db_ref(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::admin(&url).build().await;
         // FEED_ERROR (-7) is < 0 and >= LABEL_BASE_INDEX (-1024): the final else
         // branch returns the id as a string.
         assert_eq!("-7", feeds::feed_title(db.pool(), FEED_ERROR, 1).await);
@@ -121,7 +121,7 @@ async fn test_get_title_error_feed() {
 #[tokio::test]
 async fn test_get_title_numeric_feed_id_existing() {
     with_test_db(|url| async move {
-        let db = common::make_db_ref(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::admin(&url).build().await;
         let uid = 1i32;
         assert_eq!("Hacker News", feeds::feed_title(db.pool(), 1, uid).await);
         assert_eq!("The Register", feeds::feed_title(db.pool(), 2, uid).await);
@@ -140,7 +140,7 @@ async fn test_get_title_numeric_feed_id_existing() {
 #[tokio::test]
 async fn test_get_title_numeric_feed_id_missing() {
     with_test_db(|url| async move {
-        let db = common::make_db_ref(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::admin(&url).build().await;
         // Feed id 999 does not exist for owner 1.
         assert_eq!(
             "Unknown feed (999)",
@@ -156,7 +156,7 @@ async fn test_get_title_numeric_feed_id_missing() {
 #[tokio::test]
 async fn test_get_title_label_id_existing() {
     with_test_db(|url| async move {
-        let db = common::make_db_ref(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::admin(&url).build().await;
         let uid = 1i32;
         // Label reference IDs must be < LABEL_BASE_INDEX (-1024); the label id is
         // recovered from the reference via `feed_to_label_id`.
@@ -180,7 +180,7 @@ async fn test_get_title_label_id_existing() {
 #[tokio::test]
 async fn test_get_title_label_id_missing() {
     with_test_db(|url| async move {
-        let db = common::make_db_ref(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::admin(&url).build().await;
         // Label id 9999 does not exist; its reference is < LABEL_BASE_INDEX.
         let ref_id = ttrss::labels::label_to_feed_id(9999);
         assert_eq!(
@@ -197,7 +197,7 @@ async fn test_get_title_label_id_missing() {
 #[tokio::test]
 async fn test_get_title_category_special() {
     with_test_db(|url| async move {
-        let db = common::make_db_ref(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::admin(&url).build().await;
         assert_eq!(
             "Special",
             feeds::category_title(db.pool(), CAT_SPECIAL, 1).await
@@ -212,7 +212,7 @@ async fn test_get_title_category_special() {
 #[tokio::test]
 async fn test_get_title_category_uncategorized() {
     with_test_db(|url| async move {
-        let db = common::make_db_ref(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::admin(&url).build().await;
         assert_eq!(
             "Uncategorized",
             feeds::category_title(db.pool(), CAT_UNCATEGORIZED, 1).await
@@ -227,7 +227,7 @@ async fn test_get_title_category_uncategorized() {
 #[tokio::test]
 async fn test_get_title_category_labels() {
     with_test_db(|url| async move {
-        let db = common::make_db_ref(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::admin(&url).build().await;
         assert_eq!(
             "Labels",
             feeds::category_title(db.pool(), CAT_LABELS, 1).await
@@ -242,7 +242,7 @@ async fn test_get_title_category_labels() {
 #[tokio::test]
 async fn test_get_title_category_existing() {
     with_test_db(|url| async move {
-        let db = common::make_db_ref(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::admin(&url).build().await;
         let uid = 1i32;
         assert_eq!("Technology", feeds::category_title(db.pool(), 1, uid).await);
         assert_eq!(
@@ -259,7 +259,7 @@ async fn test_get_title_category_existing() {
 #[tokio::test]
 async fn test_get_title_category_missing() {
     with_test_db(|url| async move {
-        let db = common::make_db_ref(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::admin(&url).build().await;
         // Category id 999 does not exist for owner 1.
         assert_eq!("UNKNOWN", feeds::category_title(db.pool(), 999, 1).await);
         Ok(())
@@ -272,7 +272,7 @@ async fn test_get_title_category_missing() {
 #[tokio::test]
 async fn test_get_title_different_owner_uid() {
     with_test_db(|url| async move {
-        let db = common::make_db_ref(&url).await;
+        let common::TestEnv { db, .. } = common::TestEnv::admin(&url).build().await;
         // seed data is for owner 1; owner 2 has no categories.
         assert_eq!("UNKNOWN", feeds::category_title(db.pool(), 1, 2).await);
         Ok(())

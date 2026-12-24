@@ -197,13 +197,6 @@ macro_rules! params {
 }
 pub(crate) use params;
 
-/// Standard test state: [`AppState`] + admin [`Sess`] (the most common pattern).
-pub async fn make_state(url: &str) -> (ttrss::AppState, ttrss::session::Sess) {
-    let db = make_db_from_url(url).await.expect("test db");
-    let state = ttrss::AppState::new(test_config(), db);
-    (state, admin_sess())
-}
-
 /// Insert a user (`test-user-{uid}`, `SHA1:00` pwd hash) and return its id.
 pub async fn create_user(db: &Db, uid: i32, access_level: i32) -> i32 {
     sqlx::query(
@@ -229,11 +222,6 @@ pub async fn create_feed(db: &Db, id: i32, owner_uid: i32, feed_url: &str) -> i3
         .await
         .expect("create feed");
     id
-}
-
-/// [`Db`] only (for tests that just need database access).
-pub async fn make_db_ref(url: &str) -> Db {
-    make_db_from_url(url).await.expect("test db")
 }
 
 /// The standard test environment: state + session + db, built in one place.

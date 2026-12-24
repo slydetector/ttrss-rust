@@ -49,7 +49,7 @@ async fn tag_row_count(db: &Db) -> i64 {
 #[tokio::test]
 async fn test_set_score_single_article() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = &state.db;
 
         let result = ttrss::article::set_score(
@@ -71,7 +71,7 @@ async fn test_set_score_single_article() {
 #[tokio::test]
 async fn test_set_score_multiple_articles() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = &state.db;
 
         let result = ttrss::article::set_score(
@@ -95,7 +95,7 @@ async fn test_set_score_multiple_articles() {
 #[tokio::test]
 async fn test_set_score_zero() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = &state.db;
 
         let result = ttrss::article::set_score(
@@ -119,7 +119,7 @@ async fn test_set_score_zero() {
 #[tokio::test]
 async fn test_set_article_tags_new_tags() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
 
         let result = ttrss::article::set_article_tags(
             &state,
@@ -141,7 +141,7 @@ async fn test_set_article_tags_new_tags() {
 #[tokio::test]
 async fn test_set_article_tags_replaces_existing() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = &state.db;
 
         // Article 1 starts with tag_cache 'rust|open-source'
@@ -168,7 +168,7 @@ async fn test_set_article_tags_replaces_existing() {
 #[tokio::test]
 async fn test_set_article_tags_clears_all() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = &state.db;
 
         let result = ttrss::article::set_article_tags(
@@ -190,7 +190,7 @@ async fn test_set_article_tags_clears_all() {
 #[tokio::test]
 async fn test_set_article_tags_trims_whitespace() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
 
         let result = ttrss::article::set_article_tags(
             &state,
@@ -214,7 +214,7 @@ async fn test_set_article_tags_trims_whitespace() {
 #[tokio::test]
 async fn test_print_article_tags_existing() {
     with_test_db(|url| async move {
-        let (state, _sess) = common::make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
 
         let result = ttrss::article::print_article_tags(state.db.pool(), 1, 1).await;
         assert!(result.get("tags").is_some());
@@ -229,7 +229,7 @@ async fn test_print_article_tags_existing() {
 #[tokio::test]
 async fn test_print_article_tags_empty() {
     with_test_db(|url| async move {
-        let (state, _sess) = common::make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
 
         // Article 11 has tag_cache 'quantum|computing' from seed
         let result = ttrss::article::print_article_tags(state.db.pool(), 1, 11).await;
@@ -246,7 +246,7 @@ async fn test_print_article_tags_empty() {
 #[tokio::test]
 async fn test_complete_tags_returns_matching_tags() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = &state.db;
 
         let int_id = int_id_for_ref1(db).await;
@@ -275,7 +275,7 @@ async fn test_complete_tags_returns_matching_tags() {
 #[tokio::test]
 async fn test_complete_tags_no_match() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
 
         let result = ttrss::article::complete_tags(
             &state,
@@ -294,7 +294,7 @@ async fn test_complete_tags_no_match() {
 #[tokio::test]
 async fn test_complete_tags_case_sensitive() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = &state.db;
 
         let int_id = int_id_for_ref1(db).await;
@@ -322,7 +322,7 @@ async fn test_complete_tags_case_sensitive() {
 #[tokio::test]
 async fn test_assign_to_label() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
 
         let result = ttrss::article::label_ops(
             &state,
@@ -346,7 +346,7 @@ async fn test_assign_to_label() {
 #[tokio::test]
 async fn test_remove_from_label() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
         let db = &state.db;
 
         // First assign a label (article_id references ttrss_entries.id, not int_id)
@@ -375,7 +375,7 @@ async fn test_remove_from_label() {
 #[tokio::test]
 async fn test_get_metadata_by_id() {
     with_test_db(|url| async move {
-        let (state, _sess) = common::make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
 
         let result = ttrss::article::metadata_by_id(state.db.pool(), 1, 1).await;
         assert_eq!(
@@ -396,7 +396,7 @@ async fn test_get_metadata_by_id() {
 #[tokio::test]
 async fn test_get_metadata_by_id_nonexistent() {
     with_test_db(|url| async move {
-        let (state, _sess) = common::make_state(&url).await;
+        let common::TestEnv { state, .. } = common::TestEnv::admin(&url).build().await;
 
         let result = ttrss::article::metadata_by_id(state.db.pool(), 1, 99999).await;
         assert_eq!(result.as_array(), Some(&vec![]));
@@ -412,7 +412,7 @@ async fn test_get_metadata_by_id_nonexistent() {
 #[tokio::test]
 async fn test_redirect_valid_article() {
     with_test_db(|url| async move {
-        let (state, sess) = common::make_state(&url).await;
+        let common::TestEnv { state, sess, .. } = common::TestEnv::admin(&url).build().await;
 
         let (status, location, body) =
             ttrss::article::redirect(&state, &sess, &common::params![("id", json!(1))]).await;
