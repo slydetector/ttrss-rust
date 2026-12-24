@@ -120,91 +120,89 @@ async fn enable_freshapi(state: &AppState) {
 
 #[tokio::test]
 async fn test_client_login() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let mut state = AppState::new(common::test_config(), db);
-            state.plugins = Arc::new(PluginHost::startup(&all_plugin_factories()));
-            enable_freshapi(&state).await;
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let mut state = AppState::new(common::test_config(), db);
+        state.plugins = Arc::new(PluginHost::startup(&all_plugin_factories()));
+        enable_freshapi(&state).await;
 
-            let resp = app(state.clone())
-                .oneshot(req(
-                    Method::POST,
-                    &format!("{BASE}/freshapi/accounts/ClientLogin"),
-                    "Email=admin&Passwd=password",
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            assert_eq!(
-                resp.headers()
-                    .get("content-type")
-                    .unwrap()
-                    .to_str()
-                    .unwrap(),
-                "text/plain; charset=UTF-8",
-            );
-            assert_eq!(
-                resp.headers()
-                    .get("cache-control")
-                    .unwrap()
-                    .to_str()
-                    .unwrap(),
-                "no-store",
-            );
-            assert_eq!(
-                resp.headers()
-                    .get("access-control-allow-origin")
-                    .unwrap()
-                    .to_str()
-                    .unwrap(),
-                "*",
-            );
-            let body = text(resp).await;
-            let sid = body
-                .lines()
-                .find_map(|l| l.strip_prefix("SID="))
-                .map(|v| v.split('/').next_back().unwrap_or("").to_string())
-                .unwrap_or_default();
-            assert!(sid.len() > 10, "sid: {body:?}");
-            assert_eq!(body, format!("SID=admin/{sid}\nLSID=\nAuth=admin/{sid}\n"),);
+        let resp = app(state.clone())
+            .oneshot(req(
+                Method::POST,
+                &format!("{BASE}/freshapi/accounts/ClientLogin"),
+                "Email=admin&Passwd=password",
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers()
+                .get("content-type")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "text/plain; charset=UTF-8",
+        );
+        assert_eq!(
+            resp.headers()
+                .get("cache-control")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "no-store",
+        );
+        assert_eq!(
+            resp.headers()
+                .get("access-control-allow-origin")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "*",
+        );
+        let body = text(resp).await;
+        let sid = body
+            .lines()
+            .find_map(|l| l.strip_prefix("SID="))
+            .map(|v| v.split('/').next_back().unwrap_or("").to_string())
+            .unwrap_or_default();
+        assert!(sid.len() > 10, "sid: {body:?}");
+        assert_eq!(body, format!("SID=admin/{sid}\nLSID=\nAuth=admin/{sid}\n"),);
 
-            // The `api/greader.php` mount prefix (clients address the
-            // PHP path; the dispatch discards it, as the reference's
-            // `preg_replace` does).
-            let resp = app(state.clone())
-                .oneshot(req(
-                    Method::POST,
-                    &format!("{BASE}/freshapi/api/greader.php/accounts/ClientLogin"),
-                    "Email=admin&Passwd=password",
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK, "mount-prefixed login");
-            let body = text(resp).await;
-            assert!(body.starts_with("SID=admin/"), "{body:?}");
+        // The `api/greader.php` mount prefix (clients address the
+        // PHP path; the dispatch discards it, as the reference's
+        // `preg_replace` does).
+        let resp = app(state.clone())
+            .oneshot(req(
+                Method::POST,
+                &format!("{BASE}/freshapi/api/greader.php/accounts/ClientLogin"),
+                "Email=admin&Passwd=password",
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK, "mount-prefixed login");
+        let body = text(resp).await;
+        assert!(body.starts_with("SID=admin/"), "{body:?}");
 
-            // A bad password: 401 + Google-Bad-Token.
-            let resp = app(state.clone())
-                .oneshot(req(
-                    Method::POST,
-                    &format!("{BASE}/freshapi/accounts/ClientLogin"),
-                    "Email=admin&Passwd=wrong",
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
-            assert_eq!(
-                resp.headers()
-                    .get("google-bad-token")
-                    .unwrap()
-                    .to_str()
-                    .unwrap(),
-                "true",
-            );
-            assert_eq!(text(resp).await, "Unauthorized!");
-            Ok(())
-        })
+        // A bad password: 401 + Google-Bad-Token.
+        let resp = app(state.clone())
+            .oneshot(req(
+                Method::POST,
+                &format!("{BASE}/freshapi/accounts/ClientLogin"),
+                "Email=admin&Passwd=wrong",
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            resp.headers()
+                .get("google-bad-token")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "true",
+        );
+        assert_eq!(text(resp).await, "Unauthorized!");
+        Ok(())
     })
     .await
     .unwrap();
@@ -212,8 +210,7 @@ async fn test_client_login() {
 
 #[tokio::test]
 async fn test_freshapi_disabled_for_user() {
-    with_test_db(|url| {
-        Box::pin(async move {
+    with_test_db(|url| async move {
             let db = common::make_db_from_url(&url).await.expect("test db");
             let mut state = AppState::new(common::test_config(), db);
             state.plugins = Arc::new(PluginHost::startup(&all_plugin_factories()));
@@ -232,125 +229,121 @@ async fn test_freshapi_disabled_for_user() {
                 "API access or the FreshAPI plugin is not enabled for this user in the TT-RSS Preferences!",
             );
             Ok(())
-        })
-    })
+        }
+    )
     .await
     .unwrap();
 }
 
 #[tokio::test]
 async fn test_auth_gates() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sid) = setup(&url).await;
+    with_test_db(|url| async move {
+        let (state, sid) = setup(&url).await;
 
-            // No Authorization header → 401.
-            let resp = app(state.clone())
-                .oneshot(req(
-                    Method::GET,
-                    &format!("{BASE}/freshapi/reader/api/0/user-info"),
-                    "",
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        // No Authorization header → 401.
+        let resp = app(state.clone())
+            .oneshot(req(
+                Method::GET,
+                &format!("{BASE}/freshapi/reader/api/0/user-info"),
+                "",
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 
-            // Wrong user in the token → 401 (the session is admin's).
-            let resp = app(state.clone())
-                .oneshot(
-                    Request::builder()
-                        .method(Method::GET)
-                        .uri(format!("{BASE}/freshapi/reader/api/0/user-info"))
-                        .header("Authorization", format!("GoogleLogin auth=nobody/{sid}"))
-                        .body(Body::empty())
-                        .expect("request"),
-                )
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        // Wrong user in the token → 401 (the session is admin's).
+        let resp = app(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri(format!("{BASE}/freshapi/reader/api/0/user-info"))
+                    .header("Authorization", format!("GoogleLogin auth=nobody/{sid}"))
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 
-            // Bogus session id → 401 (no such session row).
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::GET,
-                    &format!("{BASE}/freshapi/reader/api/0/user-info"),
-                    "",
-                    "no-such-sid",
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+        // Bogus session id → 401 (no such session row).
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::GET,
+                &format!("{BASE}/freshapi/reader/api/0/user-info"),
+                "",
+                "no-such-sid",
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 
-            // The `parse_str` header form: the reference runs the header
-            // through `parse_str`, which turns the space-form key
-            // "GoogleLogin auth" into "GoogleLogin_auth" — so the literal
-            // `GoogleLogin_auth=<user>/<sid>` form authenticates too.
-            let resp = app(state.clone())
-                .oneshot(
-                    Request::builder()
-                        .method(Method::GET)
-                        .uri(format!("{BASE}/freshapi/reader/api/0/user-info"))
-                        .header("Authorization", format!("GoogleLogin_auth=admin/{sid}"))
-                        .body(Body::empty())
-                        .expect("request"),
-                )
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK, "parse_str header form");
+        // The `parse_str` header form: the reference runs the header
+        // through `parse_str`, which turns the space-form key
+        // "GoogleLogin auth" into "GoogleLogin_auth" — so the literal
+        // `GoogleLogin_auth=<user>/<sid>` form authenticates too.
+        let resp = app(state.clone())
+            .oneshot(
+                Request::builder()
+                    .method(Method::GET)
+                    .uri(format!("{BASE}/freshapi/reader/api/0/user-info"))
+                    .header("Authorization", format!("GoogleLogin_auth=admin/{sid}"))
+                    .body(Body::empty())
+                    .expect("request"),
+            )
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK, "parse_str header form");
 
-            // Healthcheck + bad paths.
-            let resp = app(state.clone())
-                .oneshot(req(Method::GET, &format!("{BASE}/freshapi"), ""))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            assert_eq!(text(resp).await, "OK");
+        // Healthcheck + bad paths.
+        let resp = app(state.clone())
+            .oneshot(req(Method::GET, &format!("{BASE}/freshapi"), ""))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(text(resp).await, "OK");
 
-            // The freshapi-compat mount answers identically (the drop-in
-            // URL a PHP tt-rss + freshapi client is configured with).
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::GET,
-                    &format!(
-                        "{BASE}/plugins.local/freshapi/api/greader.php/reader/api/0/user-info"
-                    ),
-                    "",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            let v = json_body(resp).await;
-            assert_eq!(v["userId"], "admin");
+        // The freshapi-compat mount answers identically (the drop-in
+        // URL a PHP tt-rss + freshapi client is configured with).
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::GET,
+                &format!("{BASE}/plugins.local/freshapi/api/greader.php/reader/api/0/user-info"),
+                "",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let v = json_body(resp).await;
+        assert_eq!(v["userId"], "admin");
 
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::GET,
-                    &format!("{BASE}/freshapi/reader/api/0/stream"),
-                    "",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-            assert_eq!(text(resp).await, "Bad Request!");
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::GET,
+                &format!("{BASE}/freshapi/reader/api/0/stream"),
+                "",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(text(resp).await, "Bad Request!");
 
-            // OPTIONS → 204 + CORS.
-            let resp = app(state.clone())
-                .oneshot(req(Method::OPTIONS, &format!("{BASE}/freshapi"), ""))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::NO_CONTENT);
-            assert_eq!(
-                resp.headers()
-                    .get("access-control-allow-headers")
-                    .unwrap()
-                    .to_str()
-                    .unwrap(),
-                "Authorization",
-            );
-            Ok(())
-        })
+        // OPTIONS → 204 + CORS.
+        let resp = app(state.clone())
+            .oneshot(req(Method::OPTIONS, &format!("{BASE}/freshapi"), ""))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::NO_CONTENT);
+        assert_eq!(
+            resp.headers()
+                .get("access-control-allow-headers")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "Authorization",
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -358,50 +351,48 @@ async fn test_auth_gates() {
 
 #[tokio::test]
 async fn test_user_info_and_token() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sid) = setup(&url).await;
+    with_test_db(|url| async move {
+        let (state, sid) = setup(&url).await;
 
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::GET,
-                    &format!("{BASE}/freshapi/reader/api/0/user-info"),
-                    "",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            assert_eq!(
-                resp.headers()
-                    .get("content-type")
-                    .unwrap()
-                    .to_str()
-                    .unwrap(),
-                "application/json; charset=UTF-8",
-            );
-            let v = json_body(resp).await;
-            assert_eq!(v["userId"], "admin");
-            assert_eq!(v["userName"], "admin");
-            assert_eq!(v["userProfileId"], "admin");
-            assert_eq!(v["userEmail"], "");
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::GET,
+                &format!("{BASE}/freshapi/reader/api/0/user-info"),
+                "",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers()
+                .get("content-type")
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            "application/json; charset=UTF-8",
+        );
+        let v = json_body(resp).await;
+        assert_eq!(v["userId"], "admin");
+        assert_eq!(v["userName"], "admin");
+        assert_eq!(v["userProfileId"], "admin");
+        assert_eq!(v["userEmail"], "");
 
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::GET,
-                    &format!("{BASE}/freshapi/reader/api/0/token"),
-                    "",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            let body = text(resp).await;
-            let token = body.strip_suffix('\n').unwrap();
-            assert_eq!(token.len(), 57, "token: {body:?}");
-            assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
-            Ok(())
-        })
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::GET,
+                &format!("{BASE}/freshapi/reader/api/0/token"),
+                "",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let body = text(resp).await;
+        let token = body.strip_suffix('\n').unwrap();
+        assert_eq!(token.len(), 57, "token: {body:?}");
+        assert!(token.bytes().all(|b| b.is_ascii_hexdigit()));
+        Ok(())
     })
     .await
     .unwrap();
@@ -409,128 +400,126 @@ async fn test_user_info_and_token() {
 
 #[tokio::test]
 async fn test_stream_contents_scopes() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sid) = setup(&url).await;
-            let get = |path: &str| {
-                let (state, sid) = (&state, sid.clone());
-                let path = path.to_string();
-                Box::pin(async move {
-                    let resp = app(state.clone())
-                        .oneshot(auth_req(
-                            Method::GET,
-                            &format!("{BASE}/freshapi/reader/api/0/{path}"),
-                            "",
-                            &sid,
-                        ))
-                        .await
-                        .expect("response");
-                    assert_eq!(resp.status(), StatusCode::OK, "{path}");
-                    json_body(resp).await
-                })
-            };
+    with_test_db(|url| async move {
+        let (state, sid) = setup(&url).await;
+        let get = |path: &str| {
+            let (state, sid) = (&state, sid.clone());
+            let path = path.to_string();
+            async move {
+                let resp = app(state.clone())
+                    .oneshot(auth_req(
+                        Method::GET,
+                        &format!("{BASE}/freshapi/reader/api/0/{path}"),
+                        "",
+                        &sid,
+                    ))
+                    .await
+                    .expect("response");
+                assert_eq!(resp.status(), StatusCode::OK, "{path}");
+                json_body(resp).await
+            }
+        };
 
-            // reading-list: the 8 unread fixture articles, hex ids, the
-            // GR shape (origin/summary/categories), continuation at n<8.
-            let v = get("stream/contents/user/-/state/com.google/reading-list?n=3").await;
-            assert_eq!(v["id"], "user/-/state/com.google/reading-list");
-            let items = v["items"].as_array().unwrap();
-            assert_eq!(items.len(), 3);
-            assert_eq!(v["continuation"], "3");
-            let first = &items[0];
-            let id = first["id"].as_str().unwrap();
-            assert!(id.starts_with("tag:google.com,2005:reader/item/"), "{id}");
-            let hex = &id["tag:google.com,2005:reader/item/".len()..];
-            // `dec2hex`: 16 zero-padded hex chars.
-            assert_eq!(hex.len(), 16, "{id}");
-            let n: i64 = i64::from_str_radix(hex, 16).unwrap();
-            assert!((1..=11).contains(&n), "fixture id: {n}");
-            assert_eq!(first["crawlTimeMsec"], format!("{}000", first["published"]));
-            assert_eq!(
-                first["timestampUsec"],
-                format!("{}000000", first["published"])
-            );
+        // reading-list: the 8 unread fixture articles, hex ids, the
+        // GR shape (origin/summary/categories), continuation at n<8.
+        let v = get("stream/contents/user/-/state/com.google/reading-list?n=3").await;
+        assert_eq!(v["id"], "user/-/state/com.google/reading-list");
+        let items = v["items"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        assert_eq!(v["continuation"], "3");
+        let first = &items[0];
+        let id = first["id"].as_str().unwrap();
+        assert!(id.starts_with("tag:google.com,2005:reader/item/"), "{id}");
+        let hex = &id["tag:google.com,2005:reader/item/".len()..];
+        // `dec2hex`: 16 zero-padded hex chars.
+        assert_eq!(hex.len(), 16, "{id}");
+        let n: i64 = i64::from_str_radix(hex, 16).unwrap();
+        assert!((1..=11).contains(&n), "fixture id: {n}");
+        assert_eq!(first["crawlTimeMsec"], format!("{}000", first["published"]));
+        assert_eq!(
+            first["timestampUsec"],
+            format!("{}000000", first["published"])
+        );
+        assert!(
+            first["categories"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|c| c == "user/-/state/com.google/reading-list")
+        );
+        assert!(
+            first["origin"]["streamId"]
+                .as_str()
+                .unwrap()
+                .starts_with("feed/")
+        );
+        assert!(first["summary"]["content"].as_str().unwrap().contains('<'));
+        assert!(first["origin"]["htmlUrl"].as_str().is_some());
+
+        // starred: view_mode marked → the 3 marked fixture articles.
+        let v = get("stream/contents/user/-/state/com.google/starred").await;
+        assert_eq!(v["id"], "user/-/state/com.google/starred");
+        let items = v["items"].as_array().unwrap();
+        assert_eq!(items.len(), 3);
+        for it in items {
             assert!(
-                first["categories"]
+                it["categories"]
                     .as_array()
                     .unwrap()
                     .iter()
-                    .any(|c| c == "user/-/state/com.google/reading-list")
+                    .any(|c| c == "user/-/state/com.google/starred")
             );
-            assert!(
-                first["origin"]["streamId"]
-                    .as_str()
-                    .unwrap()
-                    .starts_with("feed/")
-            );
-            assert!(first["summary"]["content"].as_str().unwrap().contains('<'));
-            assert!(first["origin"]["htmlUrl"].as_str().is_some());
+        }
 
-            // starred: view_mode marked → the 3 marked fixture articles.
-            let v = get("stream/contents/user/-/state/com.google/starred").await;
-            assert_eq!(v["id"], "user/-/state/com.google/starred");
-            let items = v["items"].as_array().unwrap();
-            assert_eq!(items.len(), 3);
-            for it in items {
-                assert!(
-                    it["categories"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|c| c == "user/-/state/com.google/starred")
-                );
-            }
+        // feed/1: the 2 unread HN articles (3 is read).
+        let v = get("stream/contents/feed/1").await;
+        assert_eq!(v["id"], "feed/1");
+        let items = v["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        for it in items {
+            assert_eq!(it["origin"]["streamId"], "feed/1");
+        }
+        // feed/1 by URL.
+        let v = get("stream/contents/feed/https%3A%2F%2Fhnrss.org%2Ffrontpage").await;
+        assert_eq!(v["items"].as_array().unwrap().len(), 2);
 
-            // feed/1: the 2 unread HN articles (3 is read).
-            let v = get("stream/contents/feed/1").await;
-            assert_eq!(v["id"], "feed/1");
-            let items = v["items"].as_array().unwrap();
-            assert_eq!(items.len(), 2);
-            for it in items {
-                assert_eq!(it["origin"]["streamId"], "feed/1");
-            }
-            // feed/1 by URL.
-            let v = get("stream/contents/feed/https%3A%2F%2Fhnrss.org%2Ffrontpage").await;
-            assert_eq!(v["items"].as_array().unwrap().len(), 2);
+        // unknown numeric feed id: an empty stream, no continuation
+        // (`count` is left at 20 → `totalFetched == count` is false).
+        let v = get("stream/contents/feed/999").await;
+        assert_eq!(v["items"].as_array().unwrap().len(), 0);
+        assert!(v.get("continuation").is_none());
 
-            // unknown numeric feed id: an empty stream, no continuation
-            // (`count` is left at 20 → `totalFetched == count` is false).
-            let v = get("stream/contents/feed/999").await;
-            assert_eq!(v["items"].as_array().unwrap().len(), 0);
-            assert!(v.get("continuation").is_none());
+        // unknown feed URL: `count = 0` → `totalFetched == count` → an
+        // empty stream with a continuation.
+        let v = get("stream/contents/feed/no-such-feed.example").await;
+        assert_eq!(v["items"].as_array().unwrap().len(), 0);
+        assert_eq!(v["continuation"].as_str(), Some("0"));
 
-            // unknown feed URL: `count = 0` → `totalFetched == count` → an
-            // empty stream with a continuation.
-            let v = get("stream/contents/feed/no-such-feed.example").await;
-            assert_eq!(v["items"].as_array().unwrap().len(), 0);
-            assert_eq!(v["continuation"].as_str(), Some("0"));
+        // category: Technology → feeds 1-3 → 6 unread.
+        let v = get("stream/contents/user/-/label/Technology").await;
+        let items = v["items"].as_array().unwrap();
+        assert_eq!(items.len(), 6);
 
-            // category: Technology → feeds 1-3 → 6 unread.
-            let v = get("stream/contents/user/-/label/Technology").await;
-            let items = v["items"].as_array().unwrap();
-            assert_eq!(items.len(), 6);
+        // label (empty in the fixtures): 0 items, not an error.
+        let v = get("stream/contents/user/-/label/test-label-1").await;
+        assert_eq!(v["items"].as_array().unwrap().len(), 0);
+        assert!(v.get("continuation").is_none());
 
-            // label (empty in the fixtures): 0 items, not an error.
-            let v = get("stream/contents/user/-/label/test-label-1").await;
-            assert_eq!(v["items"].as_array().unwrap().len(), 0);
-            assert!(v.get("continuation").is_none());
-
-            // article 1 carries its two enclosures: the reference emits
-            // the raw duration when `intval()` != 0 — "05:30" stays the
-            // string "05:30" (not 5); the image's 0 → no length key.
-            let v = get("stream/contents/feed/1?n=10").await;
-            let items = v["items"].as_array().unwrap();
-            let with_enc = items
-                .iter()
-                .find(|it| it["id"].as_str().map(|i| i.ends_with("1")).unwrap_or(false));
-            let enc = with_enc.unwrap()["enclosure"].as_array().unwrap();
-            assert_eq!(enc.len(), 2);
-            assert_eq!(enc[0]["type"], "video/mp4");
-            assert_eq!(enc[0]["length"], "05:30");
-            assert_eq!(enc[1]["type"], "image/jpeg");
-            assert!(enc[1].get("length").is_none());
-            Ok(())
-        })
+        // article 1 carries its two enclosures: the reference emits
+        // the raw duration when `intval()` != 0 — "05:30" stays the
+        // string "05:30" (not 5); the image's 0 → no length key.
+        let v = get("stream/contents/feed/1?n=10").await;
+        let items = v["items"].as_array().unwrap();
+        let with_enc = items
+            .iter()
+            .find(|it| it["id"].as_str().map(|i| i.ends_with("1")).unwrap_or(false));
+        let enc = with_enc.unwrap()["enclosure"].as_array().unwrap();
+        assert_eq!(enc.len(), 2);
+        assert_eq!(enc[0]["type"], "video/mp4");
+        assert_eq!(enc[0]["length"], "05:30");
+        assert_eq!(enc[1]["type"], "image/jpeg");
+        assert!(enc[1].get("length").is_none());
+        Ok(())
     })
     .await
     .unwrap();
@@ -538,80 +527,78 @@ async fn test_stream_contents_scopes() {
 
 #[tokio::test]
 async fn test_stream_contents_ot() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sid) = setup(&url).await;
-            let get = |path: &str| {
-                let (state, sid) = (&state, sid.clone());
-                let path = path.to_string();
-                Box::pin(async move {
-                    let resp = app(state.clone())
-                        .oneshot(auth_req(
-                            Method::GET,
-                            &format!("{BASE}/freshapi/reader/api/0/{path}"),
-                            "",
-                            &sid,
-                        ))
-                        .await
-                        .expect("response");
-                    assert_eq!(resp.status(), StatusCode::OK, "{path}");
-                    json_body(resp).await
-                })
-            };
-
-            // `ot` is the greader protocol's delta knob: "the timestamp of
-            // the oldest item that you're interested in". The filter is on
-            // `date_entered` (crawl time), so backdated items fetched after
-            // `ot` are still returned.
-            // Fixture date_entered: 1: 05-25 10:00, 2: 05-25 09:30,
-            // 3: 05-24 18:00, 4: 05-25 08:00, 5: 05-24 14:00,
-            // 6: 05-24 11:00, 7: 05-25 07:00, 8: 05-24 16:00,
-            // 9: 05-25 06:00, 10: 05-24 12:00, 11: 05-23 15:00 (all 2026 UTC).
-
-            // Baseline: all 8 unread.
-            let v = get("stream/contents/user/-/state/com.google/reading-list").await;
-            assert_eq!(v["items"].as_array().unwrap().len(), 8);
-
-            // ot = 2026-05-24 18:00 UTC (1779645600): eligible entries
-            // 1, 2, 3, 4, 7, 9 (>= boundary, article 3 included); unread
-            // of those: 1, 2, 4, 7, 9.
-            let v = get("stream/contents/user/-/state/com.google/reading-list?ot=1779645600").await;
-            let items = v["items"].as_array().unwrap();
-            assert_eq!(items.len(), 5, "{v}");
-            let ids: Vec<i64> = items
-                .iter()
-                .map(|it| {
-                    let hex = it["id"]
-                        .as_str()
-                        .unwrap()
-                        .strip_prefix("tag:google.com,2005:reader/item/")
-                        .unwrap();
-                    i64::from_str_radix(hex, 16).unwrap()
-                })
-                .collect();
-            assert_eq!(ids.len(), 5);
-            for n in [1, 2, 4, 7, 9] {
-                assert!(ids.contains(&n), "{n} missing: {ids:?}");
+    with_test_db(|url| async move {
+        let (state, sid) = setup(&url).await;
+        let get = |path: &str| {
+            let (state, sid) = (&state, sid.clone());
+            let path = path.to_string();
+            async move {
+                let resp = app(state.clone())
+                    .oneshot(auth_req(
+                        Method::GET,
+                        &format!("{BASE}/freshapi/reader/api/0/{path}"),
+                        "",
+                        &sid,
+                    ))
+                    .await
+                    .expect("response");
+                assert_eq!(resp.status(), StatusCode::OK, "{path}");
+                json_body(resp).await
             }
+        };
 
-            // ot beyond every fixture: empty stream, no continuation.
-            let v = get("stream/contents/user/-/state/com.google/reading-list?ot=1779761600").await;
-            assert_eq!(v["items"].as_array().unwrap().len(), 0);
-            assert!(v.get("continuation").is_none());
+        // `ot` is the greader protocol's delta knob: "the timestamp of
+        // the oldest item that you're interested in". The filter is on
+        // `date_entered` (crawl time), so backdated items fetched after
+        // `ot` are still returned.
+        // Fixture date_entered: 1: 05-25 10:00, 2: 05-25 09:30,
+        // 3: 05-24 18:00, 4: 05-25 08:00, 5: 05-24 14:00,
+        // 6: 05-24 11:00, 7: 05-25 07:00, 8: 05-24 16:00,
+        // 9: 05-25 06:00, 10: 05-24 12:00, 11: 05-23 15:00 (all 2026 UTC).
 
-            // Same knob on the starred scope (view_mode marked): starred
-            // 3 (05-24 18:00, boundary), 8 (05-24 16:00), 11 (05-23) →
-            // only 3 survives the filter.
-            let v = get("stream/contents/user/-/state/com.google/starred?ot=1779645600").await;
-            let items = v["items"].as_array().unwrap();
-            assert_eq!(items.len(), 1, "{v}");
-            assert!(items[0]["id"].as_str().unwrap().ends_with("03"));
+        // Baseline: all 8 unread.
+        let v = get("stream/contents/user/-/state/com.google/reading-list").await;
+        assert_eq!(v["items"].as_array().unwrap().len(), 8);
 
-            // ot=0 (absent-equivalent): unfiltered.
-            let v = get("stream/contents/user/-/state/com.google/reading-list?ot=0").await;
-            assert_eq!(v["items"].as_array().unwrap().len(), 8);
-            Ok(())
-        })
+        // ot = 2026-05-24 18:00 UTC (1779645600): eligible entries
+        // 1, 2, 3, 4, 7, 9 (>= boundary, article 3 included); unread
+        // of those: 1, 2, 4, 7, 9.
+        let v = get("stream/contents/user/-/state/com.google/reading-list?ot=1779645600").await;
+        let items = v["items"].as_array().unwrap();
+        assert_eq!(items.len(), 5, "{v}");
+        let ids: Vec<i64> = items
+            .iter()
+            .map(|it| {
+                let hex = it["id"]
+                    .as_str()
+                    .unwrap()
+                    .strip_prefix("tag:google.com,2005:reader/item/")
+                    .unwrap();
+                i64::from_str_radix(hex, 16).unwrap()
+            })
+            .collect();
+        assert_eq!(ids.len(), 5);
+        for n in [1, 2, 4, 7, 9] {
+            assert!(ids.contains(&n), "{n} missing: {ids:?}");
+        }
+
+        // ot beyond every fixture: empty stream, no continuation.
+        let v = get("stream/contents/user/-/state/com.google/reading-list?ot=1779761600").await;
+        assert_eq!(v["items"].as_array().unwrap().len(), 0);
+        assert!(v.get("continuation").is_none());
+
+        // Same knob on the starred scope (view_mode marked): starred
+        // 3 (05-24 18:00, boundary), 8 (05-24 16:00), 11 (05-23) →
+        // only 3 survives the filter.
+        let v = get("stream/contents/user/-/state/com.google/starred?ot=1779645600").await;
+        let items = v["items"].as_array().unwrap();
+        assert_eq!(items.len(), 1, "{v}");
+        assert!(items[0]["id"].as_str().unwrap().ends_with("03"));
+
+        // ot=0 (absent-equivalent): unfiltered.
+        let v = get("stream/contents/user/-/state/com.google/reading-list?ot=0").await;
+        assert_eq!(v["items"].as_array().unwrap().len(), 8);
+        Ok(())
     })
     .await
     .unwrap();
@@ -619,8 +606,7 @@ async fn test_stream_contents_ot() {
 
 #[tokio::test]
 async fn test_stream_items_ids() {
-    with_test_db(|url| {
-        Box::pin(async move {
+    with_test_db(|url| async move {
             let (state, sid) = setup(&url).await;
 
             // reading-list: 8 ids (decimal strings), n=3 → continuation.
@@ -692,46 +678,44 @@ async fn test_stream_items_ids() {
             let v = json_body(resp).await;
             assert!(v["itemRefs"].as_array().unwrap().is_empty());
             Ok(())
-        })
-    })
+        }
+    )
     .await
     .unwrap();
 }
 
 #[tokio::test]
 async fn test_stream_items_contents() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sid) = setup(&url).await;
+    with_test_db(|url| async move {
+        let (state, sid) = setup(&url).await;
 
-            // FeedMe: explicit ids in the POST body (the reference's
-            // `multiplePosts` reads `php://input`), the feed's category
-            // added.
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::POST,
-                    &format!("{BASE}/freshapi/reader/api/0/stream/items/contents"),
-                    "i=tag%3Agoogle.com%2C2005%3Areader%2Fitem%2F1&i=2",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            let v = json_body(resp).await;
-            assert_eq!(v["id"], "user/-/state/com.google/reading-list");
-            let items = v["items"].as_array().unwrap();
-            assert_eq!(items.len(), 2);
-            for it in items {
-                assert!(
-                    it["categories"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|c| c == "user/-/label/Technology")
-                );
-            }
-            Ok(())
-        })
+        // FeedMe: explicit ids in the POST body (the reference's
+        // `multiplePosts` reads `php://input`), the feed's category
+        // added.
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::POST,
+                &format!("{BASE}/freshapi/reader/api/0/stream/items/contents"),
+                "i=tag%3Agoogle.com%2C2005%3Areader%2Fitem%2F1&i=2",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let v = json_body(resp).await;
+        assert_eq!(v["id"], "user/-/state/com.google/reading-list");
+        let items = v["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        for it in items {
+            assert!(
+                it["categories"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|c| c == "user/-/label/Technology")
+            );
+        }
+        Ok(())
     })
     .await
     .unwrap();
@@ -739,13 +723,12 @@ async fn test_stream_items_contents() {
 
 #[tokio::test]
 async fn test_edit_tag() {
-    with_test_db(|url| {
-        Box::pin(async move {
+    with_test_db(|url| async move {
             let (state, sid) = setup(&url).await;
             let post = |body: &str| {
                 let (state, sid) = (&state, sid.clone());
                 let body = body.to_string();
-                Box::pin(async move {
+                async move {
                     let resp = app(state.clone())
                         .oneshot(auth_req(
                             Method::POST,
@@ -756,7 +739,7 @@ async fn test_edit_tag() {
                         .await
                         .expect("response");
                     (resp.status(), text(resp).await)
-                })
+                }
             };
 
             // Mark article 1 read (hex id).
@@ -831,93 +814,91 @@ async fn test_edit_tag() {
             .unwrap();
             assert_eq!(label_rows, 0);
             Ok(())
-        })
-    })
+        }
+    )
     .await
     .unwrap();
 }
 
 #[tokio::test]
 async fn test_unread_count_and_tag_list() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sid) = setup(&url).await;
+    with_test_db(|url| async move {
+        let (state, sid) = setup(&url).await;
 
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::GET,
-                    &format!("{BASE}/freshapi/reader/api/0/unread-count?output=json"),
-                    "",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            let v = json_body(resp).await;
-            assert_eq!(v["max"], 8); // 8 unread fixture articles
-            let ids: Vec<&str> = v["unreadcounts"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|c| c["id"].as_str().unwrap())
-                .collect();
-            assert!(ids.contains(&"user/-/state/com.google/reading-list"));
-            assert!(ids.contains(&"feed/1"));
-            assert!(ids.contains(&"user/-/label/Technology"));
-            assert!(ids.contains(&"user/-/label/Science & Nature"));
-            assert!(ids.contains(&"user/-/label/Uncategorized"));
-            assert!(!ids.contains(&"user/-/label/Special"));
-            assert!(!ids.contains(&"user/-/label/Labels"));
-            // 16-digit usec timestamps.
-            for c in v["unreadcounts"].as_array().unwrap() {
-                let ts = c["newestItemTimestampUsec"].as_str().unwrap();
-                assert_eq!(ts.len(), 16, "{ts}");
-            }
-            // `output` gate.
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::GET,
-                    &format!("{BASE}/freshapi/reader/api/0/unread-count"),
-                    "",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::NOT_IMPLEMENTED);
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::GET,
+                &format!("{BASE}/freshapi/reader/api/0/unread-count?output=json"),
+                "",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let v = json_body(resp).await;
+        assert_eq!(v["max"], 8); // 8 unread fixture articles
+        let ids: Vec<&str> = v["unreadcounts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["id"].as_str().unwrap())
+            .collect();
+        assert!(ids.contains(&"user/-/state/com.google/reading-list"));
+        assert!(ids.contains(&"feed/1"));
+        assert!(ids.contains(&"user/-/label/Technology"));
+        assert!(ids.contains(&"user/-/label/Science & Nature"));
+        assert!(ids.contains(&"user/-/label/Uncategorized"));
+        assert!(!ids.contains(&"user/-/label/Special"));
+        assert!(!ids.contains(&"user/-/label/Labels"));
+        // 16-digit usec timestamps.
+        for c in v["unreadcounts"].as_array().unwrap() {
+            let ts = c["newestItemTimestampUsec"].as_str().unwrap();
+            assert_eq!(ts.len(), 16, "{ts}");
+        }
+        // `output` gate.
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::GET,
+                &format!("{BASE}/freshapi/reader/api/0/unread-count"),
+                "",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::NOT_IMPLEMENTED);
 
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::GET,
-                    &format!("{BASE}/freshapi/reader/api/0/tag/list?output=json"),
-                    "",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            let v = json_body(resp).await;
-            let tags = v["tags"].as_array().unwrap();
-            let starred = tags
-                .iter()
-                .find(|t| t["id"] == "user/-/state/com.google/starred");
-            assert!(starred.is_some());
-            let folders: Vec<&str> = tags
-                .iter()
-                .filter(|t| t["type"] == "folder")
-                .map(|t| t["id"].as_str().unwrap())
-                .collect();
-            assert!(folders.contains(&"user/-/label/Technology"));
-            assert!(folders.contains(&"user/-/label/Science & Nature"));
-            assert!(folders.contains(&"user/-/label/Uncategorized"));
-            let label_ids: Vec<&str> = tags
-                .iter()
-                .filter(|t| t["type"] == "tag")
-                .map(|t| t["id"].as_str().unwrap())
-                .collect();
-            assert!(label_ids.contains(&"user/-/label/test-label-1"));
-            assert!(label_ids.contains(&"user/-/label/test-label-2"));
-            Ok(())
-        })
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::GET,
+                &format!("{BASE}/freshapi/reader/api/0/tag/list?output=json"),
+                "",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let v = json_body(resp).await;
+        let tags = v["tags"].as_array().unwrap();
+        let starred = tags
+            .iter()
+            .find(|t| t["id"] == "user/-/state/com.google/starred");
+        assert!(starred.is_some());
+        let folders: Vec<&str> = tags
+            .iter()
+            .filter(|t| t["type"] == "folder")
+            .map(|t| t["id"].as_str().unwrap())
+            .collect();
+        assert!(folders.contains(&"user/-/label/Technology"));
+        assert!(folders.contains(&"user/-/label/Science & Nature"));
+        assert!(folders.contains(&"user/-/label/Uncategorized"));
+        let label_ids: Vec<&str> = tags
+            .iter()
+            .filter(|t| t["type"] == "tag")
+            .map(|t| t["id"].as_str().unwrap())
+            .collect();
+        assert!(label_ids.contains(&"user/-/label/test-label-1"));
+        assert!(label_ids.contains(&"user/-/label/test-label-2"));
+        Ok(())
     })
     .await
     .unwrap();
@@ -941,58 +922,56 @@ fn mock_feed_server() -> common::MockServer {
 /// per-feed category label (cat 1/2), the icon URL, url/htmlUrl.
 #[tokio::test]
 async fn test_subscription_list() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sid) = setup(&url).await;
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::GET,
-                    &format!("{BASE}/freshapi/reader/api/0/subscription/list?output=json"),
-                    "",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            let v = json_body(resp).await;
-            let subs = v["subscriptions"].as_array().unwrap();
-            assert_eq!(subs.len(), 4);
-            // ORDER BY title
-            let titles: Vec<&str> = subs.iter().map(|s| s["title"].as_str().unwrap()).collect();
-            assert_eq!(
-                titles,
-                vec![
-                    "Ars Technica",
-                    "Hacker News",
-                    "MIT Tech Review",
-                    "The Register"
-                ]
-            );
-            let hn = &subs[1];
-            assert_eq!(hn["id"], "feed/1");
-            assert_eq!(hn["categories"][0]["id"], "user/-/label/Technology");
-            assert_eq!(hn["categories"][0]["label"], "Technology");
-            assert_eq!(hn["url"], "https://hnrss.org/frontpage");
-            assert_eq!(hn["htmlUrl"], "https://news.ycombinator.com");
-            assert!(
-                hn["iconUrl"]
-                    .as_str()
-                    .unwrap()
-                    .ends_with("/public.php?op=feed_icon&id=1.ico")
-            );
-            // `output` must be json
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::GET,
-                    &format!("{BASE}/freshapi/reader/api/0/subscription/list"),
-                    "",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::NOT_IMPLEMENTED);
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let (state, sid) = setup(&url).await;
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::GET,
+                &format!("{BASE}/freshapi/reader/api/0/subscription/list?output=json"),
+                "",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let v = json_body(resp).await;
+        let subs = v["subscriptions"].as_array().unwrap();
+        assert_eq!(subs.len(), 4);
+        // ORDER BY title
+        let titles: Vec<&str> = subs.iter().map(|s| s["title"].as_str().unwrap()).collect();
+        assert_eq!(
+            titles,
+            vec![
+                "Ars Technica",
+                "Hacker News",
+                "MIT Tech Review",
+                "The Register"
+            ]
+        );
+        let hn = &subs[1];
+        assert_eq!(hn["id"], "feed/1");
+        assert_eq!(hn["categories"][0]["id"], "user/-/label/Technology");
+        assert_eq!(hn["categories"][0]["label"], "Technology");
+        assert_eq!(hn["url"], "https://hnrss.org/frontpage");
+        assert_eq!(hn["htmlUrl"], "https://news.ycombinator.com");
+        assert!(
+            hn["iconUrl"]
+                .as_str()
+                .unwrap()
+                .ends_with("/public.php?op=feed_icon&id=1.ico")
+        );
+        // `output` must be json
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::GET,
+                &format!("{BASE}/freshapi/reader/api/0/subscription/list"),
+                "",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::NOT_IMPLEMENTED);
+        Ok(())
     })
     .await
     .unwrap();
@@ -1002,13 +981,12 @@ async fn test_subscription_list() {
 /// new `a=`, rename (`t=`), and the double `feed/` prefix.
 #[tokio::test]
 async fn test_subscription_edit() {
-    with_test_db(|url| {
-        Box::pin(async move {
+    with_test_db(|url| async move {
             let (state, sid) = setup(&url).await;
             let post = |body: &str| {
                 let (state, sid) = (&state, sid.clone());
                 let body = body.to_string();
-                Box::pin(async move {
+                async move {
                     let resp = app(state.clone())
                         .oneshot(auth_req(
                             Method::POST,
@@ -1020,18 +998,18 @@ async fn test_subscription_edit() {
                         .expect("response");
                     assert_eq!(resp.status(), StatusCode::OK, "{body}");
                     text(resp).await
-                })
+                }
             };
             let cat_of = |feed: i32| {
                 let state = &state;
-                Box::pin(async move {
+                async move {
                     sqlx::query_scalar("SELECT cat_id FROM ttrss_feeds WHERE id = $1")
                         .bind(feed)
                         .fetch_optional(state.db.pool())
                         .await
                         .unwrap()
                         .flatten()
-                })
+                }
             };
 
             // move feed 4: Science & Nature -> Technology (r + a)
@@ -1112,8 +1090,8 @@ async fn test_subscription_edit() {
                 .expect("response");
             assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
             Ok(())
-        })
-    })
+        }
+    )
     .await
     .unwrap();
 }
@@ -1122,92 +1100,89 @@ async fn test_subscription_edit() {
 /// and `subscription/quickadd` (success + an invalid URL).
 #[tokio::test]
 async fn test_subscription_subscribe_unsubscribe_quickadd() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sid) = setup(&url).await;
-            let mock = mock_feed_server();
-            let feed_url = mock.url("/feed.xml");
+    with_test_db(|url| async move {
+        let (state, sid) = setup(&url).await;
+        let mock = mock_feed_server();
+        let feed_url = mock.url("/feed.xml");
 
-            // subscribe (s=feed/<url>, the reference's wire form)
-            let body = format!("s=feed/{feed_url}&ac=subscribe");
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::POST,
-                    &format!("{BASE}/freshapi/reader/api/0/subscription/edit"),
-                    &body,
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            assert_eq!(text(resp).await, "OK");
-            let new_id: i32 = sqlx::query_scalar("SELECT id FROM ttrss_feeds WHERE feed_url = $1")
-                .bind(&feed_url)
-                .fetch_one(state.db.pool())
-                .await
-                .unwrap();
+        // subscribe (s=feed/<url>, the reference's wire form)
+        let body = format!("s=feed/{feed_url}&ac=subscribe");
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::POST,
+                &format!("{BASE}/freshapi/reader/api/0/subscription/edit"),
+                &body,
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(text(resp).await, "OK");
+        let new_id: i32 = sqlx::query_scalar("SELECT id FROM ttrss_feeds WHERE feed_url = $1")
+            .bind(&feed_url)
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap();
 
-            // quickadd (success)
-            let body = format!("quickadd={}", mock.url("/feed2.xml"));
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::POST,
-                    &format!("{BASE}/freshapi/reader/api/0/subscription/quickadd"),
-                    &body,
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            let v: Value = json_body(resp).await;
-            assert_eq!(v["numResults"], 1);
-            assert_eq!(
-                v["streamId"],
-                format!("feed/{}", {
-                    let id: i32 =
-                        sqlx::query_scalar("SELECT id FROM ttrss_feeds WHERE feed_url = $1")
-                            .bind(mock.url("/feed2.xml"))
-                            .fetch_one(state.db.pool())
-                            .await
-                            .unwrap();
-                    id
-                })
-            );
-            assert!(!v["streamName"].as_str().unwrap().is_empty());
+        // quickadd (success)
+        let body = format!("quickadd={}", mock.url("/feed2.xml"));
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::POST,
+                &format!("{BASE}/freshapi/reader/api/0/subscription/quickadd"),
+                &body,
+                &sid,
+            ))
+            .await
+            .expect("response");
+        let v: Value = json_body(resp).await;
+        assert_eq!(v["numResults"], 1);
+        assert_eq!(
+            v["streamId"],
+            format!("feed/{}", {
+                let id: i32 = sqlx::query_scalar("SELECT id FROM ttrss_feeds WHERE feed_url = $1")
+                    .bind(mock.url("/feed2.xml"))
+                    .fetch_one(state.db.pool())
+                    .await
+                    .unwrap();
+                id
+            })
+        );
+        assert!(!v["streamName"].as_str().unwrap().is_empty());
 
-            // quickadd (unfetchable URL -> numResults 0 + error)
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::POST,
-                    &format!("{BASE}/freshapi/reader/api/0/subscription/quickadd"),
-                    "quickadd=not-a-url",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            let v = json_body(resp).await;
-            assert_eq!(v["numResults"], 0);
-            assert!(v["error"].as_str().unwrap().contains("Failed to add feed"));
+        // quickadd (unfetchable URL -> numResults 0 + error)
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::POST,
+                &format!("{BASE}/freshapi/reader/api/0/subscription/quickadd"),
+                "quickadd=not-a-url",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        let v = json_body(resp).await;
+        assert_eq!(v["numResults"], 0);
+        assert!(v["error"].as_str().unwrap().contains("Failed to add feed"));
 
-            // unsubscribe
-            let body = format!("s=feed/{new_id}&ac=unsubscribe");
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::POST,
-                    &format!("{BASE}/freshapi/reader/api/0/subscription/edit"),
-                    &body,
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            let gone: i64 = sqlx::query_scalar("SELECT count(*) FROM ttrss_feeds WHERE id = $1")
-                .bind(new_id)
-                .fetch_one(state.db.pool())
-                .await
-                .unwrap();
-            assert_eq!(gone, 0);
-            Ok(())
-        })
+        // unsubscribe
+        let body = format!("s=feed/{new_id}&ac=unsubscribe");
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::POST,
+                &format!("{BASE}/freshapi/reader/api/0/subscription/edit"),
+                &body,
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let gone: i64 = sqlx::query_scalar("SELECT count(*) FROM ttrss_feeds WHERE id = $1")
+            .bind(new_id)
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap();
+        assert_eq!(gone, 0);
+        Ok(())
     })
     .await
     .unwrap();
@@ -1217,33 +1192,32 @@ async fn test_subscription_subscribe_unsubscribe_quickadd() {
 /// an OPML body round-trips new feeds, GET is a 400, non-OPML bodies 400.
 #[tokio::test]
 async fn test_subscription_export_import() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sid) = setup(&url).await;
-            let mock = mock_feed_server();
+    with_test_db(|url| async move {
+        let (state, sid) = setup(&url).await;
+        let mock = mock_feed_server();
 
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::GET,
-                    &format!("{BASE}/freshapi/reader/api/0/subscription/export"),
-                    "",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            assert_eq!(
-                resp.headers().get("content-type").unwrap(),
-                "application/xml+opml"
-            );
-            let opml = text(resp).await;
-            assert!(opml.contains("<opml"));
-            assert!(opml.contains("Hacker News"));
-            assert!(opml.contains("https://hnrss.org/frontpage"));
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::GET,
+                &format!("{BASE}/freshapi/reader/api/0/subscription/export"),
+                "",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(
+            resp.headers().get("content-type").unwrap(),
+            "application/xml+opml"
+        );
+        let opml = text(resp).await;
+        assert!(opml.contains("<opml"));
+        assert!(opml.contains("Hacker News"));
+        assert!(opml.contains("https://hnrss.org/frontpage"));
 
-            // import: a new feed into a new category
-            let body = format!(
-                r#"<?xml version="1.0"?>
+        // import: a new feed into a new category
+        let body = format!(
+            r#"<?xml version="1.0"?>
                 <opml version="2.0">
                   <head><title>import</title></head>
                   <body>
@@ -1253,53 +1227,52 @@ async fn test_subscription_export_import() {
                     </outline>
                   </body>
                 </opml>"#,
-                u = mock.url("/feed3.xml")
-            );
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::POST,
-                    &format!("{BASE}/freshapi/reader/api/0/subscription/import"),
-                    &body,
-                    &sid,
-                ))
+            u = mock.url("/feed3.xml")
+        );
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::POST,
+                &format!("{BASE}/freshapi/reader/api/0/subscription/import"),
+                &body,
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        // DEV: bare `OK` (the FreshRSS/rssmonster write-endpoint
+        // convention), not the reference's log + "Done!".
+        assert_eq!(text(resp).await, "OK");
+        let imported: Option<i32> =
+            sqlx::query_scalar("SELECT id FROM ttrss_feeds WHERE feed_url = $1")
+                .bind(mock.url("/feed3.xml"))
+                .fetch_optional(state.db.pool())
                 .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            // DEV: bare `OK` (the FreshRSS/rssmonster write-endpoint
-            // convention), not the reference's log + "Done!".
-            assert_eq!(text(resp).await, "OK");
-            let imported: Option<i32> =
-                sqlx::query_scalar("SELECT id FROM ttrss_feeds WHERE feed_url = $1")
-                    .bind(mock.url("/feed3.xml"))
-                    .fetch_optional(state.db.pool())
-                    .await
-                    .unwrap()
-                    .flatten();
-            assert!(imported.is_some());
+                .unwrap()
+                .flatten();
+        assert!(imported.is_some());
 
-            // GET import -> 400; non-OPML body -> 400
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::GET,
-                    &format!("{BASE}/freshapi/reader/api/0/subscription/import"),
-                    "",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::POST,
-                    &format!("{BASE}/freshapi/reader/api/0/subscription/import"),
-                    "hello",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-            Ok(())
-        })
+        // GET import -> 400; non-OPML body -> 400
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::GET,
+                &format!("{BASE}/freshapi/reader/api/0/subscription/import"),
+                "",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::POST,
+                &format!("{BASE}/freshapi/reader/api/0/subscription/import"),
+                "hello",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+        Ok(())
     })
     .await
     .unwrap();
@@ -1309,89 +1282,85 @@ async fn test_subscription_export_import() {
 /// (a category is emptied of feeds and deleted; a label detaches articles).
 #[tokio::test]
 async fn test_rename_disable_tag() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sid) = setup(&url).await;
-            let post = |path: &str, body: &str| {
-                let (state, sid) = (&state, sid.clone());
-                let (path, body) = (path.to_string(), body.to_string());
-                Box::pin(async move {
-                    let resp = app(state.clone())
-                        .oneshot(auth_req(
-                            Method::POST,
-                            &format!("{BASE}/freshapi/reader/api/0/{path}"),
-                            &body,
-                            &sid,
-                        ))
-                        .await
-                        .expect("response");
-                    let status = resp.status();
-                    let body = text(resp).await;
-                    (status, body)
-                })
-            };
-
-            // rename a category
-            let (status, body) = post(
-                "rename-tag",
-                "s=user/-/label/Technology&dest=user/-/label/Tech",
-            )
-            .await;
-            assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
-            let title: Option<String> =
-                sqlx::query_scalar("SELECT title FROM ttrss_feed_categories WHERE id = 1")
-                    .fetch_optional(state.db.pool())
+    with_test_db(|url| async move {
+        let (state, sid) = setup(&url).await;
+        let post = |path: &str, body: &str| {
+            let (state, sid) = (&state, sid.clone());
+            let (path, body) = (path.to_string(), body.to_string());
+            async move {
+                let resp = app(state.clone())
+                    .oneshot(auth_req(
+                        Method::POST,
+                        &format!("{BASE}/freshapi/reader/api/0/{path}"),
+                        &body,
+                        &sid,
+                    ))
                     .await
-                    .unwrap()
-                    .flatten();
-            assert_eq!(title.as_deref(), Some("Tech"));
+                    .expect("response");
+                let status = resp.status();
+                let body = text(resp).await;
+                (status, body)
+            }
+        };
 
-            // rename a label
-            let (status, body) = post(
-                "rename-tag",
-                "s=user/-/label/test-label-1&dest=user/-/label/l1-renamed",
-            )
-            .await;
-            assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
-            let caption: String =
-                sqlx::query_scalar("SELECT caption FROM ttrss_labels2 WHERE id = 1")
-                    .fetch_one(state.db.pool())
-                    .await
-                    .unwrap();
-            assert_eq!(caption, "l1-renamed");
+        // rename a category
+        let (status, body) = post(
+            "rename-tag",
+            "s=user/-/label/Technology&dest=user/-/label/Tech",
+        )
+        .await;
+        assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
+        let title: Option<String> =
+            sqlx::query_scalar("SELECT title FROM ttrss_feed_categories WHERE id = 1")
+                .fetch_optional(state.db.pool())
+                .await
+                .unwrap()
+                .flatten();
+        assert_eq!(title.as_deref(), Some("Tech"));
 
-            // unknown tag -> 400
-            let (status, _) = post("rename-tag", "s=user/-/label/nope&dest=user/-/label/x").await;
-            assert_eq!(status, StatusCode::BAD_REQUEST);
+        // rename a label
+        let (status, body) = post(
+            "rename-tag",
+            "s=user/-/label/test-label-1&dest=user/-/label/l1-renamed",
+        )
+        .await;
+        assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
+        let caption: String = sqlx::query_scalar("SELECT caption FROM ttrss_labels2 WHERE id = 1")
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap();
+        assert_eq!(caption, "l1-renamed");
 
-            // disable the category: its 3 feeds go to uncategorized, the
-            // row is deleted
-            let (status, body) = post("disable-tag", "s=user/-/label/Tech").await;
-            assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
-            let cat_rows: i64 =
-                sqlx::query_scalar("SELECT count(*) FROM ttrss_feed_categories WHERE id = 1")
-                    .fetch_one(state.db.pool())
-                    .await
-                    .unwrap();
-            assert_eq!(cat_rows, 0);
-            let uncats: i64 =
-                sqlx::query_scalar("SELECT count(*) FROM ttrss_feeds WHERE cat_id IS NULL")
-                    .fetch_one(state.db.pool())
-                    .await
-                    .unwrap();
-            assert_eq!(uncats, 3); // feeds 1-3 moved (feed 4 stays in cat 2)
+        // unknown tag -> 400
+        let (status, _) = post("rename-tag", "s=user/-/label/nope&dest=user/-/label/x").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
 
-            // disable a label: article attachments + the row go
-            let (status, body) = post("disable-tag", "s=user/-/label/l1-renamed").await;
-            assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
-            let label_rows: i64 =
-                sqlx::query_scalar("SELECT count(*) FROM ttrss_labels2 WHERE id = 1")
-                    .fetch_one(state.db.pool())
-                    .await
-                    .unwrap();
-            assert_eq!(label_rows, 0);
-            Ok(())
-        })
+        // disable the category: its 3 feeds go to uncategorized, the
+        // row is deleted
+        let (status, body) = post("disable-tag", "s=user/-/label/Tech").await;
+        assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
+        let cat_rows: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM ttrss_feed_categories WHERE id = 1")
+                .fetch_one(state.db.pool())
+                .await
+                .unwrap();
+        assert_eq!(cat_rows, 0);
+        let uncats: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM ttrss_feeds WHERE cat_id IS NULL")
+                .fetch_one(state.db.pool())
+                .await
+                .unwrap();
+        assert_eq!(uncats, 3); // feeds 1-3 moved (feed 4 stays in cat 2)
+
+        // disable a label: article attachments + the row go
+        let (status, body) = post("disable-tag", "s=user/-/label/l1-renamed").await;
+        assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
+        let label_rows: i64 = sqlx::query_scalar("SELECT count(*) FROM ttrss_labels2 WHERE id = 1")
+            .fetch_one(state.db.pool())
+            .await
+            .unwrap();
+        assert_eq!(label_rows, 0);
+        Ok(())
     })
     .await
     .unwrap();
@@ -1401,126 +1370,123 @@ async fn test_rename_disable_tag() {
 /// cutoff, label scope, unknown stream -> 400.
 #[tokio::test]
 async fn test_mark_all_as_read() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sid) = setup(&url).await;
-            let unread = |feed: Option<i32>| {
-                let state = &state;
-                Box::pin(async move {
-                    if let Some(f) = feed {
-                        sqlx::query_scalar::<_, i64>(
-                            "SELECT count(*) FROM ttrss_user_entries WHERE unread AND feed_id = $1",
-                        )
-                        .bind(f)
-                        .fetch_one(state.db.pool())
-                        .await
-                        .unwrap()
-                    } else {
-                        sqlx::query_scalar::<_, i64>(
-                            "SELECT count(*) FROM ttrss_user_entries WHERE unread",
-                        )
-                        .fetch_one(state.db.pool())
-                        .await
-                        .unwrap()
-                    }
-                })
-            };
-
-            let post = |body: &str| {
-                let (state, sid) = (&state, sid.clone());
-                let body = body.to_string();
-                Box::pin(async move {
-                    let resp = app(state.clone())
-                        .oneshot(auth_req(
-                            Method::POST,
-                            &format!("{BASE}/freshapi/reader/api/0/mark-all-as-read"),
-                            &body,
-                            &sid,
-                        ))
-                        .await
-                        .expect("response");
-                    let status = resp.status();
-                    let body = text(resp).await;
-                    (status, body)
-                })
-            };
-
-            // feed 1: its 2 unread articles go read
-            assert_eq!(unread(Some(1)).await, 2);
-            let (status, body) = post("s=feed/1").await;
-            assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
-            assert_eq!(unread(Some(1)).await, 0);
-            let total = unread(None).await;
-            assert!(total > 0, "other feeds stay unread: {total}");
-
-            // reading-list: everything remaining goes read
-            let (status, body) = post("s=user/-/state/com.google/reading-list").await;
-            assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
-            assert_eq!(unread(None).await, 0);
-
-            // starred: mark the read state untouched (all read now) —
-            // restore one unread, then mark the starred stream (article 3
-            // is the only starred fixture article)
-            sqlx::query("UPDATE ttrss_user_entries SET unread = true WHERE ref_id = 3")
-                .execute(state.db.pool())
-                .await
-                .unwrap();
-            let (status, body) = post("s=user/-/state/com.google/starred").await;
-            assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
-            let starred_unread: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM ttrss_user_entries WHERE unread AND marked",
-            )
-            .fetch_one(state.db.pool())
-            .await
-            .unwrap();
-            assert_eq!(starred_unread, 0);
-            let remaining: i64 =
-                sqlx::query_scalar("SELECT count(*) FROM ttrss_user_entries WHERE unread")
+    with_test_db(|url| async move {
+        let (state, sid) = setup(&url).await;
+        let unread = |feed: Option<i32>| {
+            let state = &state;
+            async move {
+                if let Some(f) = feed {
+                    sqlx::query_scalar::<_, i64>(
+                        "SELECT count(*) FROM ttrss_user_entries WHERE unread AND feed_id = $1",
+                    )
+                    .bind(f)
                     .fetch_one(state.db.pool())
                     .await
-                    .unwrap();
-            assert_eq!(remaining, 0); // the restored article 3 was starred -> read
+                    .unwrap()
+                } else {
+                    sqlx::query_scalar::<_, i64>(
+                        "SELECT count(*) FROM ttrss_user_entries WHERE unread",
+                    )
+                    .fetch_one(state.db.pool())
+                    .await
+                    .unwrap()
+                }
+            }
+        };
 
-            // ts cutoff: restore feed 2 (3 unread, older fixture dates),
-            // a cutoff before all of them marks none; after all, marks all
-            sqlx::query("UPDATE ttrss_user_entries SET unread = true WHERE feed_id = 2")
-                .execute(state.db.pool())
-                .await
-                .unwrap();
-            let (status, body) = post("s=feed/2&ts=1").await;
-            assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
-            assert_eq!(unread(Some(2)).await, 3);
-            let (status, body) = post("s=feed/2&ts=4102444800000000").await;
-            assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
-            assert_eq!(unread(Some(2)).await, 0);
+        let post = |body: &str| {
+            let (state, sid) = (&state, sid.clone());
+            let body = body.to_string();
+            async move {
+                let resp = app(state.clone())
+                    .oneshot(auth_req(
+                        Method::POST,
+                        &format!("{BASE}/freshapi/reader/api/0/mark-all-as-read"),
+                        &body,
+                        &sid,
+                    ))
+                    .await
+                    .expect("response");
+                let status = resp.status();
+                let body = text(resp).await;
+                (status, body)
+            }
+        };
 
-            // label scope: attach a label to an unread article, mark it
-            sqlx::query("UPDATE ttrss_user_entries SET unread = true WHERE ref_id = 5")
-                .execute(state.db.pool())
-                .await
-                .unwrap();
-            sqlx::query("INSERT INTO ttrss_user_labels2 (label_id, article_id) VALUES ($1, 5)")
-                .bind(2)
-                .execute(state.db.pool())
-                .await
-                .unwrap();
-            let (status, body) = post("s=user/-/label/test-label-2").await;
-            assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
-            let five_unread: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM ttrss_user_entries WHERE unread AND ref_id = 5",
-            )
-            .fetch_one(state.db.pool())
+        // feed 1: its 2 unread articles go read
+        assert_eq!(unread(Some(1)).await, 2);
+        let (status, body) = post("s=feed/1").await;
+        assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
+        assert_eq!(unread(Some(1)).await, 0);
+        let total = unread(None).await;
+        assert!(total > 0, "other feeds stay unread: {total}");
+
+        // reading-list: everything remaining goes read
+        let (status, body) = post("s=user/-/state/com.google/reading-list").await;
+        assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
+        assert_eq!(unread(None).await, 0);
+
+        // starred: mark the read state untouched (all read now) —
+        // restore one unread, then mark the starred stream (article 3
+        // is the only starred fixture article)
+        sqlx::query("UPDATE ttrss_user_entries SET unread = true WHERE ref_id = 3")
+            .execute(state.db.pool())
             .await
             .unwrap();
-            assert_eq!(five_unread, 0);
+        let (status, body) = post("s=user/-/state/com.google/starred").await;
+        assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
+        let starred_unread: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM ttrss_user_entries WHERE unread AND marked")
+                .fetch_one(state.db.pool())
+                .await
+                .unwrap();
+        assert_eq!(starred_unread, 0);
+        let remaining: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM ttrss_user_entries WHERE unread")
+                .fetch_one(state.db.pool())
+                .await
+                .unwrap();
+        assert_eq!(remaining, 0); // the restored article 3 was starred -> read
 
-            // unknown stream -> 400; non-numeric ts -> 400
-            let (status, _) = post("s=user/-/label/no-such-label").await;
-            assert_eq!(status, StatusCode::BAD_REQUEST);
-            let (status, _) = post("s=feed/1&ts=abc").await;
-            assert_eq!(status, StatusCode::BAD_REQUEST);
-            Ok(())
-        })
+        // ts cutoff: restore feed 2 (3 unread, older fixture dates),
+        // a cutoff before all of them marks none; after all, marks all
+        sqlx::query("UPDATE ttrss_user_entries SET unread = true WHERE feed_id = 2")
+            .execute(state.db.pool())
+            .await
+            .unwrap();
+        let (status, body) = post("s=feed/2&ts=1").await;
+        assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
+        assert_eq!(unread(Some(2)).await, 3);
+        let (status, body) = post("s=feed/2&ts=4102444800000000").await;
+        assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
+        assert_eq!(unread(Some(2)).await, 0);
+
+        // label scope: attach a label to an unread article, mark it
+        sqlx::query("UPDATE ttrss_user_entries SET unread = true WHERE ref_id = 5")
+            .execute(state.db.pool())
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO ttrss_user_labels2 (label_id, article_id) VALUES ($1, 5)")
+            .bind(2)
+            .execute(state.db.pool())
+            .await
+            .unwrap();
+        let (status, body) = post("s=user/-/label/test-label-2").await;
+        assert_eq!((status, body), (StatusCode::OK, "OK".to_string()));
+        let five_unread: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ttrss_user_entries WHERE unread AND ref_id = 5",
+        )
+        .fetch_one(state.db.pool())
+        .await
+        .unwrap();
+        assert_eq!(five_unread, 0);
+
+        // unknown stream -> 400; non-numeric ts -> 400
+        let (status, _) = post("s=user/-/label/no-such-label").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, _) = post("s=feed/1&ts=abc").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        Ok(())
     })
     .await
     .unwrap();
@@ -1531,86 +1497,84 @@ async fn test_mark_all_as_read() {
 /// the reference) still work.
 #[tokio::test]
 async fn test_readonly_gates() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            // Read-only from the first login: a level change after the
-            // fact would invalidate the session (access level is part of
-            // the per-request validation) -> 401, not 403.
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let mut state = AppState::new(common::test_config(), db);
-            state.plugins = Arc::new(PluginHost::startup(&all_plugin_factories()));
-            enable_freshapi(&state).await;
-            sqlx::query("UPDATE ttrss_users SET access_level = -1 WHERE id = 1")
-                .execute(state.db.pool())
-                .await
-                .unwrap();
-            let sid = client_login(&state, "admin", "password").await.sid;
-            let call = |method: Method, path: &str, body: &str| {
-                let (state, sid) = (&state, sid.clone());
-                let (path, body) = (path.to_string(), body.to_string());
-                Box::pin(async move {
-                    let resp = app(state.clone())
-                        .oneshot(auth_req(
-                            method,
-                            &format!("{BASE}/freshapi/reader/api/0/{path}"),
-                            &body,
-                            &sid,
-                        ))
-                        .await
-                        .expect("response");
-                    let status = resp.status();
-                    let body = text(resp).await;
-                    (status, body)
-                })
-            };
-            // the 403s
-            assert_eq!(
-                call(Method::POST, "subscription/import", "<opml></opml>").await,
-                (StatusCode::FORBIDDEN, "Forbidden!".to_string())
-            );
-            assert_eq!(
-                call(Method::POST, "subscription/edit", "s=feed/1&ac=edit&t=x").await,
-                (StatusCode::FORBIDDEN, "Forbidden!".to_string())
-            );
-            assert_eq!(
-                call(
-                    Method::POST,
-                    "subscription/quickadd",
-                    "quickadd=http://127.0.0.1:1/f"
-                )
-                .await,
-                (StatusCode::FORBIDDEN, "Forbidden!".to_string())
-            );
-            assert_eq!(
-                call(
-                    Method::POST,
-                    "rename-tag",
-                    "s=user/-/label/a&dest=user/-/label/b"
-                )
-                .await,
-                (StatusCode::FORBIDDEN, "Forbidden!".to_string())
-            );
-            assert_eq!(
-                call(Method::POST, "disable-tag", "s=user/-/label/a").await,
-                (StatusCode::FORBIDDEN, "Forbidden!".to_string())
-            );
-            // reads + mark-all-as-read are not gated
-            assert_eq!(
-                call(Method::GET, "subscription/list?output=json", "")
+    with_test_db(|url| async move {
+        // Read-only from the first login: a level change after the
+        // fact would invalidate the session (access level is part of
+        // the per-request validation) -> 401, not 403.
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let mut state = AppState::new(common::test_config(), db);
+        state.plugins = Arc::new(PluginHost::startup(&all_plugin_factories()));
+        enable_freshapi(&state).await;
+        sqlx::query("UPDATE ttrss_users SET access_level = -1 WHERE id = 1")
+            .execute(state.db.pool())
+            .await
+            .unwrap();
+        let sid = client_login(&state, "admin", "password").await.sid;
+        let call = |method: Method, path: &str, body: &str| {
+            let (state, sid) = (&state, sid.clone());
+            let (path, body) = (path.to_string(), body.to_string());
+            async move {
+                let resp = app(state.clone())
+                    .oneshot(auth_req(
+                        method,
+                        &format!("{BASE}/freshapi/reader/api/0/{path}"),
+                        &body,
+                        &sid,
+                    ))
                     .await
-                    .0,
-                StatusCode::OK
-            );
-            assert_eq!(
-                call(Method::GET, "subscription/export", "").await.0,
-                StatusCode::OK
-            );
-            assert_eq!(
-                call(Method::POST, "mark-all-as-read", "s=feed/1").await.0,
-                StatusCode::OK
-            );
-            Ok(())
-        })
+                    .expect("response");
+                let status = resp.status();
+                let body = text(resp).await;
+                (status, body)
+            }
+        };
+        // the 403s
+        assert_eq!(
+            call(Method::POST, "subscription/import", "<opml></opml>").await,
+            (StatusCode::FORBIDDEN, "Forbidden!".to_string())
+        );
+        assert_eq!(
+            call(Method::POST, "subscription/edit", "s=feed/1&ac=edit&t=x").await,
+            (StatusCode::FORBIDDEN, "Forbidden!".to_string())
+        );
+        assert_eq!(
+            call(
+                Method::POST,
+                "subscription/quickadd",
+                "quickadd=http://127.0.0.1:1/f"
+            )
+            .await,
+            (StatusCode::FORBIDDEN, "Forbidden!".to_string())
+        );
+        assert_eq!(
+            call(
+                Method::POST,
+                "rename-tag",
+                "s=user/-/label/a&dest=user/-/label/b"
+            )
+            .await,
+            (StatusCode::FORBIDDEN, "Forbidden!".to_string())
+        );
+        assert_eq!(
+            call(Method::POST, "disable-tag", "s=user/-/label/a").await,
+            (StatusCode::FORBIDDEN, "Forbidden!".to_string())
+        );
+        // reads + mark-all-as-read are not gated
+        assert_eq!(
+            call(Method::GET, "subscription/list?output=json", "")
+                .await
+                .0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            call(Method::GET, "subscription/export", "").await.0,
+            StatusCode::OK
+        );
+        assert_eq!(
+            call(Method::POST, "mark-all-as-read", "s=feed/1").await.0,
+            StatusCode::OK
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -1626,8 +1590,7 @@ async fn test_readonly_gates() {
 /// `api_getheadlines_params::test_headline_row_archived_article`.
 #[tokio::test]
 async fn test_stream_starred_archived_article() {
-    with_test_db(|url| {
-        Box::pin(async move {
+    with_test_db(|url| async move {
             let (state, sid) = setup(&url).await;
             sqlx::query(
                 "UPDATE ttrss_user_entries SET marked = true, feed_id = NULL
@@ -1672,8 +1635,8 @@ async fn test_stream_starred_archived_article() {
             assert_eq!(other["origin"]["streamId"], "feed/3");
             assert_eq!(other["origin"]["title"], "Ars Technica");
             Ok(())
-        })
-    })
+        }
+    )
     .await
     .unwrap();
 }
@@ -1685,31 +1648,29 @@ async fn test_stream_starred_archived_article() {
 /// `PATH_INFO` reaches the plugin — the dispatch does the same.
 #[tokio::test]
 async fn test_double_slash_path_news_flash() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sid) = setup(&url).await;
-            let resp = app(state.clone())
-                .oneshot(auth_req(
-                    Method::GET,
-                    &format!("{BASE}/freshapi/api/greader.php//reader/api/0/tag/list?output=json"),
-                    "",
-                    &sid,
-                ))
-                .await
-                .expect("response");
-            assert_eq!(
-                resp.status(),
-                StatusCode::OK,
-                "double-slash path must route"
-            );
-            let v = json_body(resp).await;
-            let tags = v["tags"].as_array().unwrap();
-            assert!(
-                tags.iter()
-                    .any(|t| t["id"] == "user/-/state/com.google/starred")
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let (state, sid) = setup(&url).await;
+        let resp = app(state.clone())
+            .oneshot(auth_req(
+                Method::GET,
+                &format!("{BASE}/freshapi/api/greader.php//reader/api/0/tag/list?output=json"),
+                "",
+                &sid,
+            ))
+            .await
+            .expect("response");
+        assert_eq!(
+            resp.status(),
+            StatusCode::OK,
+            "double-slash path must route"
+        );
+        let v = json_body(resp).await;
+        let tags = v["tags"].as_array().unwrap();
+        assert!(
+            tags.iter()
+                .any(|t| t["id"] == "user/-/state/com.google/starred")
+        );
+        Ok(())
     })
     .await
     .unwrap();

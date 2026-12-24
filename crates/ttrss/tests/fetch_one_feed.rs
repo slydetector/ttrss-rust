@@ -127,42 +127,40 @@ async fn entry_count(db: &Db, feed_id: i32) -> i64 {
 // ingested + the success metadata is stamped.
 #[tokio::test]
 async fn test_fetch_one_feed_success() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let cfg = common::test_config();
-            let mock = MockServer::new(vec![Canned {
-                status: 200,
-                reason: "OK",
-                headers: vec![("last-modified", "Sun, 06 Nov 1994 08:49:37 GMT".to_string())],
-                body: MOCK_FEED.as_bytes().to_vec(),
-            }]);
-            let uid = create_user(&db, 200, 0).await;
-            let feed_id = create_feed(&db, 200, uid, &mock.url("/feed")).await;
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let cfg = common::test_config();
+        let mock = MockServer::new(vec![Canned {
+            status: 200,
+            reason: "OK",
+            headers: vec![("last-modified", "Sun, 06 Nov 1994 08:49:37 GMT".to_string())],
+            body: MOCK_FEED.as_bytes().to_vec(),
+        }]);
+        let uid = create_user(&db, 200, 0).await;
+        let feed_id = create_feed(&db, 200, uid, &mock.url("/feed")).await;
 
-            let outcome = fetch_one_feed(
-                db.pool(),
-                &cfg,
-                Arc::new(no_plugins()),
-                feed_id,
-                &FeedUpdateFlags::default(),
-                None,
-            )
-            .await
-            .expect("fetch");
-            assert!(outcome.success, "expected success: {:?}", outcome.error);
-            assert_eq!(outcome.new_articles, 1);
-            assert!(last_successful_update_is_set(&db, feed_id).await);
-            assert_eq!(last_error(&db, feed_id).await, "");
-            assert!(last_unconditional_is_set(&db, feed_id).await);
-            assert_eq!(entry_count(&db, feed_id).await, 1);
-            // The `last_modified` is recorded (for the next conditional request).
-            assert_eq!(
-                last_modified(&db, feed_id).await,
-                "Sun, 06 Nov 1994 08:49:37 GMT"
-            );
-            Ok(())
-        })
+        let outcome = fetch_one_feed(
+            db.pool(),
+            &cfg,
+            Arc::new(no_plugins()),
+            feed_id,
+            &FeedUpdateFlags::default(),
+            None,
+        )
+        .await
+        .expect("fetch");
+        assert!(outcome.success, "expected success: {:?}", outcome.error);
+        assert_eq!(outcome.new_articles, 1);
+        assert!(last_successful_update_is_set(&db, feed_id).await);
+        assert_eq!(last_error(&db, feed_id).await, "");
+        assert!(last_unconditional_is_set(&db, feed_id).await);
+        assert_eq!(entry_count(&db, feed_id).await, 1);
+        // The `last_modified` is recorded (for the next conditional request).
+        assert_eq!(
+            last_modified(&db, feed_id).await,
+            "Sun, 06 Nov 1994 08:49:37 GMT"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -200,8 +198,7 @@ async fn set_default_search_language(db: &Db, uid: i32, lang: &str) {
 // config, so stemmed queries match (PHP parity).
 #[tokio::test]
 async fn test_fetch_one_feed_tsvector_uses_search_language_pref() {
-    with_test_db(|url| {
-        Box::pin(async move {
+    with_test_db(|url| async move {
             let db = common::make_db_from_url(&url).await.expect("test db");
             let cfg = common::test_config();
             const FEED: &str =
@@ -242,8 +239,8 @@ async fn test_fetch_one_feed_tsvector_uses_search_language_pref() {
             .expect("tsvector match count");
             assert_eq!(matched, 1, "entry must be vectorized with the pref's config");
             Ok(())
-        })
-    })
+        }
+    )
     .await
     .unwrap();
 }
@@ -252,7 +249,7 @@ async fn test_fetch_one_feed_tsvector_uses_search_language_pref() {
 // `last_unconditional` — the fetch was conditional).
 #[tokio::test]
 async fn test_fetch_one_feed_304() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let db = common::make_db_from_url(&url).await.expect("test db");
     let cfg = common::test_config();
     let mock = MockServer::new(vec![Canned {
@@ -288,60 +285,58 @@ async fn test_fetch_one_feed_304() {
     assert!(lu.is_some());
     assert_eq!(entry_count(&db, feed_id).await, 0);
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 // A 429 (too many requests): the feed is throttled (`last_updated` +
 // `last_successful_update` pushed into the future, `last_error` stamped).
 #[tokio::test]
 async fn test_fetch_one_feed_429() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let cfg = common::test_config();
-            let mock = MockServer::new(vec![Canned {
-                status: 429,
-                reason: "Too Many Requests",
-                headers: vec![],
-                body: Vec::new(),
-            }]);
-            let uid = create_user(&db, 202, 0).await;
-            let feed_id = create_feed(&db, 202, uid, &mock.url("/feed")).await;
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let cfg = common::test_config();
+        let mock = MockServer::new(vec![Canned {
+            status: 429,
+            reason: "Too Many Requests",
+            headers: vec![],
+            body: Vec::new(),
+        }]);
+        let uid = create_user(&db, 202, 0).await;
+        let feed_id = create_feed(&db, 202, uid, &mock.url("/feed")).await;
 
-            let outcome = fetch_one_feed(
-                db.pool(),
-                &cfg,
-                Arc::new(no_plugins()),
-                feed_id,
-                &FeedUpdateFlags::default(),
-                None,
-            )
-            .await
-            .expect("fetch");
-            assert!(!outcome.success, "expected a 429 to fail");
-            let err = outcome.error.expect("an error message");
-            assert!(
-                err.contains("throttled for"),
-                "expected a throttle message: {err}"
-            );
-            assert!(
-                err.contains("seconds"),
-                "expected a throttle message: {err}"
-            );
-            // The `last_error` is stamped.
-            assert_eq!(last_error(&db, feed_id).await, err);
-            // The `last_updated` is pushed into the future (the throttle interval).
-            let lu = last_updated(&db, feed_id).await;
-            assert!(
-                lu > chrono::Utc::now().naive_utc(),
-                "expected last_updated in the future (throttle), got {lu}"
-            );
-            // The `last_successful_update` is pushed into the future too.
-            assert!(last_successful_update_is_set(&db, feed_id).await);
-            // The feed is NOT disabled (the auto-disable is M6c.4).
-            assert_eq!(update_interval(&db, feed_id).await, 0);
-            Ok(())
-        })
+        let outcome = fetch_one_feed(
+            db.pool(),
+            &cfg,
+            Arc::new(no_plugins()),
+            feed_id,
+            &FeedUpdateFlags::default(),
+            None,
+        )
+        .await
+        .expect("fetch");
+        assert!(!outcome.success, "expected a 429 to fail");
+        let err = outcome.error.expect("an error message");
+        assert!(
+            err.contains("throttled for"),
+            "expected a throttle message: {err}"
+        );
+        assert!(
+            err.contains("seconds"),
+            "expected a throttle message: {err}"
+        );
+        // The `last_error` is stamped.
+        assert_eq!(last_error(&db, feed_id).await, err);
+        // The `last_updated` is pushed into the future (the throttle interval).
+        let lu = last_updated(&db, feed_id).await;
+        assert!(
+            lu > chrono::Utc::now().naive_utc(),
+            "expected last_updated in the future (throttle), got {lu}"
+        );
+        // The `last_successful_update` is pushed into the future too.
+        assert!(last_successful_update_is_set(&db, feed_id).await);
+        // The feed is NOT disabled (the auto-disable is M6c.4).
+        assert_eq!(update_interval(&db, feed_id).await, 0);
+        Ok(())
     })
     .await
     .unwrap();
@@ -350,43 +345,41 @@ async fn test_fetch_one_feed_429() {
 // A network error (connection refused): the feed's `last_error` is stamped.
 #[tokio::test]
 async fn test_fetch_one_feed_network_error() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let cfg = common::test_config();
-            // A port that is not listening (bind + drop to get a free port).
-            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-            let dead_port = listener.local_addr().unwrap().port();
-            drop(listener);
-            let dead_url = format!("http://127.0.0.1:{dead_port}/feed");
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let cfg = common::test_config();
+        // A port that is not listening (bind + drop to get a free port).
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let dead_port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let dead_url = format!("http://127.0.0.1:{dead_port}/feed");
 
-            let uid = create_user(&db, 203, 0).await;
-            let feed_id = create_feed(&db, 203, uid, &dead_url).await;
+        let uid = create_user(&db, 203, 0).await;
+        let feed_id = create_feed(&db, 203, uid, &dead_url).await;
 
-            let outcome = fetch_one_feed(
-                db.pool(),
-                &cfg,
-                Arc::new(no_plugins()),
-                feed_id,
-                &FeedUpdateFlags::default(),
-                None,
-            )
-            .await
-            .expect("fetch");
-            assert!(!outcome.success, "expected a network error to fail");
-            assert!(outcome.error.is_some(), "expected an error message");
-            // The `last_error` is stamped (non-empty).
-            assert!(!last_error(&db, feed_id).await.is_empty());
-            // The `last_updated` is stamped (the failed update is recorded).
-            let lu: Option<chrono::NaiveDateTime> =
-                sqlx::query_scalar("SELECT last_updated FROM ttrss_feeds WHERE id = $1")
-                    .bind(feed_id)
-                    .fetch_one(db.pool())
-                    .await
-                    .expect("last_updated");
-            assert!(lu.is_some());
-            Ok(())
-        })
+        let outcome = fetch_one_feed(
+            db.pool(),
+            &cfg,
+            Arc::new(no_plugins()),
+            feed_id,
+            &FeedUpdateFlags::default(),
+            None,
+        )
+        .await
+        .expect("fetch");
+        assert!(!outcome.success, "expected a network error to fail");
+        assert!(outcome.error.is_some(), "expected an error message");
+        // The `last_error` is stamped (non-empty).
+        assert!(!last_error(&db, feed_id).await.is_empty());
+        // The `last_updated` is stamped (the failed update is recorded).
+        let lu: Option<chrono::NaiveDateTime> =
+            sqlx::query_scalar("SELECT last_updated FROM ttrss_feeds WHERE id = $1")
+                .bind(feed_id)
+                .fetch_one(db.pool())
+                .await
+                .expect("last_updated");
+        assert!(lu.is_some());
+        Ok(())
     })
     .await
     .unwrap();
@@ -396,37 +389,35 @@ async fn test_fetch_one_feed_network_error() {
 // (the M6b `process_feed` parse-failure path).
 #[tokio::test]
 async fn test_fetch_one_feed_parse_failure() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let cfg = common::test_config();
-            let mock = MockServer::new(vec![Canned {
-                status: 200,
-                reason: "OK",
-                headers: vec![],
-                body: BAD_FEED.as_bytes().to_vec(),
-            }]);
-            let uid = create_user(&db, 204, 0).await;
-            let feed_id = create_feed(&db, 204, uid, &mock.url("/feed")).await;
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let cfg = common::test_config();
+        let mock = MockServer::new(vec![Canned {
+            status: 200,
+            reason: "OK",
+            headers: vec![],
+            body: BAD_FEED.as_bytes().to_vec(),
+        }]);
+        let uid = create_user(&db, 204, 0).await;
+        let feed_id = create_feed(&db, 204, uid, &mock.url("/feed")).await;
 
-            let outcome = fetch_one_feed(
-                db.pool(),
-                &cfg,
-                Arc::new(no_plugins()),
-                feed_id,
-                &FeedUpdateFlags::default(),
-                None,
-            )
-            .await
-            .expect("fetch");
-            assert!(!outcome.success, "expected a parse failure to fail");
-            assert!(outcome.error.is_some(), "expected an error message");
-            // The `last_error` is stamped (non-empty).
-            assert!(!last_error(&db, feed_id).await.is_empty());
-            // The `last_unconditional` is stamped (the M6b parse-failure path).
-            assert!(last_unconditional_is_set(&db, feed_id).await);
-            Ok(())
-        })
+        let outcome = fetch_one_feed(
+            db.pool(),
+            &cfg,
+            Arc::new(no_plugins()),
+            feed_id,
+            &FeedUpdateFlags::default(),
+            None,
+        )
+        .await
+        .expect("fetch");
+        assert!(!outcome.success, "expected a parse failure to fail");
+        assert!(outcome.error.is_some(), "expected an error message");
+        // The `last_error` is stamped (non-empty).
+        assert!(!last_error(&db, feed_id).await.is_empty());
+        // The `last_unconditional` is stamped (the M6b parse-failure path).
+        assert!(last_unconditional_is_set(&db, feed_id).await);
+        Ok(())
     })
     .await
     .unwrap();
@@ -435,33 +426,31 @@ async fn test_fetch_one_feed_parse_failure() {
 // A permission gate failure (a read-only owner): the feed is not updated.
 #[tokio::test]
 async fn test_fetch_one_feed_readonly_owner() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let cfg = common::test_config();
-            let mock = MockServer::new(vec![Canned {
-                status: 200,
-                reason: "OK",
-                headers: vec![],
-                body: MOCK_FEED.as_bytes().to_vec(),
-            }]);
-            let uid = create_user(&db, 205, -1 /* READONLY */).await;
-            let feed_id = create_feed(&db, 205, uid, &mock.url("/feed")).await;
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let cfg = common::test_config();
+        let mock = MockServer::new(vec![Canned {
+            status: 200,
+            reason: "OK",
+            headers: vec![],
+            body: MOCK_FEED.as_bytes().to_vec(),
+        }]);
+        let uid = create_user(&db, 205, -1 /* READONLY */).await;
+        let feed_id = create_feed(&db, 205, uid, &mock.url("/feed")).await;
 
-            let outcome = fetch_one_feed(
-                db.pool(),
-                &cfg,
-                Arc::new(no_plugins()),
-                feed_id,
-                &FeedUpdateFlags::default(),
-                None,
-            )
-            .await
-            .expect("fetch");
-            assert!(!outcome.success, "expected a read-only owner to fail");
-            assert!(outcome.error.is_some(), "expected an error message");
-            Ok(())
-        })
+        let outcome = fetch_one_feed(
+            db.pool(),
+            &cfg,
+            Arc::new(no_plugins()),
+            feed_id,
+            &FeedUpdateFlags::default(),
+            None,
+        )
+        .await
+        .expect("fetch");
+        assert!(!outcome.success, "expected a read-only owner to fail");
+        assert!(outcome.error.is_some(), "expected an error message");
+        Ok(())
     })
     .await
     .unwrap();
@@ -474,55 +463,52 @@ async fn test_fetch_one_feed_readonly_owner() {
 /// of the update, before the main one.
 #[tokio::test]
 async fn test_fetch_one_feed_resolves_unknown_title_via_basic_info() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let cfg = common::test_config();
-            // One canned 200 is served for BOTH fetches (basic-info + main) —
-            // the server repeats its last response.
-            let mock = MockServer::new(vec![Canned {
-                status: 200,
-                reason: "OK",
-                headers: vec![],
-                body: MOCK_FEED.as_bytes().to_vec(),
-            }]);
-            let uid = create_user(&db, 300, 0).await;
-            let feed_id: i32 = sqlx::query_scalar(
-                "INSERT INTO ttrss_feeds (owner_uid, title, feed_url) \
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let cfg = common::test_config();
+        // One canned 200 is served for BOTH fetches (basic-info + main) —
+        // the server repeats its last response.
+        let mock = MockServer::new(vec![Canned {
+            status: 200,
+            reason: "OK",
+            headers: vec![],
+            body: MOCK_FEED.as_bytes().to_vec(),
+        }]);
+        let uid = create_user(&db, 300, 0).await;
+        let feed_id: i32 = sqlx::query_scalar(
+            "INSERT INTO ttrss_feeds (owner_uid, title, feed_url) \
                  VALUES ($1, '[Unknown]', $2) RETURNING id",
-            )
-            .bind(uid)
-            .bind(mock.url("/feed"))
+        )
+        .bind(uid)
+        .bind(mock.url("/feed"))
+        .fetch_one(db.pool())
+        .await
+        .expect("insert feed");
+
+        let outcome = fetch_one_feed(
+            db.pool(),
+            &cfg,
+            Arc::new(no_plugins()),
+            feed_id,
+            &FeedUpdateFlags::default(),
+            None,
+        )
+        .await
+        .expect("fetch");
+        assert!(outcome.success, "expected success: {:?}", outcome.error);
+        let title: String = sqlx::query_scalar("SELECT title FROM ttrss_feeds WHERE id = $1")
+            .bind(feed_id)
             .fetch_one(db.pool())
             .await
-            .expect("insert feed");
-
-            let outcome = fetch_one_feed(
-                db.pool(),
-                &cfg,
-                Arc::new(no_plugins()),
-                feed_id,
-                &FeedUpdateFlags::default(),
-                None,
-            )
+            .expect("title");
+        assert_eq!(title, "Atom:base testfeed");
+        let site_url: String = sqlx::query_scalar("SELECT site_url FROM ttrss_feeds WHERE id = $1")
+            .bind(feed_id)
+            .fetch_one(db.pool())
             .await
-            .expect("fetch");
-            assert!(outcome.success, "expected success: {:?}", outcome.error);
-            let title: String = sqlx::query_scalar("SELECT title FROM ttrss_feeds WHERE id = $1")
-                .bind(feed_id)
-                .fetch_one(db.pool())
-                .await
-                .expect("title");
-            assert_eq!(title, "Atom:base testfeed");
-            let site_url: String =
-                sqlx::query_scalar("SELECT site_url FROM ttrss_feeds WHERE id = $1")
-                    .bind(feed_id)
-                    .fetch_one(db.pool())
-                    .await
-                    .expect("site_url");
-            assert!(!site_url.is_empty(), "expected site_url resolved");
-            Ok(())
-        })
+            .expect("site_url");
+        assert!(!site_url.is_empty(), "expected site_url resolved");
+        Ok(())
     })
     .await
     .unwrap();

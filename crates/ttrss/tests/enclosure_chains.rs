@@ -88,7 +88,7 @@ async fn view_feed(state: &AppState, feed: &str) -> Value {
 // the pre-fix hardcoded copy was a single-line double-quote guess).
 #[tokio::test]
 async fn test_view_render_enclosure_chain_youtube() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let (base, icons) = cache_dirs();
     let db: Db = common::make_db_from_url(&url).await.expect("test db");
     let state = AppState::new(test_config("af_youtube_embed", icons), db);
@@ -135,7 +135,7 @@ async fn test_view_render_enclosure_chain_youtube() {
     assert!(entries.is_empty(), "entries: {entries:?}");
     let _ = std::fs::remove_dir_all(&base);
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 // HOOK_ENCLOSURE_ENTRY — cache_starred_images rewrites `content_url` to the
@@ -143,46 +143,43 @@ async fn test_view_render_enclosure_chain_youtube() {
 // through no chain at all).
 #[tokio::test]
 async fn test_view_enclosure_entry_chain_local_cache() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (base, icons) = cache_dirs();
-            let db: Db = common::make_db_from_url(&url).await.expect("test db");
-            let state = AppState::new(test_config("cache_starred_images", icons), db);
-            {
-                // Article 1's seeded enclosure (img.youtube.com/.../hqdefault.jpg)
-                // gets a cached copy the way the plugin's task would: the article
-                // id + the sha1 of the content_url.
-                let cache =
-                    DiskCache::new(&base, "starred-images", "http://127.0.0.1:9000/tt-rss/");
-                let url = "https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg";
-                let name = format!("1-{}", sha1_hex(url));
-                cache.put(&name, b"fake-bytes");
-                assert!(cache.exists(&name), "cache file seeded");
-            }
+    with_test_db(|url| async move {
+        let (base, icons) = cache_dirs();
+        let db: Db = common::make_db_from_url(&url).await.expect("test db");
+        let state = AppState::new(test_config("cache_starred_images", icons), db);
+        {
+            // Article 1's seeded enclosure (img.youtube.com/.../hqdefault.jpg)
+            // gets a cached copy the way the plugin's task would: the article
+            // id + the sha1 of the content_url.
+            let cache = DiskCache::new(&base, "starred-images", "http://127.0.0.1:9000/tt-rss/");
+            let url = "https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg";
+            let name = format!("1-{}", sha1_hex(url));
+            cache.put(&name, b"fake-bytes");
+            assert!(cache.exists(&name), "cache file seeded");
+        }
 
-            let v = view_feed(&state, "1").await;
-            let entries = v
-                .pointer("/headlines/content/0/enclosures/entries")
-                .and_then(|e| e.as_array())
-                .cloned()
-                .unwrap_or_default();
-            let urls: Vec<&str> = entries
-                .iter()
-                .filter_map(|e| e.get("content_url").and_then(Value::as_str))
-                .collect();
-            assert_eq!(urls.len(), 2, "article 1 has 2 seeded enclosures: {urls:?}");
-            assert!(
-                urls.iter().any(|u| u.contains("starred-images/1-")),
-                "expected a local cache URL in the entry list: {urls:?}"
-            );
-            // The other entry (the mp4, uncached) keeps its remote URL.
-            assert!(
-                urls.contains(&"https://example.com/video.mp4"),
-                "uncached entry must stay remote: {urls:?}"
-            );
-            let _ = std::fs::remove_dir_all(&base);
-            Ok(())
-        })
+        let v = view_feed(&state, "1").await;
+        let entries = v
+            .pointer("/headlines/content/0/enclosures/entries")
+            .and_then(|e| e.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let urls: Vec<&str> = entries
+            .iter()
+            .filter_map(|e| e.get("content_url").and_then(Value::as_str))
+            .collect();
+        assert_eq!(urls.len(), 2, "article 1 has 2 seeded enclosures: {urls:?}");
+        assert!(
+            urls.iter().any(|u| u.contains("starred-images/1-")),
+            "expected a local cache URL in the entry list: {urls:?}"
+        );
+        // The other entry (the mp4, uncached) keeps its remote URL.
+        assert!(
+            urls.contains(&"https://example.com/video.mp4"),
+            "uncached entry must stay remote: {urls:?}"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+        Ok(())
     })
     .await
     .unwrap();

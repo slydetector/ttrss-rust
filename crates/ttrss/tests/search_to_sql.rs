@@ -327,27 +327,25 @@ const DATE_CASES: &[(&str, &str, &str)] = &[
 
 #[tokio::test]
 async fn search_to_sql_fragments() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
 
-            // Match the oracle DB's label set (labels 1-2 come from the fixture).
-            sqlx::query(
-                "INSERT INTO ttrss_labels2 (id, owner_uid, caption) VALUES
+        // Match the oracle DB's label set (labels 1-2 come from the fixture).
+        sqlx::query(
+            "INSERT INTO ttrss_labels2 (id, owner_uid, caption) VALUES
          (3, 1, 'Project X'), (4, 1, 'Inbox'), (5, 1, 'Archive'),
          (6, 1, 'Someday'), (7, 1, 'Work'), (8, 1, 'Personal')",
-            )
-            .execute(db.pool())
-            .await
-            .expect("seed labels");
+        )
+        .execute(db.pool())
+        .await
+        .expect("seed labels");
 
-            for (input, want_part, want_words) in CASES {
-                let parts = search::search_to_sql(&db, 1, None, input, "").await;
-                assert_eq!(parts.query_part, *want_part, "input: {input:?}");
-                assert_eq!(parts.words, *want_words, "input: {input:?}");
-            }
-            Ok(())
-        })
+        for (input, want_part, want_words) in CASES {
+            let parts = search::search_to_sql(&db, 1, None, input, "").await;
+            assert_eq!(parts.query_part, *want_part, "input: {input:?}");
+            assert_eq!(parts.words, *want_words, "input: {input:?}");
+        }
+        Ok(())
     })
     .await
     .unwrap();
@@ -355,33 +353,31 @@ async fn search_to_sql_fragments() {
 
 #[tokio::test]
 async fn search_to_sql_date_cases() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
 
-            let today = chrono::Utc::now().date_naive();
-            let wd = today.weekday().num_days_from_monday() as i64;
-            let dates: std::collections::HashMap<&str, chrono::NaiveDate> = [
-                ("today", today),
-                ("yesterday", today - chrono::Duration::days(1)),
-                ("tomorrow", today + chrono::Duration::days(1)),
-                // PHP "last <weekday>": the previous occurrence (7 days back when
-                // today already is that weekday).
-                (
-                    "last_monday",
-                    today - chrono::Duration::days(if wd == 0 { 7 } else { wd }),
-                ),
-            ]
-            .into_iter()
-            .collect();
+        let today = chrono::Utc::now().date_naive();
+        let wd = today.weekday().num_days_from_monday() as i64;
+        let dates: std::collections::HashMap<&str, chrono::NaiveDate> = [
+            ("today", today),
+            ("yesterday", today - chrono::Duration::days(1)),
+            ("tomorrow", today + chrono::Duration::days(1)),
+            // PHP "last <weekday>": the previous occurrence (7 days back when
+            // today already is that weekday).
+            (
+                "last_monday",
+                today - chrono::Duration::days(if wd == 0 { 7 } else { wd }),
+            ),
+        ]
+        .into_iter()
+        .collect();
 
-            for (input, kind, template) in DATE_CASES {
-                let want = template.replace("<<D>>", &dates[kind].to_string());
-                let parts = search::search_to_sql(&db, 1, None, input, "").await;
-                assert_eq!(parts.query_part, want, "input: {input:?}");
-            }
-            Ok(())
-        })
+        for (input, kind, template) in DATE_CASES {
+            let want = template.replace("<<D>>", &dates[kind].to_string());
+            let parts = search::search_to_sql(&db, 1, None, input, "").await;
+            assert_eq!(parts.query_part, want, "input: {input:?}");
+        }
+        Ok(())
     })
     .await
     .unwrap();

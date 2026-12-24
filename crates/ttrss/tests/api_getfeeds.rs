@@ -63,43 +63,41 @@ fn unread_of(content: &Value, id: i32) -> i64 {
 
 #[tokio::test]
 async fn special_feeds_cat_minus_1() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let c = get_feeds(
-                &state,
-                &sess,
-                &[("cat_id", json!(ttrss::cats::CAT_SPECIAL))],
-            )
-            .await;
-            // Six special feeds, PHP's fixed order: Starred, Published, Fresh, All,
-            // Recently-read, Archived.
-            assert_eq!(ids(&c), vec![-1, -2, -3, -4, -6, 0]);
-            let titles: Vec<&str> = c
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|e| e["title"].as_str().unwrap())
-                .collect();
-            assert_eq!(
-                titles,
-                vec![
-                    "Starred articles",
-                    "Published articles",
-                    "Fresh articles",
-                    "All articles",
-                    "Recently read",
-                    "Archived articles"
-                ]
-            );
-            // Every entry is cat_id -1.
-            for e in c.as_array().unwrap() {
-                assert_eq!(e["cat_id"].as_i64(), Some(-1));
-            }
-            // "All articles" unread = total unread across all feeds (2+3+1+2 = 8).
-            assert_eq!(unread_of(&c, -4), 8);
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let c = get_feeds(
+            &state,
+            &sess,
+            &[("cat_id", json!(ttrss::cats::CAT_SPECIAL))],
+        )
+        .await;
+        // Six special feeds, PHP's fixed order: Starred, Published, Fresh, All,
+        // Recently-read, Archived.
+        assert_eq!(ids(&c), vec![-1, -2, -3, -4, -6, 0]);
+        let titles: Vec<&str> = c
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            titles,
+            vec![
+                "Starred articles",
+                "Published articles",
+                "Fresh articles",
+                "All articles",
+                "Recently read",
+                "Archived articles"
+            ]
+        );
+        // Every entry is cat_id -1.
+        for e in c.as_array().unwrap() {
+            assert_eq!(e["cat_id"].as_i64(), Some(-1));
+        }
+        // "All articles" unread = total unread across all feeds (2+3+1+2 = 8).
+        assert_eq!(unread_of(&c, -4), 8);
+        Ok(())
     })
     .await
     .unwrap();
@@ -107,29 +105,27 @@ async fn special_feeds_cat_minus_1() {
 
 #[tokio::test]
 async fn labels_cat_minus_2() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let c = get_feeds(&state, &sess, &[("cat_id", json!(ttrss::cats::CAT_LABELS))]).await;
-            // Both labels (0 unread each, but unread_only=false so they appear).
-            let titles: std::collections::BTreeSet<String> = c
-                .as_array()
-                .unwrap()
-                .iter()
-                .map(|e| e["title"].as_str().unwrap().to_string())
-                .collect();
-            assert_eq!(
-                titles,
-                ["test-label-1".to_string(), "test-label-2".to_string()]
-                    .into_iter()
-                    .collect()
-            );
-            for e in c.as_array().unwrap() {
-                assert_eq!(e["cat_id"].as_i64(), Some(-2));
-                assert_eq!(e["unread"].as_i64(), Some(0));
-            }
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let c = get_feeds(&state, &sess, &[("cat_id", json!(ttrss::cats::CAT_LABELS))]).await;
+        // Both labels (0 unread each, but unread_only=false so they appear).
+        let titles: std::collections::BTreeSet<String> = c
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["title"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(
+            titles,
+            ["test-label-1".to_string(), "test-label-2".to_string()]
+                .into_iter()
+                .collect()
+        );
+        for e in c.as_array().unwrap() {
+            assert_eq!(e["cat_id"].as_i64(), Some(-2));
+            assert_eq!(e["unread"].as_i64(), Some(0));
+        }
+        Ok(())
     })
     .await
     .unwrap();
@@ -137,50 +133,48 @@ async fn labels_cat_minus_2() {
 
 #[tokio::test]
 async fn all_except_virtual_cat_minus_3_full_shape() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let c = get_feeds(
-                &state,
-                &sess,
-                &[("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL))],
-            )
-            .await;
-            // All 4 real feeds, ordered by title (all order_id 0): Ars(3), HN(1),
-            // MIT(4), Register(2).
-            assert_eq!(ids(&c), vec![3, 1, 4, 2]);
-            // Per-feed unread.
-            assert_eq!(unread_of(&c, 1), 2);
-            assert_eq!(unread_of(&c, 2), 3);
-            assert_eq!(unread_of(&c, 3), 1);
-            assert_eq!(unread_of(&c, 4), 2);
-            // Exact PHP entry shape: every field present.
-            let want: [&str; 10] = [
-                "feed_url",
-                "title",
-                "id",
-                "unread",
-                "has_icon",
-                "cat_id",
-                "last_updated",
-                "order_id",
-                "last_error",
-                "update_interval",
-            ];
-            for e in c.as_array().unwrap() {
-                for k in want {
-                    assert!(e.get(k).is_some(), "missing field {k}: {e}");
-                }
-                // has_icon is a bool (no icon files in the test dir → false).
-                assert_eq!(e["has_icon"].as_bool(), Some(false));
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let c = get_feeds(
+            &state,
+            &sess,
+            &[("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL))],
+        )
+        .await;
+        // All 4 real feeds, ordered by title (all order_id 0): Ars(3), HN(1),
+        // MIT(4), Register(2).
+        assert_eq!(ids(&c), vec![3, 1, 4, 2]);
+        // Per-feed unread.
+        assert_eq!(unread_of(&c, 1), 2);
+        assert_eq!(unread_of(&c, 2), 3);
+        assert_eq!(unread_of(&c, 3), 1);
+        assert_eq!(unread_of(&c, 4), 2);
+        // Exact PHP entry shape: every field present.
+        let want: [&str; 10] = [
+            "feed_url",
+            "title",
+            "id",
+            "unread",
+            "has_icon",
+            "cat_id",
+            "last_updated",
+            "order_id",
+            "last_error",
+            "update_interval",
+        ];
+        for e in c.as_array().unwrap() {
+            for k in want {
+                assert!(e.get(k).is_some(), "missing field {k}: {e}");
             }
-            // cat_id echoes the feed's category.
-            assert_eq!(
-                c.as_array().unwrap()[0]["cat_id"].as_i64(),
-                Some(1) // Ars Technica is in cat 1
-            );
-            Ok(())
-        })
+            // has_icon is a bool (no icon files in the test dir → false).
+            assert_eq!(e["has_icon"].as_bool(), Some(false));
+        }
+        // cat_id echoes the feed's category.
+        assert_eq!(
+            c.as_array().unwrap()[0]["cat_id"].as_i64(),
+            Some(1) // Ars Technica is in cat 1
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -188,16 +182,14 @@ async fn all_except_virtual_cat_minus_3_full_shape() {
 
 #[tokio::test]
 async fn real_cat_lists_only_that_cats_feeds() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            // Cat 1 (Technology) has feeds 1,2,3 and no children.
-            let c = get_feeds(&state, &sess, &[("cat_id", json!(1))]).await;
-            let mut got = ids(&c);
-            got.sort();
-            assert_eq!(got, vec![1, 2, 3]);
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        // Cat 1 (Technology) has feeds 1,2,3 and no children.
+        let c = get_feeds(&state, &sess, &[("cat_id", json!(1))]).await;
+        let mut got = ids(&c);
+        got.sort();
+        assert_eq!(got, vec![1, 2, 3]);
+        Ok(())
     })
     .await
     .unwrap();
@@ -205,14 +197,12 @@ async fn real_cat_lists_only_that_cats_feeds() {
 
 #[tokio::test]
 async fn uncategorized_cat_0_is_empty() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            // No uncategorized (cat_id NULL/0) feeds in the fixture → empty.
-            let c = get_feeds(&state, &sess, &[("cat_id", json!(0))]).await;
-            assert_eq!(c.as_array().unwrap().len(), 0);
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        // No uncategorized (cat_id NULL/0) feeds in the fixture → empty.
+        let c = get_feeds(&state, &sess, &[("cat_id", json!(0))]).await;
+        assert_eq!(c.as_array().unwrap().len(), 0);
+        Ok(())
     })
     .await
     .unwrap();
@@ -220,7 +210,7 @@ async fn uncategorized_cat_0_is_empty() {
 
 #[tokio::test]
 async fn unread_only_drops_zero_unread_feeds() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let common::TestEnv { state, sess, .. } = setup(&url).await;
     // Add a feed in cat 1 with no entries (0 unread).
     sqlx::query(
@@ -239,38 +229,36 @@ async fn unread_only_drops_zero_unread_feeds() {
     assert_eq!(only.as_array().unwrap().len(), 4);
     assert!(!ids(&only).contains(&5));
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
 async fn limit_and_offset_paginate() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            // Ordered by title: Ars(3), HN(1), MIT(4), Register(2).
-            let first = get_feeds(
-                &state,
-                &sess,
-                &[
-                    ("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL)),
-                    ("limit", json!(2)),
-                ],
-            )
-            .await;
-            assert_eq!(ids(&first), vec![3, 1]);
-            let second = get_feeds(
-                &state,
-                &sess,
-                &[
-                    ("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL)),
-                    ("limit", json!(2)),
-                    ("offset", json!(2)),
-                ],
-            )
-            .await;
-            assert_eq!(ids(&second), vec![4, 2]);
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        // Ordered by title: Ars(3), HN(1), MIT(4), Register(2).
+        let first = get_feeds(
+            &state,
+            &sess,
+            &[
+                ("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL)),
+                ("limit", json!(2)),
+            ],
+        )
+        .await;
+        assert_eq!(ids(&first), vec![3, 1]);
+        let second = get_feeds(
+            &state,
+            &sess,
+            &[
+                ("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL)),
+                ("limit", json!(2)),
+                ("offset", json!(2)),
+            ],
+        )
+        .await;
+        assert_eq!(ids(&second), vec![4, 2]);
+        Ok(())
     })
     .await
     .unwrap();
@@ -278,7 +266,7 @@ async fn limit_and_offset_paginate() {
 
 #[tokio::test]
 async fn include_nested_folds_child_cat_unread() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let common::TestEnv { state, sess, .. } = setup(&url).await;
     // Add a child cat 3 under cat 1, with feed 5 (1 unread entry).
     let p = state.db.pool();
@@ -335,5 +323,5 @@ async fn include_nested_folds_child_cat_unread() {
     sorted.sort();
     assert_eq!(sorted, vec![1, 2, 3]);
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }

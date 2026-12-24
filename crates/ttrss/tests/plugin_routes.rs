@@ -180,12 +180,10 @@ async fn run(state: &AppState) {
 
 #[tokio::test]
 async fn plugin_route_round_trip() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            run(&state).await;
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        run(&state).await;
+        Ok(())
     })
     .await
     .unwrap();

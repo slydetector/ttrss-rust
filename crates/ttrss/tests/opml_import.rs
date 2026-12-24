@@ -32,7 +32,7 @@ async fn count(pool: &sqlx::PgPool, sql: &str) -> i64 {
 
 #[tokio::test]
 async fn test_import_creates_category_and_feed() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = common::make_app_state(&url).await;
     let sess = sess_for(1);
     let opml = r#"<?xml version="1.0" encoding="utf-8"?>
@@ -80,7 +80,7 @@ async fn test_import_creates_category_and_feed() {
     assert_eq!(forder, 3, "imported ttrssSortOrder");
     assert_eq!(fupdate, 45, "imported ttrssUpdateInterval");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
@@ -88,7 +88,7 @@ async fn test_import_lenient_int_attrs() {
     // PHP casts the ttrss* attributes with (int) — a lenient
     // leading-numeric-prefix parse — not a strict parse. Non-integer
     // attribute values must import their prefix, not 0.
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = common::make_app_state(&url).await;
     let sess = sess_for(1);
     let opml = r#"<opml version="1.0"><body>
@@ -119,12 +119,12 @@ async fn test_import_lenient_int_attrs() {
     assert_eq!(forder, 5, "ttrssSortOrder (int) cast");
     assert_eq!(fpurge, 5, "ttrssPurgeInterval (int) cast");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
 async fn test_import_dedupes_feeds() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = common::make_app_state(&url).await;
     let sess = sess_for(1);
     let opml = r#"<opml version="1.0"><body>
@@ -147,12 +147,12 @@ async fn test_import_dedupes_feeds() {
     assert_eq!(second, 1, "no duplicate feed");
     assert_eq!(cats, 1, "no duplicate category");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
 async fn test_import_top_level_feed_uncategorized() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = common::make_app_state(&url).await;
     let sess = sess_for(1);
     // A top-level feed (not inside a category) goes to the "Imported feeds"
@@ -171,12 +171,12 @@ async fn test_import_top_level_feed_uncategorized() {
         "top-level feed is uncategorized when no 'Imported feeds' cat"
     );
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
 async fn test_import_top_level_feed_uses_imported_cat() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = common::make_app_state(&url).await;
     let sess = sess_for(1);
     // Pre-create the "Imported feeds" category: a top-level feed now lands in it.
@@ -206,12 +206,12 @@ async fn test_import_top_level_feed_uses_imported_cat() {
         "top-level feed lands in 'Imported feeds'"
     );
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
 async fn test_import_unknown_feed_title() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = common::make_app_state(&url).await;
     let sess = sess_for(1);
     // No text/title → the feed title defaults to "[Unknown]".
@@ -229,22 +229,20 @@ async fn test_import_unknown_feed_title() {
         "untitled feed defaults to [Unknown]"
     );
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
 async fn test_import_parse_error_returns_error() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = common::make_app_state(&url).await;
-            let sess = sess_for(1);
-            let body = ttrss::opml::import(&state, &sess, Some(b"this is not xml <<<")).await;
-            assert!(
-                body.contains("Error while parsing document.<br/>"),
-                "parse error reported: {body}"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let state = common::make_app_state(&url).await;
+        let sess = sess_for(1);
+        let body = ttrss::opml::import(&state, &sess, Some(b"this is not xml <<<")).await;
+        assert!(
+            body.contains("Error while parsing document.<br/>"),
+            "parse error reported: {body}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -252,35 +250,33 @@ async fn test_import_parse_error_returns_error() {
 
 #[tokio::test]
 async fn test_import_labels() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = common::make_app_state(&url).await;
-            let sess = sess_for(1);
-            let opml = r##"<opml version="1.0"><body>
+    with_test_db(|url| async move {
+        let state = common::make_app_state(&url).await;
+        let sess = sess_for(1);
+        let opml = r##"<opml version="1.0"><body>
       <outline text="tt-rss-labels">
         <outline label-name="My Label" label-fg-color="#ff0000" label-bg-color="#00ff00"/>
         <outline label-name="Second Label"/>
       </outline>
     </body></opml>"##;
-            let _ = ttrss::opml::import(&state, &sess, Some(opml.as_bytes())).await;
+        let _ = ttrss::opml::import(&state, &sess, Some(opml.as_bytes())).await;
 
-            let row: Option<(String, String)> = sqlx::query_as(
+        let row: Option<(String, String)> = sqlx::query_as(
         "SELECT fg_color, bg_color FROM ttrss_labels2 WHERE owner_uid = 1 AND caption = 'My Label'",
     )
     .fetch_optional(state.db.pool())
     .await
     .expect("label query");
-            let (fg, bg) = row.expect("My Label created");
-            assert_eq!(fg, "#ff0000");
-            assert_eq!(bg, "#00ff00");
-            let second = count(
-        state.db.pool(),
-        "SELECT count(*) FROM ttrss_labels2 WHERE owner_uid = 1 AND caption = 'Second Label'",
-    )
-    .await;
-            assert_eq!(second, 1, "Second Label created (default colors)");
-            Ok(())
-        })
+        let (fg, bg) = row.expect("My Label created");
+        assert_eq!(fg, "#ff0000");
+        assert_eq!(bg, "#00ff00");
+        let second = count(
+            state.db.pool(),
+            "SELECT count(*) FROM ttrss_labels2 WHERE owner_uid = 1 AND caption = 'Second Label'",
+        )
+        .await;
+        assert_eq!(second, 1, "Second Label created (default colors)");
+        Ok(())
     })
     .await
     .unwrap();
@@ -288,25 +284,23 @@ async fn test_import_labels() {
 
 #[tokio::test]
 async fn test_import_labels_dedup() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = common::make_app_state(&url).await;
-            let sess = sess_for(1);
-            let opml = r#"<opml version="1.0"><body>
+    with_test_db(|url| async move {
+        let state = common::make_app_state(&url).await;
+        let sess = sess_for(1);
+        let opml = r#"<opml version="1.0"><body>
       <outline text="tt-rss-labels">
         <outline label-name="Dup Label"/>
       </outline>
     </body></opml>"#;
-            let _ = ttrss::opml::import(&state, &sess, Some(opml.as_bytes())).await;
-            let _ = ttrss::opml::import(&state, &sess, Some(opml.as_bytes())).await;
-            let n = count(
-                state.db.pool(),
-                "SELECT count(*) FROM ttrss_labels2 WHERE owner_uid = 1 AND caption = 'Dup Label'",
-            )
-            .await;
-            assert_eq!(n, 1, "label deduped by caption");
-            Ok(())
-        })
+        let _ = ttrss::opml::import(&state, &sess, Some(opml.as_bytes())).await;
+        let _ = ttrss::opml::import(&state, &sess, Some(opml.as_bytes())).await;
+        let n = count(
+            state.db.pool(),
+            "SELECT count(*) FROM ttrss_labels2 WHERE owner_uid = 1 AND caption = 'Dup Label'",
+        )
+        .await;
+        assert_eq!(n, 1, "label deduped by caption");
+        Ok(())
     })
     .await
     .unwrap();
@@ -314,7 +308,7 @@ async fn test_import_labels_dedup() {
 
 #[tokio::test]
 async fn test_import_prefs() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = common::make_app_state(&url).await;
     let sess = sess_for(1);
     let opml = r#"<opml version="1.0"><body>
@@ -336,12 +330,12 @@ async fn test_import_prefs() {
         .expect("date format query");
     assert_eq!(fmt, Some("Y-m-d".to_string()), "SHORT_DATE_FORMAT pref set");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
 async fn test_import_filter() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = common::make_app_state(&url).await;
     let sess = sess_for(1);
     let opml = r#"<opml version="1.0"><body>
@@ -380,7 +374,7 @@ async fn test_import_filter() {
     .expect("action query");
     assert_eq!(action, 1, "action created");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 /// PHP `(int)$action["action_id"]` casts a missing key (null) to 0; the
@@ -389,7 +383,7 @@ async fn test_import_filter() {
 /// continues. The filter itself must still be created.
 #[tokio::test]
 async fn test_import_filter_action_missing_id_rejected_by_fk() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = common::make_app_state(&url).await;
     let sess = sess_for(1);
     let opml = r#"<opml version="1.0"><body>
@@ -416,24 +410,22 @@ async fn test_import_filter_action_missing_id_rejected_by_fk() {
     .expect("action query");
     assert_eq!(actions, 0, "action_id 0 fails the FK (PHP parity)");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
 async fn test_import_no_file_reports_upload_error() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = common::make_app_state(&url).await;
-            let sess = sess_for(1);
-            let body = ttrss::opml::import(&state, &sess, None).await;
-            // PHP: `$_FILES['opml_file']['error']` = UPLOAD_ERR_NO_FILE (4) → `print_error`.
-            assert!(
-                body.contains("Upload failed with error code 4"),
-                "no-file error: {body}"
-            );
-            assert!(body.contains("alert alert-danger"), "error div: {body}");
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let state = common::make_app_state(&url).await;
+        let sess = sess_for(1);
+        let body = ttrss::opml::import(&state, &sess, None).await;
+        // PHP: `$_FILES['opml_file']['error']` = UPLOAD_ERR_NO_FILE (4) → `print_error`.
+        assert!(
+            body.contains("Upload failed with error code 4"),
+            "no-file error: {body}"
+        );
+        assert!(body.contains("alert alert-danger"), "error div: {body}");
+        Ok(())
     })
     .await
     .unwrap();
@@ -474,7 +466,7 @@ fn sess_authed(uid: i32) -> Sess {
 /// 404 as `E_UNKNOWN_METHOD`) and returns the `opml_notice` body.
 #[tokio::test]
 async fn test_dispatch_pref_feeds_importopml() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = common::make_app_state(&url).await;
     let opml = r#"<?xml version="1.0" encoding="utf-8"?>
 <opml version="1.0">
@@ -531,13 +523,13 @@ async fn test_dispatch_pref_feeds_importopml() {
     .await;
     assert_eq!(n, 1, "feed inserted");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 // PHP: OutputEscapingTest::test_opml_import_cleans_titles_and_captions
 #[tokio::test]
 async fn test_import_cleans_titles_and_captions() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = common::make_app_state(&url).await;
     let sess = sess_for(1);
     let opml = r##"<?xml version="1.0"?><opml version="1.0"><body>
@@ -574,13 +566,13 @@ async fn test_import_cleans_titles_and_captions() {
         "cleaned label caption"
     );
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 // PHP: OutputEscapingTest::test_opml_import_skips_category_with_nothing_but_markup_in_title
 #[tokio::test]
 async fn test_import_skips_category_with_nothing_but_markup_in_title() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = common::make_app_state(&url).await;
     let sess = sess_for(1);
     let opml = r##"<?xml version="1.0"?><opml version="1.0"><body>
@@ -605,13 +597,13 @@ async fn test_import_skips_category_with_nothing_but_markup_in_title() {
     .expect("feed cat query");
     assert_eq!(cat_title.as_deref(), Some("Parent"), "feed went to the parent");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 // PHP: OutputEscapingTest::test_opml_import_binds_filter_rules_to_cleaned_titles
 #[tokio::test]
 async fn test_import_binds_filter_rules_to_cleaned_titles() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = common::make_app_state(&url).await;
     let sess = sess_for(1);
     let opml = r##"<opml version="1.0"><body>
@@ -641,5 +633,5 @@ async fn test_import_binds_filter_rules_to_cleaned_titles() {
         .expect("match_on is a JSON array of ids");
     assert_eq!(ids, vec![feed_id.to_string()], "rule bound via the cleaned title");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }

@@ -161,25 +161,23 @@ async fn view_not_found(state: &AppState) -> String {
 /// change in the DB only takes effect on a fresh cache.
 #[tokio::test]
 async fn test_cross_locale_shell() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            for locale in LOCALES {
-                let state = setup(&url, "auth_internal").await;
-                save_admin_session(&state).await;
-                set_user_language(&state, locale).await;
-                let want = expected(locale, SHELL_STR);
-                let html = shell_page(&state).await;
-                assert!(
-                    html.contains("<!-- order 0, default -->"),
-                    "must be the shell, not the login page"
-                );
-                assert!(
-                    html.contains(&want),
-                    "[{locale}] shell must carry the translated {SHELL_STR:?} = {want:?}"
-                );
-            }
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        for locale in LOCALES {
+            let state = setup(&url, "auth_internal").await;
+            save_admin_session(&state).await;
+            set_user_language(&state, locale).await;
+            let want = expected(locale, SHELL_STR);
+            let html = shell_page(&state).await;
+            assert!(
+                html.contains("<!-- order 0, default -->"),
+                "must be the shell, not the login page"
+            );
+            assert!(
+                html.contains(&want),
+                "[{locale}] shell must carry the translated {SHELL_STR:?} = {want:?}"
+            );
+        }
+        Ok(())
     })
     .await
     .unwrap();
@@ -188,21 +186,19 @@ async fn test_cross_locale_shell() {
 /// The API `view` "not found" error carries the request's locale (5 locales).
 #[tokio::test]
 async fn test_cross_locale_api_view() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            for locale in LOCALES {
-                let state = setup(&url, "auth_internal").await;
-                save_admin_session(&state).await;
-                set_user_language(&state, locale).await;
-                let want = expected(locale, API_STR);
-                let body = view_not_found(&state).await;
-                assert!(
-                    body.contains(&want),
-                    "[{locale}] view must carry the translated {API_STR:?} = {want:?}"
-                );
-            }
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        for locale in LOCALES {
+            let state = setup(&url, "auth_internal").await;
+            save_admin_session(&state).await;
+            set_user_language(&state, locale).await;
+            let want = expected(locale, API_STR);
+            let body = view_not_found(&state).await;
+            assert!(
+                body.contains(&want),
+                "[{locale}] view must carry the translated {API_STR:?} = {want:?}"
+            );
+        }
+        Ok(())
     })
     .await
     .unwrap();
@@ -212,21 +208,19 @@ async fn test_cross_locale_api_view() {
 /// `toggle_sidebar` button is enabled and rendered in the shell.
 #[tokio::test]
 async fn test_cross_locale_plugin() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            for locale in LOCALES {
-                let state = setup(&url, "auth_internal,toggle_sidebar").await;
-                save_admin_session(&state).await;
-                set_user_language(&state, locale).await;
-                let want = expected(locale, PLUGIN_STR);
-                let html = shell_page(&state).await;
-                assert!(
-                    html.contains(&want),
-                    "[{locale}] shell must carry the plugin's translated {PLUGIN_STR:?} = {want:?}"
-                );
-            }
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        for locale in LOCALES {
+            let state = setup(&url, "auth_internal,toggle_sidebar").await;
+            save_admin_session(&state).await;
+            set_user_language(&state, locale).await;
+            let want = expected(locale, PLUGIN_STR);
+            let html = shell_page(&state).await;
+            assert!(
+                html.contains(&want),
+                "[{locale}] shell must carry the plugin's translated {PLUGIN_STR:?} = {want:?}"
+            );
+        }
+        Ok(())
     })
     .await
     .unwrap();
@@ -237,18 +231,16 @@ async fn test_cross_locale_plugin() {
 /// the shell stays English.
 #[tokio::test]
 async fn test_unavailable_locale_falls_back_english() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url, "auth_internal").await;
-            save_admin_session(&state).await;
-            set_user_language(&state, "zz_ZZ").await;
-            let html = shell_page(&state).await;
-            assert!(
-                html.contains(SHELL_STR),
-                "unavailable locale must fall back to the English original"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let state = setup(&url, "auth_internal").await;
+        save_admin_session(&state).await;
+        set_user_language(&state, "zz_ZZ").await;
+        let html = shell_page(&state).await;
+        assert!(
+            html.contains(SHELL_STR),
+            "unavailable locale must fall back to the English original"
+        );
+        Ok(())
     })
     .await
     .unwrap();

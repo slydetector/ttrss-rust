@@ -36,14 +36,13 @@ async fn stored_css(state: &ttrss::AppState, uid: i32) -> String {
 
 #[tokio::test]
 async fn test_import_preserves_newlines_and_decodes_entities() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = common::make_app_state(&url).await;
-            let sess = sess_for(1);
+    with_test_db(|url| async move {
+        let state = common::make_app_state(&url).await;
+        let sess = sess_for(1);
 
-            // Exactly the shape of PHP's `opml_export`: htmlspecialchars'd
-            // value, literal newlines inside the attribute.
-            let opml = "\
+        // Exactly the shape of PHP's `opml_export`: htmlspecialchars'd
+        // value, literal newlines inside the attribute.
+        let opml = "\
 <opml version=\"1.0\"><body>
   <outline text=\"tt-rss-prefs\" schema-version=\"151\">
     <outline pref-name=\"USER_STYLESHEET\" value=\"body {
@@ -54,24 +53,23 @@ a &gt; b {
 }\"/>
   </outline>
 </body></opml>";
-            let _ = ttrss::opml::import(&state, &sess, Some(opml.as_bytes())).await;
+        let _ = ttrss::opml::import(&state, &sess, Some(opml.as_bytes())).await;
 
-            let css = stored_css(&state, 1).await;
-            // Entities decoded (the PHP-parity part of the fix)…
-            assert!(css.contains("a > b"), "entity not decoded:\n{css}");
-            assert!(
-                css.contains("/* \"quoted\" */"),
-                "entity not decoded:\n{css}"
-            );
-            assert!(!css.contains("&gt;"), "raw entity stored:\n{css}");
-            // …and the newlines survive (the favorable deviation).
-            assert!(
-                css.contains("body {\n    color: #333;\n}"),
-                "newlines squashed:\n{css}"
-            );
-            assert_eq!(css.matches('\n').count(), 5, "newline count:\n{css}");
-            Ok(())
-        })
+        let css = stored_css(&state, 1).await;
+        // Entities decoded (the PHP-parity part of the fix)…
+        assert!(css.contains("a > b"), "entity not decoded:\n{css}");
+        assert!(
+            css.contains("/* \"quoted\" */"),
+            "entity not decoded:\n{css}"
+        );
+        assert!(!css.contains("&gt;"), "raw entity stored:\n{css}");
+        // …and the newlines survive (the favorable deviation).
+        assert!(
+            css.contains("body {\n    color: #333;\n}"),
+            "newlines squashed:\n{css}"
+        );
+        assert_eq!(css.matches('\n').count(), 5, "newline count:\n{css}");
+        Ok(())
     })
     .await
     .unwrap();
@@ -79,37 +77,35 @@ a &gt; b {
 
 #[tokio::test]
 async fn test_export_escaping_is_round_trip_stable() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = common::make_app_state(&url).await;
-            let sess = sess_for(1);
+    with_test_db(|url| async move {
+        let state = common::make_app_state(&url).await;
+        let sess = sess_for(1);
 
-            let opml = "<opml version=\"1.0\"><body>\
+        let opml = "<opml version=\"1.0\"><body>\
               <outline text=\"tt-rss-prefs\" schema-version=\"151\">\
               <outline pref-name=\"USER_STYLESHEET\" value=\"a &gt; b { color: red; }\"/>\
               </outline></body></opml>";
-            let _ = ttrss::opml::import(&state, &sess, Some(opml.as_bytes())).await;
+        let _ = ttrss::opml::import(&state, &sess, Some(opml.as_bytes())).await;
 
-            // Export: the stored (decoded) value re-escaped once — `&gt;`,
-            // not the old double-escaped `&amp;gt;`.
-            let exported = ttrss::opml::build_opml(state.db.pool(), 1, true).await;
-            assert!(
-                exported.contains("a &gt; b"),
-                "export escaping:\n{exported}"
-            );
-            assert!(
-                !exported.contains("&amp;gt;"),
-                "double-escaped export:\n{exported}"
-            );
+        // Export: the stored (decoded) value re-escaped once — `&gt;`,
+        // not the old double-escaped `&amp;gt;`.
+        let exported = ttrss::opml::build_opml(state.db.pool(), 1, true).await;
+        assert!(
+            exported.contains("a &gt; b"),
+            "export escaping:\n{exported}"
+        );
+        assert!(
+            !exported.contains("&amp;gt;"),
+            "double-escaped export:\n{exported}"
+        );
 
-            // Re-import the export: byte-identical stored value.
-            let before = stored_css(&state, 1).await;
-            let _ = ttrss::opml::import(&state, &sess, Some(exported.as_bytes())).await;
-            let after = stored_css(&state, 1).await;
-            assert_eq!(before, after, "round trip not stable");
-            assert_eq!(after, "a > b { color: red; }");
-            Ok(())
-        })
+        // Re-import the export: byte-identical stored value.
+        let before = stored_css(&state, 1).await;
+        let _ = ttrss::opml::import(&state, &sess, Some(exported.as_bytes())).await;
+        let after = stored_css(&state, 1).await;
+        assert_eq!(before, after, "round trip not stable");
+        assert_eq!(after, "a > b { color: red; }");
+        Ok(())
     })
     .await
     .unwrap();

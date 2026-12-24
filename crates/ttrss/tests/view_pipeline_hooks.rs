@@ -111,75 +111,73 @@ fn sess() -> Sess {
 
 #[tokio::test]
 async fn test_view_runs_headline_toolbar_hooks() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db: Db = common::make_db_from_url(&url).await.expect("test db");
-            let mut cfg = common::test_config();
-            cfg.plugins = "view_stub".to_string();
-            let mut state = AppState::new(cfg, db);
-            state.plugins = Arc::new({
-                let mut host = PluginHost::new();
-                host.register(Box::new(ViewStub));
-                host
-            });
+    with_test_db(|url| async move {
+        let db: Db = common::make_db_from_url(&url).await.expect("test db");
+        let mut cfg = common::test_config();
+        cfg.plugins = "view_stub".to_string();
+        let mut state = AppState::new(cfg, db);
+        state.plugins = Arc::new({
+            let mut host = PluginHost::new();
+            host.register(Box::new(ViewStub));
+            host
+        });
 
-            let request = axum::http::Request::builder()
-                .method(axum::http::Method::POST)
-                .uri("/backend.php")
-                .header(
-                    axum::http::header::CONTENT_TYPE,
-                    "application/x-www-form-urlencoded",
-                )
-                .body(axum::body::Body::from(
-                    "op=Feeds&method=view&feed=1&csrf_token=tok".to_string(),
-                ))
-                .unwrap();
-            let res = ttrss::rpc::handler(
-                axum::extract::State(state.clone()),
-                axum::extract::Extension(sess()),
-                request,
+        let request = axum::http::Request::builder()
+            .method(axum::http::Method::POST)
+            .uri("/backend.php")
+            .header(
+                axum::http::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
             )
-            .await;
-            let bytes = axum::body::to_bytes(res.into_body(), 10 * 1024 * 1024)
-                .await
-                .unwrap();
-            let v: Value = serde_json::from_slice(&bytes).unwrap();
+            .body(axum::body::Body::from(
+                "op=Feeds&method=view&feed=1&csrf_token=tok".to_string(),
+            ))
+            .unwrap();
+        let res = ttrss::rpc::handler(
+            axum::extract::State(state.clone()),
+            axum::extract::Extension(sess()),
+            request,
+        )
+        .await;
+        let bytes = axum::body::to_bytes(res.into_body(), 10 * 1024 * 1024)
+            .await
+            .unwrap();
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
 
-            // `content` is the stub's string followed by the article rows.
-            let content = v["headlines"]
-                .get("content")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            assert!(!content.is_empty(), "expected a content array: {v}");
-            assert_eq!(
-                content[0],
-                json!("<b>BEFORE</b>"),
-                "hook string must be first"
-            );
+        // `content` is the stub's string followed by the article rows.
+        let content = v["headlines"]
+            .get("content")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        assert!(!content.is_empty(), "expected a content array: {v}");
+        assert_eq!(
+            content[0],
+            json!("<b>BEFORE</b>"),
+            "hook string must be first"
+        );
 
-            // Toolbar slots carry the hook outputs.
-            assert_eq!(
-                v["headlines"]["toolbar"]["plugin_buttons"],
-                json!("<span>TB</span>")
-            );
-            assert_eq!(
-                v["headlines"]["toolbar"]["plugin_menu_items"],
-                json!("<option>MI</option>")
-            );
+        // Toolbar slots carry the hook outputs.
+        assert_eq!(
+            v["headlines"]["toolbar"]["plugin_buttons"],
+            json!("<span>TB</span>")
+        );
+        assert_eq!(
+            v["headlines"]["toolbar"]["plugin_menu_items"],
+            json!("<option>MI</option>")
+        );
 
-            // The per-row rewrite flows into the served row.
-            let first_title = content
-                .get(1)
-                .and_then(|r| r.get("title"))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            assert!(
-                first_title.ends_with(" [QH]"),
-                "the HOOK_QUERY_HEADLINES title rewrite must be served: {first_title}"
-            );
-            Ok(())
-        })
+        // The per-row rewrite flows into the served row.
+        let first_title = content
+            .get(1)
+            .and_then(|r| r.get("title"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        assert!(
+            first_title.ends_with(" [QH]"),
+            "the HOOK_QUERY_HEADLINES title rewrite must be served: {first_title}"
+        );
+        Ok(())
     })
     .await
     .unwrap();

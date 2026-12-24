@@ -55,33 +55,31 @@ async fn marked_state(db: &Db, ref_id: i32) -> (bool, Option<chrono::NaiveDateTi
 // PHP: test_publ_publish_article
 #[tokio::test]
 async fn test_publ_publish_article() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            let ref_id = 1i32; // seed.sql entry with ref_id=1
-            let (published, last_published) = published_state(db, ref_id).await;
+        let ref_id = 1i32; // seed.sql entry with ref_id=1
+        let (published, last_published) = published_state(db, ref_id).await;
 
-            // Verify initial state: published should be false, last_published NULL
-            assert!(!published);
-            assert!(last_published.is_none());
+        // Verify initial state: published should be false, last_published NULL
+        assert!(!published);
+        assert!(last_published.is_none());
 
-            // Call publ to publish the article
-            let result = ttrss::article::publ(
-                &state,
-                &sess,
-                &request(&[("pub", json!("1")), ("id", json!("1"))]),
-            )
-            .await;
+        // Call publ to publish the article
+        let result = ttrss::article::publ(
+            &state,
+            &sess,
+            &request(&[("pub", json!("1")), ("id", json!("1"))]),
+        )
+        .await;
 
-            assert_eq!("UPDATE_COUNTERS", message(&result));
+        assert_eq!("UPDATE_COUNTERS", message(&result));
 
-            let (published, last_published) = published_state(db, ref_id).await;
-            assert!(published);
-            assert!(last_published.is_some());
-            Ok(())
-        })
+        let (published, last_published) = published_state(db, ref_id).await;
+        assert!(published);
+        assert!(last_published.is_some());
+        Ok(())
     })
     .await
     .unwrap();
@@ -90,40 +88,38 @@ async fn test_publ_publish_article() {
 // PHP: test_publ_unpublish_article
 #[tokio::test]
 async fn test_publ_unpublish_article() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            let ref_id = 3i32; // seed.sql entry with ref_id=3, initially marked=true
+        let ref_id = 3i32; // seed.sql entry with ref_id=3, initially marked=true
 
-            // First publish it
-            let _ = ttrss::article::publ(
-                &state,
-                &sess,
-                &request(&[("pub", json!("1")), ("id", json!("3"))]),
-            )
-            .await;
+        // First publish it
+        let _ = ttrss::article::publ(
+            &state,
+            &sess,
+            &request(&[("pub", json!("1")), ("id", json!("3"))]),
+        )
+        .await;
 
-            let (published, last_published) = published_state(db, ref_id).await;
-            assert!(published);
-            assert!(last_published.is_some());
+        let (published, last_published) = published_state(db, ref_id).await;
+        assert!(published);
+        assert!(last_published.is_some());
 
-            // Now unpublish it
-            let result = ttrss::article::publ(
-                &state,
-                &sess,
-                &request(&[("pub", json!("0")), ("id", json!("3"))]),
-            )
-            .await;
+        // Now unpublish it
+        let result = ttrss::article::publ(
+            &state,
+            &sess,
+            &request(&[("pub", json!("0")), ("id", json!("3"))]),
+        )
+        .await;
 
-            assert_eq!("UPDATE_COUNTERS", message(&result));
+        assert_eq!("UPDATE_COUNTERS", message(&result));
 
-            let (published, last_published) = published_state(db, ref_id).await;
-            assert!(!published);
-            assert!(last_published.is_some());
-            Ok(())
-        })
+        let (published, last_published) = published_state(db, ref_id).await;
+        assert!(!published);
+        assert!(last_published.is_some());
+        Ok(())
     })
     .await
     .unwrap();
@@ -132,33 +128,31 @@ async fn test_publ_unpublish_article() {
 // PHP: test_mark_star_article
 #[tokio::test]
 async fn test_mark_star_article() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            let ref_id = 6i32; // seed.sql entry with ref_id=6, initially marked=false
-            let (marked, last_marked) = marked_state(db, ref_id).await;
+        let ref_id = 6i32; // seed.sql entry with ref_id=6, initially marked=false
+        let (marked, last_marked) = marked_state(db, ref_id).await;
 
-            // Verify initial state: marked should be false, last_marked NULL
-            assert!(!marked);
-            assert!(last_marked.is_none());
+        // Verify initial state: marked should be false, last_marked NULL
+        assert!(!marked);
+        assert!(last_marked.is_none());
 
-            // Call mark to star the article
-            let result = ttrss::article::mark(
-                &state,
-                &sess,
-                &request(&[("mark", json!("1")), ("id", json!("6"))]),
-            )
-            .await;
+        // Call mark to star the article
+        let result = ttrss::article::mark(
+            &state,
+            &sess,
+            &request(&[("mark", json!("1")), ("id", json!("6"))]),
+        )
+        .await;
 
-            assert_eq!("UPDATE_COUNTERS", message(&result));
+        assert_eq!("UPDATE_COUNTERS", message(&result));
 
-            let (marked, last_marked) = marked_state(db, ref_id).await;
-            assert!(marked);
-            assert!(last_marked.is_some());
-            Ok(())
-        })
+        let (marked, last_marked) = marked_state(db, ref_id).await;
+        assert!(marked);
+        assert!(last_marked.is_some());
+        Ok(())
     })
     .await
     .unwrap();
@@ -167,40 +161,38 @@ async fn test_mark_star_article() {
 // PHP: test_mark_unstar_article
 #[tokio::test]
 async fn test_mark_unstar_article() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            let ref_id = 7i32; // seed.sql entry with ref_id=7, initially marked=false
+        let ref_id = 7i32; // seed.sql entry with ref_id=7, initially marked=false
 
-            // First star it
-            let _ = ttrss::article::mark(
-                &state,
-                &sess,
-                &request(&[("mark", json!("1")), ("id", json!("7"))]),
-            )
-            .await;
+        // First star it
+        let _ = ttrss::article::mark(
+            &state,
+            &sess,
+            &request(&[("mark", json!("1")), ("id", json!("7"))]),
+        )
+        .await;
 
-            let (marked, last_marked) = marked_state(db, ref_id).await;
-            assert!(marked);
-            assert!(last_marked.is_some());
+        let (marked, last_marked) = marked_state(db, ref_id).await;
+        assert!(marked);
+        assert!(last_marked.is_some());
 
-            // Now un-star it
-            let result = ttrss::article::mark(
-                &state,
-                &sess,
-                &request(&[("mark", json!("0")), ("id", json!("7"))]),
-            )
-            .await;
+        // Now un-star it
+        let result = ttrss::article::mark(
+            &state,
+            &sess,
+            &request(&[("mark", json!("0")), ("id", json!("7"))]),
+        )
+        .await;
 
-            assert_eq!("UPDATE_COUNTERS", message(&result));
+        assert_eq!("UPDATE_COUNTERS", message(&result));
 
-            let (marked, last_marked) = marked_state(db, ref_id).await;
-            assert!(!marked);
-            assert!(last_marked.is_some());
-            Ok(())
-        })
+        let (marked, last_marked) = marked_state(db, ref_id).await;
+        assert!(!marked);
+        assert!(last_marked.is_some());
+        Ok(())
     })
     .await
     .unwrap();
@@ -209,44 +201,42 @@ async fn test_mark_unstar_article() {
 // PHP: test_publ_updates_last_published_timestamp
 #[tokio::test]
 async fn test_publ_updates_last_published_timestamp() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            let ref_id = 5i32;
+        let ref_id = 5i32;
 
-            // First publish
-            let _ = ttrss::article::publ(
-                &state,
-                &sess,
-                &request(&[("pub", json!("1")), ("id", json!("5"))]),
-            )
-            .await;
+        // First publish
+        let _ = ttrss::article::publ(
+            &state,
+            &sess,
+            &request(&[("pub", json!("1")), ("id", json!("5"))]),
+        )
+        .await;
 
-            let (_, first_published) = published_state(db, ref_id).await;
+        let (_, first_published) = published_state(db, ref_id).await;
 
-            // Wait a moment and publish again (PHP: usleep(1000010), ~1 second).
-            tokio::time::sleep(std::time::Duration::from_millis(1010)).await;
+        // Wait a moment and publish again (PHP: usleep(1000010), ~1 second).
+        tokio::time::sleep(std::time::Duration::from_millis(1010)).await;
 
-            let _ = ttrss::article::publ(
-                &state,
-                &sess,
-                &request(&[("pub", json!("1")), ("id", json!("5"))]),
-            )
-            .await;
+        let _ = ttrss::article::publ(
+            &state,
+            &sess,
+            &request(&[("pub", json!("1")), ("id", json!("5"))]),
+        )
+        .await;
 
-            let (_, second_published) = published_state(db, ref_id).await;
+        let (_, second_published) = published_state(db, ref_id).await;
 
-            // The second timestamp should be >= the first
-            assert!(
-                second_published >= first_published,
-                "second {:?} >= first {:?}",
-                second_published,
-                first_published
-            );
-            Ok(())
-        })
+        // The second timestamp should be >= the first
+        assert!(
+            second_published >= first_published,
+            "second {:?} >= first {:?}",
+            second_published,
+            first_published
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -255,36 +245,34 @@ async fn test_publ_updates_last_published_timestamp() {
 // PHP: test_delete_removes_articles
 #[tokio::test]
 async fn test_delete_removes_articles() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            // Verify articles exist before deletion
-            let count: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM ttrss_user_entries WHERE ref_id IN (4, 5) AND owner_uid = 1",
-            )
-            .fetch_one(db.pool())
-            .await
-            .expect("count");
-            assert_eq!(2, count);
+        // Verify articles exist before deletion
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM ttrss_user_entries WHERE ref_id IN (4, 5) AND owner_uid = 1",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("count");
+        assert_eq!(2, count);
 
-            // Delete articles with ref_id 4 and 5
-            let result =
-                ttrss::article::delete(&state, &sess, &request(&[("ids", json!("4,5"))])).await;
+        // Delete articles with ref_id 4 and 5
+        let result =
+            ttrss::article::delete(&state, &sess, &request(&[("ids", json!("4,5"))])).await;
 
-            assert_eq!("UPDATE_COUNTERS", message(&result));
+        assert_eq!("UPDATE_COUNTERS", message(&result));
 
-            // Verify articles are gone
-            let count: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM ttrss_user_entries WHERE ref_id IN (4, 5) AND owner_uid = 1",
-            )
-            .fetch_one(db.pool())
-            .await
-            .expect("count");
-            assert_eq!(0, count);
-            Ok(())
-        })
+        // Verify articles are gone
+        let count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM ttrss_user_entries WHERE ref_id IN (4, 5) AND owner_uid = 1",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("count");
+        assert_eq!(0, count);
+        Ok(())
     })
     .await
     .unwrap();
@@ -294,30 +282,28 @@ async fn test_delete_removes_articles() {
 #[allow(non_snake_case)]
 #[tokio::test]
 async fn test_markSelected_mark_as_read() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            // Verify initial state: ref_id 9 should be unmarked
-            let (marked, _) = marked_state(db, 9).await;
-            assert!(!marked);
+        // Verify initial state: ref_id 9 should be unmarked
+        let (marked, _) = marked_state(db, 9).await;
+        assert!(!marked);
 
-            // Mark as read via markSelected (cmode=0 = mark as read)
-            let result = ttrss::article::mark_selected(
-                &state,
-                &sess,
-                &request(&[("ids", json!([9])), ("cmode", json!(0))]),
-            )
-            .await;
+        // Mark as read via markSelected (cmode=0 = mark as read)
+        let result = ttrss::article::mark_selected(
+            &state,
+            &sess,
+            &request(&[("ids", json!([9])), ("cmode", json!(0))]),
+        )
+        .await;
 
-            assert_eq!("UPDATE_COUNTERS", message(&result));
+        assert_eq!("UPDATE_COUNTERS", message(&result));
 
-            // Verify marked=false
-            let (marked, _) = marked_state(db, 9).await;
-            assert!(!marked);
-            Ok(())
-        })
+        // Verify marked=false
+        let (marked, _) = marked_state(db, 9).await;
+        assert!(!marked);
+        Ok(())
     })
     .await
     .unwrap();
@@ -327,36 +313,34 @@ async fn test_markSelected_mark_as_read() {
 #[allow(non_snake_case)]
 #[tokio::test]
 async fn test_markSelected_mark_as_unread() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            // First mark as read
-            let _ = ttrss::article::mark_selected(
-                &state,
-                &sess,
-                &request(&[("ids", json!([10])), ("cmode", json!(0))]),
-            )
-            .await;
+        // First mark as read
+        let _ = ttrss::article::mark_selected(
+            &state,
+            &sess,
+            &request(&[("ids", json!([10])), ("cmode", json!(0))]),
+        )
+        .await;
 
-            let (marked, _) = marked_state(db, 10).await;
-            assert!(!marked);
+        let (marked, _) = marked_state(db, 10).await;
+        assert!(!marked);
 
-            // Now mark as unread (cmode=1)
-            let result = ttrss::article::mark_selected(
-                &state,
-                &sess,
-                &request(&[("ids", json!([10])), ("cmode", json!(1))]),
-            )
-            .await;
+        // Now mark as unread (cmode=1)
+        let result = ttrss::article::mark_selected(
+            &state,
+            &sess,
+            &request(&[("ids", json!([10])), ("cmode", json!(1))]),
+        )
+        .await;
 
-            assert_eq!("UPDATE_COUNTERS", message(&result));
+        assert_eq!("UPDATE_COUNTERS", message(&result));
 
-            let (marked, _) = marked_state(db, 10).await;
-            assert!(marked);
-            Ok(())
-        })
+        let (marked, _) = marked_state(db, 10).await;
+        assert!(marked);
+        Ok(())
     })
     .await
     .unwrap();
@@ -366,29 +350,27 @@ async fn test_markSelected_mark_as_unread() {
 #[allow(non_snake_case)]
 #[tokio::test]
 async fn test_publishSelected_publish_articles() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            // Verify initial state: ref_id 11 should be read and unpublished
-            let (published, _) = published_state(db, 11).await;
-            assert!(!published);
+        // Verify initial state: ref_id 11 should be read and unpublished
+        let (published, _) = published_state(db, 11).await;
+        assert!(!published);
 
-            // Publish via publishSelected (cmode=1 = mark as unread => published=true)
-            let result = ttrss::article::publish_selected(
-                &state,
-                &sess,
-                &request(&[("ids", json!([11])), ("cmode", json!(1))]),
-            )
-            .await;
+        // Publish via publishSelected (cmode=1 = mark as unread => published=true)
+        let result = ttrss::article::publish_selected(
+            &state,
+            &sess,
+            &request(&[("ids", json!([11])), ("cmode", json!(1))]),
+        )
+        .await;
 
-            assert_eq!("UPDATE_COUNTERS", message(&result));
+        assert_eq!("UPDATE_COUNTERS", message(&result));
 
-            let (published, _) = published_state(db, 11).await;
-            assert!(published);
-            Ok(())
-        })
+        let (published, _) = published_state(db, 11).await;
+        assert!(published);
+        Ok(())
     })
     .await
     .unwrap();
@@ -398,36 +380,34 @@ async fn test_publishSelected_publish_articles() {
 #[allow(non_snake_case)]
 #[tokio::test]
 async fn test_publishSelected_unpublish_articles() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            // First publish the article
-            let _ = ttrss::article::publish_selected(
-                &state,
-                &sess,
-                &request(&[("ids", json!([11])), ("cmode", json!(1))]),
-            )
-            .await;
+        // First publish the article
+        let _ = ttrss::article::publish_selected(
+            &state,
+            &sess,
+            &request(&[("ids", json!([11])), ("cmode", json!(1))]),
+        )
+        .await;
 
-            let (published, _) = published_state(db, 11).await;
-            assert!(published);
+        let (published, _) = published_state(db, 11).await;
+        assert!(published);
 
-            // Now unpublish (cmode=0 = mark as read => published=false)
-            let result = ttrss::article::publish_selected(
-                &state,
-                &sess,
-                &request(&[("ids", json!([11])), ("cmode", json!(0))]),
-            )
-            .await;
+        // Now unpublish (cmode=0 = mark as read => published=false)
+        let result = ttrss::article::publish_selected(
+            &state,
+            &sess,
+            &request(&[("ids", json!([11])), ("cmode", json!(0))]),
+        )
+        .await;
 
-            assert_eq!("UPDATE_COUNTERS", message(&result));
+        assert_eq!("UPDATE_COUNTERS", message(&result));
 
-            let (published, _) = published_state(db, 11).await;
-            assert!(!published);
-            Ok(())
-        })
+        let (published, _) = published_state(db, 11).await;
+        assert!(!published);
+        Ok(())
     })
     .await
     .unwrap();

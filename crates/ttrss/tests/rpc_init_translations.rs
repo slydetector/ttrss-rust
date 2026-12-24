@@ -93,32 +93,30 @@ fn translations(v: &Value) -> &serde_json::Map<String, Value> {
 /// of a known string) even with no `Accept-Language` header.
 #[tokio::test]
 async fn test_init_translations_follow_user_language_pref() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url).await;
-            sqlx::query(
-                "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
+    with_test_db(|url| async move {
+        let state = setup(&url).await;
+        sqlx::query(
+            "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
          VALUES (1, 'USER_LANGUAGE', NULL, 'de_DE')",
-            )
-            .execute(state.db.pool())
-            .await
-            .expect("set USER_LANGUAGE");
+        )
+        .execute(state.db.pool())
+        .await
+        .expect("set USER_LANGUAGE");
 
-            let content = init_rpc(&state, None).await;
-            let map = translations(&content);
-            assert!(
-                !map.is_empty(),
-                "German pref must populate the translations map"
-            );
-            let has_german = map
-                .values()
-                .any(|v| v.as_str() == Some("Ladevorgang, bitte warten..."));
-            assert!(
-                has_german,
-                "map should carry the German 'Loading, please wait...': {map:?}"
-            );
-            Ok(())
-        })
+        let content = init_rpc(&state, None).await;
+        let map = translations(&content);
+        assert!(
+            !map.is_empty(),
+            "German pref must populate the translations map"
+        );
+        let has_german = map
+            .values()
+            .any(|v| v.as_str() == Some("Ladevorgang, bitte warten..."));
+        assert!(
+            has_german,
+            "map should carry the German 'Loading, please wait...': {map:?}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -127,16 +125,14 @@ async fn test_init_translations_follow_user_language_pref() {
 /// No pref, no header → English → the object is present but empty.
 #[tokio::test]
 async fn test_init_translations_empty_for_english() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url).await;
-            let content = init_rpc(&state, None).await;
-            assert!(
-                translations(&content).is_empty(),
-                "English must give an empty map"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let state = setup(&url).await;
+        let content = init_rpc(&state, None).await;
+        assert!(
+            translations(&content).is_empty(),
+            "English must give an empty map"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -145,16 +141,14 @@ async fn test_init_translations_empty_for_english() {
 /// No pref → the `Accept-Language` header is the fallback.
 #[tokio::test]
 async fn test_init_translations_fall_back_to_accept_language() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url).await;
-            let content = init_rpc(&state, Some("de-DE")).await;
-            assert!(
-                !translations(&content).is_empty(),
-                "de-DE header must populate the map"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let state = setup(&url).await;
+        let content = init_rpc(&state, Some("de-DE")).await;
+        assert!(
+            !translations(&content).is_empty(),
+            "de-DE header must populate the map"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -207,24 +201,22 @@ async fn view_rpc(state: &AppState, feed: &str) -> String {
 /// path is wired to it — the linchpin M10.6's multi-locale e2e builds on).
 #[tokio::test]
 async fn test_view_feed_not_found_translated() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url).await;
-            sqlx::query(
-                "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
+    with_test_db(|url| async move {
+        let state = setup(&url).await;
+        sqlx::query(
+            "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
          VALUES (1, 'USER_LANGUAGE', NULL, 'de_DE')",
-            )
-            .execute(state.db.pool())
-            .await
-            .expect("set USER_LANGUAGE");
+        )
+        .execute(state.db.pool())
+        .await
+        .expect("set USER_LANGUAGE");
 
-            let body = view_rpc(&state, "999999").await;
-            assert!(
-                body.contains("Feed nicht gefunden."),
-                "de_DE user must get the German 'Feed not found.'; got: {body}"
-            );
-            Ok(())
-        })
+        let body = view_rpc(&state, "999999").await;
+        assert!(
+            body.contains("Feed nicht gefunden."),
+            "de_DE user must get the German 'Feed not found.'; got: {body}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -237,46 +229,44 @@ async fn test_view_feed_not_found_translated() {
 /// (Rust-only: the frozen PHP suite has no `sanityCheck` test.)
 #[tokio::test]
 async fn test_sanitycheck_schema_mismatch_blocks_boot() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url).await;
-            let pool = state.db.pool();
-            let set_version = |v: i32| async move {
-                sqlx::query("UPDATE ttrss_version SET schema_version = $1")
-                    .bind(v)
-                    .execute(pool)
-                    .await
-                    .expect("version stamp");
-            };
+    with_test_db(|url| async move {
+        let state = setup(&url).await;
+        let pool = state.db.pool();
+        let set_version = |v: i32| async move {
+            sqlx::query("UPDATE ttrss_version SET schema_version = $1")
+                .bind(v)
+                .execute(pool)
+                .await
+                .expect("version stamp");
+        };
 
-            // Up-to-date DB → the normal boot payload.
-            let body = init_rpc(&state, None).await;
-            assert!(
-                body.get("init-params").is_some(),
-                "up-to-date DB must boot: {body}"
-            );
+        // Up-to-date DB → the normal boot payload.
+        let body = init_rpc(&state, None).await;
+        assert!(
+            body.get("init-params").is_some(),
+            "up-to-date DB must boot: {body}"
+        );
 
-            // One version behind → E_SCHEMA_MISMATCH, no boot payload.
-            set_version(SCHEMA_VERSION - 1).await;
-            let body = init_rpc(&state, None).await;
-            assert_eq!(body["error"]["code"], "E_SCHEMA_MISMATCH");
-            assert!(
-                body.get("init-params").is_none(),
-                "a mismatched DB must not get the boot payload: {body}"
-            );
+        // One version behind → E_SCHEMA_MISMATCH, no boot payload.
+        set_version(SCHEMA_VERSION - 1).await;
+        let body = init_rpc(&state, None).await;
+        assert_eq!(body["error"]["code"], "E_SCHEMA_MISMATCH");
+        assert!(
+            body.get("init-params").is_none(),
+            "a mismatched DB must not get the boot payload: {body}"
+        );
 
-            // Stamped *above* the build's version → mismatch too
-            // (PHP's `!=`, the same check catches both directions).
-            set_version(SCHEMA_VERSION + 1).await;
-            let body = init_rpc(&state, None).await;
-            assert_eq!(body["error"]["code"], "E_SCHEMA_MISMATCH");
+        // Stamped *above* the build's version → mismatch too
+        // (PHP's `!=`, the same check catches both directions).
+        set_version(SCHEMA_VERSION + 1).await;
+        let body = init_rpc(&state, None).await;
+        assert_eq!(body["error"]["code"], "E_SCHEMA_MISMATCH");
 
-            // Restored → boots again.
-            set_version(SCHEMA_VERSION).await;
-            let body = init_rpc(&state, None).await;
-            assert!(body.get("init-params").is_some(), "restored DB must boot");
-            Ok(())
-        })
+        // Restored → boots again.
+        set_version(SCHEMA_VERSION).await;
+        let body = init_rpc(&state, None).await;
+        assert!(body.get("init-params").is_some(), "restored DB must boot");
+        Ok(())
     })
     .await
     .unwrap();

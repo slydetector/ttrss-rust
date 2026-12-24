@@ -114,8 +114,7 @@ fn proxy_login_form(login: &str, password: &str) -> String {
 
 #[tokio::test]
 async fn test_remote_user_auto_creates_and_fake_login_session() {
-    with_test_db(|url| {
-        Box::pin(async move {
+    with_test_db(|url| async move {
             let state = make_state(&url, |_| {}).await;
             let resp = app(state.clone())
                 .oneshot(post_form(
@@ -167,55 +166,53 @@ async fn test_remote_user_auto_creates_and_fake_login_session() {
                 "hide_logout must drop the Logout item"
             );
             Ok(())
-        })
-    })
+        }
+    )
     .await
     .unwrap();
 }
 
 #[tokio::test]
 async fn test_remote_user_updates_lemonldap_name_email() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url, |_| {}).await;
-            // First login creates the account + the name/email.
-            let resp = app(state.clone())
-                .oneshot(post_form(
-                    &proxy_login_form("carol", ""),
-                    &[
-                        ("REMOTE_USER", "carol"),
-                        ("HTTP_USER_NAME", "Carol Danvers"),
-                        ("HTTP_USER_MAIL", "carol@example.com"),
-                    ],
-                ))
+    with_test_db(|url| async move {
+        let state = make_state(&url, |_| {}).await;
+        // First login creates the account + the name/email.
+        let resp = app(state.clone())
+            .oneshot(post_form(
+                &proxy_login_form("carol", ""),
+                &[
+                    ("REMOTE_USER", "carol"),
+                    ("HTTP_USER_NAME", "Carol Danvers"),
+                    ("HTTP_USER_MAIL", "carol@example.com"),
+                ],
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::FOUND);
+        // A second login (existing account) updates the name/email again.
+        let resp = app(state.clone())
+            .oneshot(post_form(
+                &proxy_login_form("carol", ""),
+                &[
+                    ("REMOTE_USER", "carol"),
+                    ("AUTHENTICATE_CN", "Carol X"),
+                    ("AUTHENTICATE_MAIL", "carol2@example.com"),
+                ],
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::FOUND);
+        let row: (String, String) =
+            sqlx::query_as("SELECT full_name, email FROM ttrss_users WHERE login = 'carol'")
+                .fetch_one(state.db.pool())
                 .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::FOUND);
-            // A second login (existing account) updates the name/email again.
-            let resp = app(state.clone())
-                .oneshot(post_form(
-                    &proxy_login_form("carol", ""),
-                    &[
-                        ("REMOTE_USER", "carol"),
-                        ("AUTHENTICATE_CN", "Carol X"),
-                        ("AUTHENTICATE_MAIL", "carol2@example.com"),
-                    ],
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::FOUND);
-            let row: (String, String) =
-                sqlx::query_as("SELECT full_name, email FROM ttrss_users WHERE login = 'carol'")
-                    .fetch_one(state.db.pool())
-                    .await
-                    .expect("carol row");
-            assert_eq!(
-                row.0, "Carol X",
-                "AUTHENTICATE_CN wins over the first login's value"
-            );
-            assert_eq!(row.1, "carol2@example.com");
-            Ok(())
-        })
+                .expect("carol row");
+        assert_eq!(
+            row.0, "Carol X",
+            "AUTHENTICATE_CN wins over the first login's value"
+        );
+        assert_eq!(row.1, "carol2@example.com");
+        Ok(())
     })
     .await
     .unwrap();
@@ -223,26 +220,24 @@ async fn test_remote_user_updates_lemonldap_name_email() {
 
 #[tokio::test]
 async fn test_basic_auth_header_maps_to_php_auth_user() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url, |_| {}).await;
-            let basic = base64_encode("dave:anypass");
-            let resp = app(state.clone())
-                .oneshot(post_form(
-                    &proxy_login_form("dave", ""),
-                    &[("Authorization", &format!("Basic {basic}"))],
-                ))
+    with_test_db(|url| async move {
+        let state = make_state(&url, |_| {}).await;
+        let basic = base64_encode("dave:anypass");
+        let resp = app(state.clone())
+            .oneshot(post_form(
+                &proxy_login_form("dave", ""),
+                &[("Authorization", &format!("Basic {basic}"))],
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::FOUND, "Basic auth must log in");
+        let exists: Option<i32> =
+            sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'dave'")
+                .fetch_optional(state.db.pool())
                 .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::FOUND, "Basic auth must log in");
-            let exists: Option<i32> =
-                sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'dave'")
-                    .fetch_optional(state.db.pool())
-                    .await
-                    .expect("query");
-            assert!(exists.is_some(), "dave auto-created via PHP_AUTH_USER");
-            Ok(())
-        })
+                .expect("query");
+        assert!(exists.is_some(), "dave auto-created via PHP_AUTH_USER");
+        Ok(())
     })
     .await
     .unwrap();
@@ -253,38 +248,35 @@ async fn test_basic_auth_header_maps_to_php_auth_user() {
 /// with both set, the header's user wins.
 #[tokio::test]
 async fn test_trusted_sources_default_order_prefers_http_remote_user() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url, |_| {}).await;
-            let basic = base64_encode("bob:anypass");
-            let resp = app(state.clone())
-                .oneshot(post_form(
-                    &proxy_login_form("alice", ""),
-                    &[
-                        ("HTTP_REMOTE_USER", "alice"),
-                        ("Authorization", &format!("Basic {basic}")),
-                    ],
-                ))
+    with_test_db(|url| async move {
+        let state = make_state(&url, |_| {}).await;
+        let basic = base64_encode("bob:anypass");
+        let resp = app(state.clone())
+            .oneshot(post_form(
+                &proxy_login_form("alice", ""),
+                &[
+                    ("HTTP_REMOTE_USER", "alice"),
+                    ("Authorization", &format!("Basic {basic}")),
+                ],
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::FOUND, "must log in");
+        let alice: Option<i32> =
+            sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'alice'")
+                .fetch_optional(state.db.pool())
                 .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::FOUND, "must log in");
-            let alice: Option<i32> =
-                sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'alice'")
-                    .fetch_optional(state.db.pool())
-                    .await
-                    .expect("query");
-            assert!(
-                alice.is_some(),
-                "HTTP_REMOTE_USER (alice) wins over PHP_AUTH_USER"
-            );
-            let bob: Option<i32> =
-                sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'bob'")
-                    .fetch_optional(state.db.pool())
-                    .await
-                    .expect("query");
-            assert!(bob.is_none(), "PHP_AUTH_USER (bob) must not be used");
-            Ok(())
-        })
+                .expect("query");
+        assert!(
+            alice.is_some(),
+            "HTTP_REMOTE_USER (alice) wins over PHP_AUTH_USER"
+        );
+        let bob: Option<i32> = sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'bob'")
+            .fetch_optional(state.db.pool())
+            .await
+            .expect("query");
+        assert!(bob.is_none(), "PHP_AUTH_USER (bob) must not be used");
+        Ok(())
     })
     .await
     .unwrap();
@@ -296,38 +288,35 @@ async fn test_trusted_sources_default_order_prefers_http_remote_user() {
 /// entries cover the trim + drop-empties parse.
 #[tokio::test]
 async fn test_trusted_sources_config_override() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url, |cfg| {
-                cfg.auth_remote_trusted_sources = "PHP_AUTH_USER, ,REMOTE_USER".into();
-            })
-            .await;
-            let basic = base64_encode("bob:anypass");
-            let resp = app(state.clone())
-                .oneshot(post_form(
-                    &proxy_login_form("alice", ""),
-                    &[
-                        ("HTTP_REMOTE_USER", "alice"),
-                        ("Authorization", &format!("Basic {basic}")),
-                    ],
-                ))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::FOUND, "must log in");
-            let bob: Option<i32> =
-                sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'bob'")
-                    .fetch_optional(state.db.pool())
-                    .await
-                    .expect("query");
-            assert!(bob.is_some(), "custom list: PHP_AUTH_USER (bob) wins");
-            let alice: Option<i32> =
-                sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'alice'")
-                    .fetch_optional(state.db.pool())
-                    .await
-                    .expect("query");
-            assert!(alice.is_none(), "HTTP_REMOTE_USER must not be checked");
-            Ok(())
+    with_test_db(|url| async move {
+        let state = make_state(&url, |cfg| {
+            cfg.auth_remote_trusted_sources = "PHP_AUTH_USER, ,REMOTE_USER".into();
         })
+        .await;
+        let basic = base64_encode("bob:anypass");
+        let resp = app(state.clone())
+            .oneshot(post_form(
+                &proxy_login_form("alice", ""),
+                &[
+                    ("HTTP_REMOTE_USER", "alice"),
+                    ("Authorization", &format!("Basic {basic}")),
+                ],
+            ))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::FOUND, "must log in");
+        let bob: Option<i32> = sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'bob'")
+            .fetch_optional(state.db.pool())
+            .await
+            .expect("query");
+        assert!(bob.is_some(), "custom list: PHP_AUTH_USER (bob) wins");
+        let alice: Option<i32> =
+            sqlx::query_scalar("SELECT id FROM ttrss_users WHERE login = 'alice'")
+                .fetch_optional(state.db.pool())
+                .await
+                .expect("query");
+        assert!(alice.is_none(), "HTTP_REMOTE_USER must not be checked");
+        Ok(())
     })
     .await
     .unwrap();
@@ -335,8 +324,7 @@ async fn test_trusted_sources_config_override() {
 
 #[tokio::test]
 async fn test_no_proxy_credentials_falls_through_to_auth_internal() {
-    with_test_db(|url| {
-        Box::pin(async move {
+    with_test_db(|url| async move {
             let state = make_state(&url, |_| {}).await;
             // A real password account.
             let salt = "testsalt";
@@ -364,8 +352,8 @@ async fn test_no_proxy_credentials_falls_through_to_auth_internal() {
                 "password login must succeed"
             );
             Ok(())
-        })
-    })
+        }
+    )
     .await
     .unwrap();
 }
@@ -374,7 +362,7 @@ async fn test_no_proxy_credentials_falls_through_to_auth_internal() {
 
 #[tokio::test]
 async fn test_ssl_certificate_serial_maps_to_registered_user() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let state = make_state(&url, |_| {}).await;
     // A user with a registered cert serial pref (the fingerprint PHP
     // computes from the mod_ssl headers).
@@ -411,54 +399,52 @@ async fn test_ssl_certificate_serial_maps_to_registered_user() {
         .expect("response");
     assert_eq!(resp.status(), StatusCode::FOUND, "cert login must succeed");
     Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 // ── the post-logout redirect (HOOK_POST_LOGOUT) ──────────────────────────
 
 #[tokio::test]
 async fn test_logout_redirects_to_post_logout_url_when_configured() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url, |cfg| {
-                cfg.auth_remote_post_logout_url = "https://idp.example/logout-redirect".into();
-            })
-            .await;
-            // Log in via the proxy (a fake-login session).
-            let resp = app(state.clone())
-                .oneshot(post_form(
-                    &proxy_login_form("hank", ""),
-                    &[("REMOTE_USER", "hank")],
-                ))
-                .await
-                .expect("response");
-            let cookie = set_cookie_of(&resp);
-            let csrf = read_session(&state, &cookie)
-                .await
-                .csrf_token()
-                .unwrap_or("")
-                .to_string();
-            let req = Request::builder()
-                .method(Method::POST)
-                .uri("/tt-rss/public.php")
-                .header("content-type", "application/x-www-form-urlencoded")
-                .header(header::COOKIE, cookie)
-                .body(Body::from(format!("op=logout&csrf_token={csrf}")))
-                .expect("request");
-            let resp = app(state).oneshot(req).await.expect("response");
-            assert_eq!(resp.status(), StatusCode::FOUND);
-            let loc = resp
-                .headers()
-                .get(header::LOCATION)
-                .unwrap()
-                .to_str()
-                .unwrap();
-            assert_eq!(
-                loc, "https://idp.example/logout-redirect",
-                "the chain's validated URL wins"
-            );
-            Ok(())
+    with_test_db(|url| async move {
+        let state = make_state(&url, |cfg| {
+            cfg.auth_remote_post_logout_url = "https://idp.example/logout-redirect".into();
         })
+        .await;
+        // Log in via the proxy (a fake-login session).
+        let resp = app(state.clone())
+            .oneshot(post_form(
+                &proxy_login_form("hank", ""),
+                &[("REMOTE_USER", "hank")],
+            ))
+            .await
+            .expect("response");
+        let cookie = set_cookie_of(&resp);
+        let csrf = read_session(&state, &cookie)
+            .await
+            .csrf_token()
+            .unwrap_or("")
+            .to_string();
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("/tt-rss/public.php")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .header(header::COOKIE, cookie)
+            .body(Body::from(format!("op=logout&csrf_token={csrf}")))
+            .expect("request");
+        let resp = app(state).oneshot(req).await.expect("response");
+        assert_eq!(resp.status(), StatusCode::FOUND);
+        let loc = resp
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert_eq!(
+            loc, "https://idp.example/logout-redirect",
+            "the chain's validated URL wins"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -466,43 +452,41 @@ async fn test_logout_redirects_to_post_logout_url_when_configured() {
 
 #[tokio::test]
 async fn test_logout_defaults_to_index_when_url_unset() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url, |_| {}).await;
-            let resp = app(state.clone())
-                .oneshot(post_form(
-                    &proxy_login_form("iris", ""),
-                    &[("REMOTE_USER", "iris")],
-                ))
-                .await
-                .expect("response");
-            let cookie = set_cookie_of(&resp);
-            let csrf = read_session(&state, &cookie)
-                .await
-                .csrf_token()
-                .unwrap_or("")
-                .to_string();
-            let req = Request::builder()
-                .method(Method::POST)
-                .uri("/tt-rss/public.php")
-                .header("content-type", "application/x-www-form-urlencoded")
-                .header(header::COOKIE, cookie)
-                .body(Body::from(format!("op=logout&csrf_token={csrf}")))
-                .expect("request");
-            let resp = app(state).oneshot(req).await.expect("response");
-            assert_eq!(resp.status(), StatusCode::FOUND);
-            let loc = resp
-                .headers()
-                .get(header::LOCATION)
-                .unwrap()
-                .to_str()
-                .unwrap();
-            assert!(
-                loc.ends_with("/index.php"),
-                "no URL configured → the default index"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let state = make_state(&url, |_| {}).await;
+        let resp = app(state.clone())
+            .oneshot(post_form(
+                &proxy_login_form("iris", ""),
+                &[("REMOTE_USER", "iris")],
+            ))
+            .await
+            .expect("response");
+        let cookie = set_cookie_of(&resp);
+        let csrf = read_session(&state, &cookie)
+            .await
+            .csrf_token()
+            .unwrap_or("")
+            .to_string();
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("/tt-rss/public.php")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .header(header::COOKIE, cookie)
+            .body(Body::from(format!("op=logout&csrf_token={csrf}")))
+            .expect("request");
+        let resp = app(state).oneshot(req).await.expect("response");
+        assert_eq!(resp.status(), StatusCode::FOUND);
+        let loc = resp
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(
+            loc.ends_with("/index.php"),
+            "no URL configured → the default index"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -510,45 +494,43 @@ async fn test_logout_defaults_to_index_when_url_unset() {
 
 #[tokio::test]
 async fn test_logout_ignores_invalid_post_logout_url() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url, |cfg| {
-                cfg.auth_remote_post_logout_url = "javascript:alert(1)".into();
-            })
-            .await;
-            let resp = app(state.clone())
-                .oneshot(post_form(
-                    &proxy_login_form("jack", ""),
-                    &[("REMOTE_USER", "jack")],
-                ))
-                .await
-                .expect("response");
-            let cookie = set_cookie_of(&resp);
-            let csrf = read_session(&state, &cookie)
-                .await
-                .csrf_token()
-                .unwrap_or("")
-                .to_string();
-            let req = Request::builder()
-                .method(Method::POST)
-                .uri("/tt-rss/public.php")
-                .header("content-type", "application/x-www-form-urlencoded")
-                .header(header::COOKIE, cookie)
-                .body(Body::from(format!("op=logout&csrf_token={csrf}")))
-                .expect("request");
-            let resp = app(state).oneshot(req).await.expect("response");
-            let loc = resp
-                .headers()
-                .get(header::LOCATION)
-                .unwrap()
-                .to_str()
-                .unwrap();
-            assert!(
-                loc.ends_with("/index.php"),
-                "UrlHelper::validate rejects non-http(s)"
-            );
-            Ok(())
+    with_test_db(|url| async move {
+        let state = make_state(&url, |cfg| {
+            cfg.auth_remote_post_logout_url = "javascript:alert(1)".into();
         })
+        .await;
+        let resp = app(state.clone())
+            .oneshot(post_form(
+                &proxy_login_form("jack", ""),
+                &[("REMOTE_USER", "jack")],
+            ))
+            .await
+            .expect("response");
+        let cookie = set_cookie_of(&resp);
+        let csrf = read_session(&state, &cookie)
+            .await
+            .csrf_token()
+            .unwrap_or("")
+            .to_string();
+        let req = Request::builder()
+            .method(Method::POST)
+            .uri("/tt-rss/public.php")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .header(header::COOKIE, cookie)
+            .body(Body::from(format!("op=logout&csrf_token={csrf}")))
+            .expect("request");
+        let resp = app(state).oneshot(req).await.expect("response");
+        let loc = resp
+            .headers()
+            .get(header::LOCATION)
+            .unwrap()
+            .to_str()
+            .unwrap();
+        assert!(
+            loc.ends_with("/index.php"),
+            "UrlHelper::validate rejects non-http(s)"
+        );
+        Ok(())
     })
     .await
     .unwrap();

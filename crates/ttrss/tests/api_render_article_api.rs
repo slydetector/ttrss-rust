@@ -61,59 +61,57 @@ fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
 
 #[tokio::test]
 async fn test_getarticle_runs_render_article_api_chain() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db: Db = common::make_db_from_url(&url).await.expect("test db");
-            let mut cfg = common::test_config();
-            cfg.plugins = "render_api_stub".to_string();
-            let mut state = AppState::new(cfg, db);
-            state.plugins = Arc::new({
-                let mut host = PluginHost::new();
-                host.register(Box::new(RenderApiStub));
-                host
-            });
+    with_test_db(|url| async move {
+        let db: Db = common::make_db_from_url(&url).await.expect("test db");
+        let mut cfg = common::test_config();
+        cfg.plugins = "render_api_stub".to_string();
+        let mut state = AppState::new(cfg, db);
+        state.plugins = Arc::new({
+            let mut host = PluginHost::new();
+            host.register(Box::new(RenderApiStub));
+            host
+        });
 
-            let mut data = Session::new();
-            data.set("uid", PValue::Int(1));
-            data.set(
-                "pwd_hash",
-                PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-            );
-            data.set("access_level", PValue::Int(10));
-            let sess = Sess::new("render-api-test".into());
-            sess.replace("render-api-test".into(), data);
+        let mut data = Session::new();
+        data.set("uid", PValue::Int(1));
+        data.set(
+            "pwd_hash",
+            PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
+        );
+        data.set("access_level", PValue::Int(10));
+        let sess = Sess::new("render-api-test".into());
+        sess.replace("render-api-test".into(), data);
 
-            // The per-user API gate.
-            sqlx::query(
-                "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
+        // The per-user API gate.
+        sqlx::query(
+            "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
          VALUES (1, 'ENABLE_API_ACCESS', NULL, 'true')",
-            )
-            .execute(state.db.pool())
-            .await
-            .expect("set ENABLE_API_ACCESS");
+        )
+        .execute(state.db.pool())
+        .await
+        .expect("set ENABLE_API_ACCESS");
 
-            // Seed article 1 (owner 1) exists in the fixture; ask for it.
-            let (status, out) = api::before_and_dispatch(
-                &state,
-                &sess,
-                "getarticle",
-                &request(&[("article_id", json!([1]))]),
-                None,
-                false,
-            )
-            .await;
-            assert_eq!(status, 0, "API STATUS_OK, got {out}");
+        // Seed article 1 (owner 1) exists in the fixture; ask for it.
+        let (status, out) = api::before_and_dispatch(
+            &state,
+            &sess,
+            "getarticle",
+            &request(&[("article_id", json!([1]))]),
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(status, 0, "API STATUS_OK, got {out}");
 
-            let content = out
-                .pointer("/0/content")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            assert!(
-                content.starts_with("APIHOOK "),
-                "the hook's rewrite must survive into the response: {content}"
-            );
-            Ok(())
-        })
+        let content = out
+            .pointer("/0/content")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        assert!(
+            content.starts_with("APIHOOK "),
+            "the hook's rewrite must survive into the response: {content}"
+        );
+        Ok(())
     })
     .await
     .unwrap();

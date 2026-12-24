@@ -49,7 +49,7 @@ async fn stamps_reset(p: &sqlx::Pool<sqlx::Postgres>, feed_id: i32) -> bool {
 
 #[tokio::test]
 async fn test_force_update_resets_feed_stamps() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let common::TestEnv { state, sess, .. } = setup(&url).await;
     let p = state.db.pool();
 
@@ -77,29 +77,27 @@ async fn test_force_update_resets_feed_stamps() {
         !stamps_reset(p, 1).await && !stamps_reset(p, 2).await && !stamps_reset(p, 4).await
     );
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
 async fn test_force_update_ignores_tag_feed() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let p = state.db.pool();
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let p = state.db.pool();
 
-            // `rust` is a tag name (article 1's tag_cache), so `$feed` is non-numeric
-            // and the PHP's `is_numeric($feed)` guard skips the stamp update.
-            let reply = view(&state, &sess, &view_extra("rust", "ForceUpdate")).await;
-            assert!(reply.get("headlines").is_some(), "{reply:?}");
+        // `rust` is a tag name (article 1's tag_cache), so `$feed` is non-numeric
+        // and the PHP's `is_numeric($feed)` guard skips the stamp update.
+        let reply = view(&state, &sess, &view_extra("rust", "ForceUpdate")).await;
+        assert!(reply.get("headlines").is_some(), "{reply:?}");
 
-            for id in 1..=4 {
-                assert!(
-                    !stamps_reset(p, id).await,
-                    "tag ForceUpdate leaves feed {id}'s stamps NULL"
-                );
-            }
-            Ok(())
-        })
+        for id in 1..=4 {
+            assert!(
+                !stamps_reset(p, id).await,
+                "tag ForceUpdate leaves feed {id}'s stamps NULL"
+            );
+        }
+        Ok(())
     })
     .await
     .unwrap();
@@ -107,7 +105,7 @@ async fn test_force_update_ignores_tag_feed() {
 
 #[tokio::test]
 async fn test_mark_all_read_gr_catchups_scoped_feed() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let common::TestEnv { state, sess, .. } = setup(&url).await;
     let p = state.db.pool();
 
@@ -137,12 +135,12 @@ async fn test_mark_all_read_gr_catchups_scoped_feed() {
             .unwrap();
     assert_eq!(unread_in_feed1, 2, "feed 1's unread entries unchanged");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
 async fn test_method_undefined_is_noop() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let common::TestEnv { state, sess, .. } = setup(&url).await;
     let p = state.db.pool();
 
@@ -166,31 +164,29 @@ async fn test_method_undefined_is_noop() {
     .unwrap();
     assert!(still, "m=undefined leaves the stamps untouched");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
 async fn test_mark_all_read_gr_without_scope_is_noop() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let p = state.db.pool();
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let p = state.db.pool();
 
-            // No colon: `$method_split[1]` is null in PHP → `_catchup(null, false)`
-            // → the tag branch with an empty name → nothing matched. Must not panic.
-            let reply = view(&state, &sess, &view_extra("1", "MarkAllReadGR")).await;
-            assert!(reply.get("headlines").is_some(), "{reply:?}");
+        // No colon: `$method_split[1]` is null in PHP → `_catchup(null, false)`
+        // → the tag branch with an empty name → nothing matched. Must not panic.
+        let reply = view(&state, &sess, &view_extra("1", "MarkAllReadGR")).await;
+        assert!(reply.get("headlines").is_some(), "{reply:?}");
 
-            let unread_total: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM ttrss_user_entries WHERE owner_uid = $1 AND unread = true",
-            )
-            .bind(SESSION_UID)
-            .fetch_one(p)
-            .await
-            .unwrap();
-            assert_eq!(unread_total, 8, "all 8 seeded unread entries remain unread");
-            Ok(())
-        })
+        let unread_total: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM ttrss_user_entries WHERE owner_uid = $1 AND unread = true",
+        )
+        .bind(SESSION_UID)
+        .fetch_one(p)
+        .await
+        .unwrap();
+        assert_eq!(unread_total, 8, "all 8 seeded unread entries remain unread");
+        Ok(())
     })
     .await
     .unwrap();

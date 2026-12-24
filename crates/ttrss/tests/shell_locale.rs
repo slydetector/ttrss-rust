@@ -64,32 +64,30 @@ async fn shell_page(state: &AppState, accept_language: Option<&str>) -> String {
 /// header: the shell renders the translated strings.
 #[tokio::test]
 async fn test_shell_uses_user_language_pref() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url).await;
-            sqlx::query(
-                "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
+    with_test_db(|url| async move {
+        let state = setup(&url).await;
+        sqlx::query(
+            "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
          VALUES (1, 'USER_LANGUAGE', NULL, 'de_DE')",
-            )
-            .execute(state.db.pool())
-            .await
-            .expect("set USER_LANGUAGE");
+        )
+        .execute(state.db.pool())
+        .await
+        .expect("set USER_LANGUAGE");
 
-            let html = shell_page(&state, None).await;
-            assert!(
-                html.contains("<!-- order 0, default -->"),
-                "must be the shell, not the login page"
-            );
-            assert!(
-                html.contains("Ladevorgang, bitte warten..."),
-                "German pref must translate the shell strings"
-            );
-            assert!(
-                !html.contains("Loading, please wait..."),
-                "English string must be gone when the German pref is set"
-            );
-            Ok(())
-        })
+        let html = shell_page(&state, None).await;
+        assert!(
+            html.contains("<!-- order 0, default -->"),
+            "must be the shell, not the login page"
+        );
+        assert!(
+            html.contains("Ladevorgang, bitte warten..."),
+            "German pref must translate the shell strings"
+        );
+        assert!(
+            !html.contains("Loading, please wait..."),
+            "English string must be gone when the German pref is set"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -99,17 +97,15 @@ async fn test_shell_uses_user_language_pref() {
 /// fallback with no header → default locale).
 #[tokio::test]
 async fn test_shell_stays_english_without_pref() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url).await;
+    with_test_db(|url| async move {
+        let state = setup(&url).await;
 
-            let html = shell_page(&state, None).await;
-            assert!(
-                html.contains("Loading, please wait..."),
-                "English shell expected"
-            );
-            Ok(())
-        })
+        let html = shell_page(&state, None).await;
+        assert!(
+            html.contains("Loading, please wait..."),
+            "English shell expected"
+        );
+        Ok(())
     })
     .await
     .unwrap();

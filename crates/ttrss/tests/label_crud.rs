@@ -74,30 +74,28 @@ async fn label_action_count(db: &Db, param: &str) -> i64 {
 /// `Pref_Labels::edit`: returns the label row as a JSON object.
 #[tokio::test]
 async fn test_edit() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
 
-            let v = ttrss::labels::edit(&state, &sess, &request(&[("id", json!(1))])).await;
-            let v = v.expect("label found");
-            assert_eq!(v["caption"], "test-label-1");
-            assert_eq!(v["id"], 1);
-            assert_eq!(v["owner_uid"], 1);
-            assert_eq!(v["fg_color"], "");
-            assert_eq!(v["bg_color"], "");
+        let v = ttrss::labels::edit(&state, &sess, &request(&[("id", json!(1))])).await;
+        let v = v.expect("label found");
+        assert_eq!(v["caption"], "test-label-1");
+        assert_eq!(v["id"], 1);
+        assert_eq!(v["owner_uid"], 1);
+        assert_eq!(v["fg_color"], "");
+        assert_eq!(v["bg_color"], "");
 
-            // Another owner's labels are not visible (owner_uid filter).
-            let mut data = Session::new();
-            data.set("uid", PValue::Int(999));
-            let sess2 = Sess::new("other-sid".to_string());
-            sess2.replace("other-sid".to_string(), data);
-            assert!(
-                ttrss::labels::edit(&state, &sess2, &request(&[("id", json!(1))]))
-                    .await
-                    .is_none()
-            );
-            Ok(())
-        })
+        // Another owner's labels are not visible (owner_uid filter).
+        let mut data = Session::new();
+        data.set("uid", PValue::Int(999));
+        let sess2 = Sess::new("other-sid".to_string());
+        sess2.replace("other-sid".to_string(), data);
+        assert!(
+            ttrss::labels::edit(&state, &sess2, &request(&[("id", json!(1))]))
+                .await
+                .is_none()
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -106,16 +104,14 @@ async fn test_edit() {
 /// `Pref_Labels::edit`: a nonexistent id returns `None` (PHP prints nothing).
 #[tokio::test]
 async fn test_edit_not_found() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            assert!(
-                ttrss::labels::edit(&state, &sess, &request(&[("id", json!(9999))]))
-                    .await
-                    .is_none()
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        assert!(
+            ttrss::labels::edit(&state, &sess, &request(&[("id", json!(9999))]))
+                .await
+                .is_none()
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -125,40 +121,32 @@ async fn test_edit_not_found() {
 /// a duplicate caption is not created and returns empty.
 #[tokio::test]
 async fn test_add_label() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            let out = ttrss::labels::add_label(
-                &state,
-                &sess,
-                &request(&[("caption", json!("My Label"))]),
-            )
-            .await
-            .expect("add");
-            assert_eq!(out, "Created label <b>My Label</b>");
-            assert_eq!(ttrss::labels::find_id(db.pool(), "My Label", 1).await, 3);
-
-            // A duplicate caption is not created (case-insensitive) and returns empty.
-            let out = ttrss::labels::add_label(
-                &state,
-                &sess,
-                &request(&[("caption", json!("my label"))]),
-            )
-            .await
-            .expect("add dup");
-            assert_eq!(out, "");
-            assert_eq!(ttrss::labels::find_id(db.pool(), "my label", 1).await, 3);
-
-            // An empty caption creates nothing.
-            let out = ttrss::labels::add_label(&state, &sess, &request(&[("caption", json!(""))]))
+        let out =
+            ttrss::labels::add_label(&state, &sess, &request(&[("caption", json!("My Label"))]))
                 .await
-                .expect("add empty");
-            assert_eq!(out, "");
-            assert_eq!(ttrss::labels::find_id(db.pool(), "", 1).await, 0);
-            Ok(())
-        })
+                .expect("add");
+        assert_eq!(out, "Created label <b>My Label</b>");
+        assert_eq!(ttrss::labels::find_id(db.pool(), "My Label", 1).await, 3);
+
+        // A duplicate caption is not created (case-insensitive) and returns empty.
+        let out =
+            ttrss::labels::add_label(&state, &sess, &request(&[("caption", json!("my label"))]))
+                .await
+                .expect("add dup");
+        assert_eq!(out, "");
+        assert_eq!(ttrss::labels::find_id(db.pool(), "my label", 1).await, 3);
+
+        // An empty caption creates nothing.
+        let out = ttrss::labels::add_label(&state, &sess, &request(&[("caption", json!(""))]))
+            .await
+            .expect("add empty");
+        assert_eq!(out, "");
+        assert_eq!(ttrss::labels::find_id(db.pool(), "", 1).await, 0);
+        Ok(())
     })
     .await
     .unwrap();
@@ -167,22 +155,20 @@ async fn test_add_label() {
 /// `Pref_Labels::add`: `output` set suppresses the message (still creates).
 #[tokio::test]
 async fn test_add_label_output_suppress() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            let out = ttrss::labels::add_label(
-                &state,
-                &sess,
-                &request(&[("caption", json!("Quiet Label")), ("output", json!("1"))]),
-            )
-            .await
-            .expect("add");
-            assert_eq!(out, "");
-            assert_eq!(ttrss::labels::find_id(db.pool(), "Quiet Label", 1).await, 3);
-            Ok(())
-        })
+        let out = ttrss::labels::add_label(
+            &state,
+            &sess,
+            &request(&[("caption", json!("Quiet Label")), ("output", json!("1"))]),
+        )
+        .await
+        .expect("add");
+        assert_eq!(out, "");
+        assert_eq!(ttrss::labels::find_id(db.pool(), "Quiet Label", 1).await, 3);
+        Ok(())
     })
     .await
     .unwrap();
@@ -192,7 +178,7 @@ async fn test_add_label_output_suppress() {
 /// owner's label caches; other labels are unaffected.
 #[tokio::test]
 async fn test_remove_labels() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let common::TestEnv { state, sess, .. } = setup(&url).await;
     let db = &state.db;
     let pool = db.pool();
@@ -236,14 +222,14 @@ async fn test_remove_labels() {
     // The other label is unaffected.
     assert!(label_row(db, 2).await.is_some());
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 /// `Pref_Labels::save`: renames the label and rewrites the "Assign label"
 /// filter actions that referenced the old caption.
 #[tokio::test]
 async fn test_save_rename() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let common::TestEnv { state, sess, .. } = setup(&url).await;
     let db = &state.db;
     let pool = db.pool();
@@ -278,32 +264,30 @@ async fn test_save_rename() {
     assert_eq!(label_action_count(db, "test-label-1").await, 0);
     assert_eq!(label_action_count(db, "Renamed Label").await, 1);
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 /// `Pref_Labels::save`: renaming to a caption another of the owner's labels
 /// already uses is a no-op (returns the old caption).
 #[tokio::test]
 async fn test_save_collision() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            let out = ttrss::labels::save(
-                &state,
-                &sess,
-                &request(&[("id", json!(1)), ("caption", json!("test-label-2"))]),
-            )
-            .await
-            .expect("save");
-            assert_eq!(out, "test-label-1");
-            assert_eq!(
-                label_row(db, 1).await.expect("label 1")["caption"],
-                "test-label-1"
-            );
-            Ok(())
-        })
+        let out = ttrss::labels::save(
+            &state,
+            &sess,
+            &request(&[("id", json!(1)), ("caption", json!("test-label-2"))]),
+        )
+        .await
+        .expect("save");
+        assert_eq!(out, "test-label-1");
+        assert_eq!(
+            label_row(db, 1).await.expect("label 1")["caption"],
+            "test-label-1"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -312,19 +296,17 @@ async fn test_save_collision() {
 /// `Pref_Labels::save`: a nonexistent label is a no-op (returns empty).
 #[tokio::test]
 async fn test_save_not_found() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let out = ttrss::labels::save(
-                &state,
-                &sess,
-                &request(&[("id", json!(9999)), ("caption", json!("X"))]),
-            )
-            .await
-            .expect("save");
-            assert_eq!(out, "");
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let out = ttrss::labels::save(
+            &state,
+            &sess,
+            &request(&[("id", json!(9999)), ("caption", json!("X"))]),
+        )
+        .await
+        .expect("save");
+        assert_eq!(out, "");
+        Ok(())
     })
     .await
     .unwrap();
@@ -334,42 +316,40 @@ async fn test_save_not_found() {
 /// clears the owner's label caches.
 #[tokio::test]
 async fn test_colorset_both() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
-            let pool = db.pool();
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
+        let pool = db.pool();
 
-            // Set a label cache so we can verify colorset clears it.
-            sqlx::query("UPDATE ttrss_user_entries SET label_cache = '[1]' WHERE owner_uid = 1")
-                .execute(pool)
-                .await
-                .expect("set cache");
-
-            ttrss::labels::colorset(
-                &state,
-                &sess,
-                &request(&[
-                    ("kind", json!("both")),
-                    ("ids", json!(1)),
-                    ("fg", json!("#111111")),
-                    ("bg", json!("#222222")),
-                ]),
-            )
+        // Set a label cache so we can verify colorset clears it.
+        sqlx::query("UPDATE ttrss_user_entries SET label_cache = '[1]' WHERE owner_uid = 1")
+            .execute(pool)
             .await
-            .expect("colorset");
+            .expect("set cache");
 
-            let row = label_row(db, 1).await.expect("label 1");
-            assert_eq!(row["fg_color"], "#111111");
-            assert_eq!(row["bg_color"], "#222222");
-            // The label caches are cleared.
-            for c in label_caches(db).await {
-                assert_eq!(c, "");
-            }
-            // The other label is unaffected.
-            assert_eq!(label_row(db, 2).await.expect("label 2")["fg_color"], "");
-            Ok(())
-        })
+        ttrss::labels::colorset(
+            &state,
+            &sess,
+            &request(&[
+                ("kind", json!("both")),
+                ("ids", json!(1)),
+                ("fg", json!("#111111")),
+                ("bg", json!("#222222")),
+            ]),
+        )
+        .await
+        .expect("colorset");
+
+        let row = label_row(db, 1).await.expect("label 1");
+        assert_eq!(row["fg_color"], "#111111");
+        assert_eq!(row["bg_color"], "#222222");
+        // The label caches are cleared.
+        for c in label_caches(db).await {
+            assert_eq!(c, "");
+        }
+        // The other label is unaffected.
+        assert_eq!(label_row(db, 2).await.expect("label 2")["fg_color"], "");
+        Ok(())
     })
     .await
     .unwrap();
@@ -379,28 +359,26 @@ async fn test_colorset_both() {
 /// `color`), leaving bg unchanged.
 #[tokio::test]
 async fn test_colorset_single() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
 
-            ttrss::labels::colorset(
-                &state,
-                &sess,
-                &request(&[
-                    ("kind", json!("fg")),
-                    ("ids", json!(1)),
-                    ("color", json!("#abcdef")),
-                ]),
-            )
-            .await
-            .expect("colorset");
+        ttrss::labels::colorset(
+            &state,
+            &sess,
+            &request(&[
+                ("kind", json!("fg")),
+                ("ids", json!(1)),
+                ("color", json!("#abcdef")),
+            ]),
+        )
+        .await
+        .expect("colorset");
 
-            let row = label_row(db, 1).await.expect("label 1");
-            assert_eq!(row["fg_color"], "#abcdef");
-            assert_eq!(row["bg_color"], "");
-            Ok(())
-        })
+        let row = label_row(db, 1).await.expect("label 1");
+        assert_eq!(row["fg_color"], "#abcdef");
+        assert_eq!(row["bg_color"], "");
+        Ok(())
     })
     .await
     .unwrap();
@@ -409,30 +387,26 @@ async fn test_colorset_single() {
 /// `Pref_Labels::colorreset`: resets the selected labels' colors to `''`.
 #[tokio::test]
 async fn test_colorreset() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = &state.db;
-            let pool = db.pool();
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
+        let pool = db.pool();
 
-            sqlx::query(
-                "UPDATE ttrss_labels2 SET fg_color = '#111', bg_color = '#222' WHERE id = 1",
-            )
+        sqlx::query("UPDATE ttrss_labels2 SET fg_color = '#111', bg_color = '#222' WHERE id = 1")
             .execute(pool)
             .await
             .expect("set colors");
 
-            ttrss::labels::colorreset(&state, &sess, &request(&[("ids", json!(1))]))
-                .await
-                .expect("colorreset");
+        ttrss::labels::colorreset(&state, &sess, &request(&[("ids", json!(1))]))
+            .await
+            .expect("colorreset");
 
-            let row = label_row(db, 1).await.expect("label 1");
-            assert_eq!(row["fg_color"], "");
-            assert_eq!(row["bg_color"], "");
-            // The other label is unaffected.
-            assert_eq!(label_row(db, 2).await.expect("label 2")["fg_color"], "");
-            Ok(())
-        })
+        let row = label_row(db, 1).await.expect("label 1");
+        assert_eq!(row["fg_color"], "");
+        assert_eq!(row["bg_color"], "");
+        // The other label is unaffected.
+        assert_eq!(label_row(db, 2).await.expect("label 2")["fg_color"], "");
+        Ok(())
     })
     .await
     .unwrap();

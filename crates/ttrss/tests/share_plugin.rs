@@ -102,23 +102,21 @@ async fn shared_count(pool: &sqlx::PgPool, owner: i32) -> i64 {
 // echoes `{"link": …}`.
 #[tokio::test]
 async fn test_newkey_mints_key() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url, "share").await;
-            let sess = session(1);
-            let before = stored_uuid(state.db.pool(), 1, 1).await;
+    with_test_db(|url| async move {
+        let state = setup(&url, "share").await;
+        let sess = session(1);
+        let before = stored_uuid(state.db.pool(), 1, 1).await;
 
-            let v = pluginhandler(&state, &sess, "tok", "newkey", &req(Some("1")))
-                .await
-                .unwrap();
-            let j = json_of(&v);
-            let new_key: String = j["link"].as_str().unwrap().into();
-            assert!(!new_key.is_empty());
-            assert_ne!(new_key, before, "newkey should overwrite the seed key");
+        let v = pluginhandler(&state, &sess, "tok", "newkey", &req(Some("1")))
+            .await
+            .unwrap();
+        let j = json_of(&v);
+        let new_key: String = j["link"].as_str().unwrap().into();
+        assert!(!new_key.is_empty());
+        assert_ne!(new_key, before, "newkey should overwrite the seed key");
 
-            assert_eq!(stored_uuid(state.db.pool(), 1, 1).await, new_key);
-            Ok(())
-        })
+        assert_eq!(stored_uuid(state.db.pool(), 1, 1).await, new_key);
+        Ok(())
     })
     .await
     .unwrap();
@@ -127,18 +125,16 @@ async fn test_newkey_mints_key() {
 // `unshare` clears the article's uuid + echoes the message.
 #[tokio::test]
 async fn test_unshare_clears_key() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url, "share").await;
-            let sess = session(1);
+    with_test_db(|url| async move {
+        let state = setup(&url, "share").await;
+        let sess = session(1);
 
-            let v = pluginhandler(&state, &sess, "tok", "unshare", &req(Some("1")))
-                .await
-                .unwrap();
-            assert_eq!(raw(&v), "Article unshared");
-            assert_eq!(stored_uuid(state.db.pool(), 1, 1).await, "");
-            Ok(())
-        })
+        let v = pluginhandler(&state, &sess, "tok", "unshare", &req(Some("1")))
+            .await
+            .unwrap();
+        assert_eq!(raw(&v), "Article unshared");
+        assert_eq!(stored_uuid(state.db.pool(), 1, 1).await, "");
+        Ok(())
     })
     .await
     .unwrap();
@@ -147,22 +143,20 @@ async fn test_unshare_clears_key() {
 // `clearArticleKeys` blanks every one of the owner's article keys.
 #[tokio::test]
 async fn test_clear_article_keys() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url, "share").await;
-            let sess = session(1);
-            assert!(
-                shared_count(state.db.pool(), 1).await > 0,
-                "seed should pre-share"
-            );
+    with_test_db(|url| async move {
+        let state = setup(&url, "share").await;
+        let sess = session(1);
+        assert!(
+            shared_count(state.db.pool(), 1).await > 0,
+            "seed should pre-share"
+        );
 
-            let v = pluginhandler(&state, &sess, "tok", "cleararticlekeys", &req(None))
-                .await
-                .unwrap();
-            assert_eq!(raw(&v), "Shared URLs cleared.");
-            assert_eq!(shared_count(state.db.pool(), 1).await, 0);
-            Ok(())
-        })
+        let v = pluginhandler(&state, &sess, "tok", "cleararticlekeys", &req(None))
+            .await
+            .unwrap();
+        assert_eq!(raw(&v), "Shared URLs cleared.");
+        assert_eq!(shared_count(state.db.pool(), 1).await, 0);
+        Ok(())
     })
     .await
     .unwrap();
@@ -172,25 +166,23 @@ async fn test_clear_article_keys() {
 // without minting a new one.
 #[tokio::test]
 async fn test_share_dialog_reuses_key() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url, "share").await;
-            let sess = session(1);
+    with_test_db(|url| async move {
+        let state = setup(&url, "share").await;
+        let sess = session(1);
 
-            let v = pluginhandler(&state, &sess, "tok", "sharedialog", &req(Some("1")))
-                .await
-                .unwrap();
-            let html = raw(&v);
-            // The seed key is used in the share URL…
-            assert!(html.contains("key=uuid-hn-001"), "{html}");
-            // …and the footer buttons are present.
-            assert!(html.contains("Unshare article"), "{html}");
-            assert!(html.contains("Generate new URL"), "{html}");
-            assert!(html.contains("Close this window"), "{html}");
-            // Reusing does not change the stored key.
-            assert_eq!(stored_uuid(state.db.pool(), 1, 1).await, "uuid-hn-001");
-            Ok(())
-        })
+        let v = pluginhandler(&state, &sess, "tok", "sharedialog", &req(Some("1")))
+            .await
+            .unwrap();
+        let html = raw(&v);
+        // The seed key is used in the share URL…
+        assert!(html.contains("key=uuid-hn-001"), "{html}");
+        // …and the footer buttons are present.
+        assert!(html.contains("Unshare article"), "{html}");
+        assert!(html.contains("Generate new URL"), "{html}");
+        assert!(html.contains("Close this window"), "{html}");
+        // Reusing does not change the stored key.
+        assert_eq!(stored_uuid(state.db.pool(), 1, 1).await, "uuid-hn-001");
+        Ok(())
     })
     .await
     .unwrap();
@@ -199,27 +191,25 @@ async fn test_share_dialog_reuses_key() {
 // `shareDialog` on an article whose key was cleared mints a fresh one.
 #[tokio::test]
 async fn test_share_dialog_mints_when_empty() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url, "share").await;
-            let sess = session(1);
+    with_test_db(|url| async move {
+        let state = setup(&url, "share").await;
+        let sess = session(1);
 
-            // Clear the seed key first.
-            pluginhandler(&state, &sess, "tok", "unshare", &req(Some("1")))
-                .await
-                .unwrap();
-            assert_eq!(stored_uuid(state.db.pool(), 1, 1).await, "");
+        // Clear the seed key first.
+        pluginhandler(&state, &sess, "tok", "unshare", &req(Some("1")))
+            .await
+            .unwrap();
+        assert_eq!(stored_uuid(state.db.pool(), 1, 1).await, "");
 
-            let v = pluginhandler(&state, &sess, "tok", "sharedialog", &req(Some("1")))
-                .await
-                .unwrap();
-            let html = raw(&v);
-            // A fresh key was minted (not the seed, not empty).
-            let new_key = stored_uuid(state.db.pool(), 1, 1).await;
-            assert!(!new_key.is_empty() && new_key != "uuid-hn-001");
-            assert!(html.contains(&format!("key={new_key}")), "{html}");
-            Ok(())
-        })
+        let v = pluginhandler(&state, &sess, "tok", "sharedialog", &req(Some("1")))
+            .await
+            .unwrap();
+        let html = raw(&v);
+        // A fresh key was minted (not the seed, not empty).
+        let new_key = stored_uuid(state.db.pool(), 1, 1).await;
+        assert!(!new_key.is_empty() && new_key != "uuid-hn-001");
+        assert!(html.contains(&format!("key={new_key}")), "{html}");
+        Ok(())
     })
     .await
     .unwrap();
@@ -229,18 +219,16 @@ async fn test_share_dialog_mints_when_empty() {
 // article 9999) → "Article not found.", no key minted.
 #[tokio::test]
 async fn test_share_dialog_no_row() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url, "share").await;
-            let sess = session(1);
+    with_test_db(|url| async move {
+        let state = setup(&url, "share").await;
+        let sess = session(1);
 
-            let v = pluginhandler(&state, &sess, "tok", "sharedialog", &req(Some("9999")))
-                .await
-                .unwrap();
-            let html = raw(&v);
-            assert!(html.contains("Article not found."), "{html}");
-            Ok(())
-        })
+        let v = pluginhandler(&state, &sess, "tok", "sharedialog", &req(Some("9999")))
+            .await
+            .unwrap();
+        let html = raw(&v);
+        assert!(html.contains("Article not found."), "{html}");
+        Ok(())
     })
     .await
     .unwrap();
@@ -250,28 +238,26 @@ async fn test_share_dialog_no_row() {
 // owner 1's key nor its `shareDialog` can read it.
 #[tokio::test]
 async fn test_owner_scoping() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url, "share").await;
-            let owner2 = session(2);
+    with_test_db(|url| async move {
+        let state = setup(&url, "share").await;
+        let owner2 = session(2);
 
-            // owner 2's unshare on owner 1's article is a no-op (no row for owner 2).
-            pluginhandler(&state, &owner2, "tok", "unshare", &req(Some("1")))
-                .await
-                .unwrap();
-            assert_eq!(
-                stored_uuid(state.db.pool(), 1, 1).await,
-                "uuid-hn-001",
-                "owner 2 must not clear owner 1's key"
-            );
+        // owner 2's unshare on owner 1's article is a no-op (no row for owner 2).
+        pluginhandler(&state, &owner2, "tok", "unshare", &req(Some("1")))
+            .await
+            .unwrap();
+        assert_eq!(
+            stored_uuid(state.db.pool(), 1, 1).await,
+            "uuid-hn-001",
+            "owner 2 must not clear owner 1's key"
+        );
 
-            // …and owner 2's dialog cannot read owner 1's article.
-            let v = pluginhandler(&state, &owner2, "tok", "sharedialog", &req(Some("1")))
-                .await
-                .unwrap();
-            assert!(raw(&v).contains("Article not found."), "{}", raw(&v));
-            Ok(())
-        })
+        // …and owner 2's dialog cannot read owner 1's article.
+        let v = pluginhandler(&state, &owner2, "tok", "sharedialog", &req(Some("1")))
+            .await
+            .unwrap();
+        assert!(raw(&v).contains("Article not found."), "{}", raw(&v));
+        Ok(())
     })
     .await
     .unwrap();
@@ -280,51 +266,49 @@ async fn test_owner_scoping() {
 // `get` public route: a valid key serves the article page (200, text/html).
 #[tokio::test]
 async fn test_get_public_route() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url, "share").await;
+    with_test_db(|url| async move {
+        let state = setup(&url, "share").await;
 
-            // The seed pre-sets uuid-hn-001 on article 1 (owner 1).
-            let v = public_dispatch(
-                &state,
-                "share",
-                "get",
-                &json!({"key": "uuid-hn-001"}),
-                &state.config.self_url_rtrim(),
-            )
-            .await
-            .unwrap();
-            let MethodOutput::Response {
-                status,
-                content_type,
-                body,
-                ..
-            } = v
-            else {
-                panic!("expected a Response, got {v:?}");
-            };
-            assert_eq!(status, 200, "body: {body}");
-            assert!(
-                content_type.starts_with("text/html"),
-                "content_type: {content_type}"
-            );
-            assert!(body.contains("<!DOCTYPE html>"), "body: {body}");
-            // The head parity (share/init.php:201-221): the app scripts,
-            // the dark-mode/css_loading style block, the favicon links.
-            assert!(
-                body.contains(r#"src="js/common.js""#) && body.contains(r#"src="js/utility.js""#),
-                "body: {body}"
-            );
-            assert!(
-                body.contains("body.css_loading * {{") || body.contains("body.css_loading * {"),
-                "body: {body}"
-            );
-            assert!(
-                body.contains("images/favicon.png") && body.contains("images/favicon-72px.png"),
-                "body: {body}"
-            );
-            Ok(())
-        })
+        // The seed pre-sets uuid-hn-001 on article 1 (owner 1).
+        let v = public_dispatch(
+            &state,
+            "share",
+            "get",
+            &json!({"key": "uuid-hn-001"}),
+            &state.config.self_url_rtrim(),
+        )
+        .await
+        .unwrap();
+        let MethodOutput::Response {
+            status,
+            content_type,
+            body,
+            ..
+        } = v
+        else {
+            panic!("expected a Response, got {v:?}");
+        };
+        assert_eq!(status, 200, "body: {body}");
+        assert!(
+            content_type.starts_with("text/html"),
+            "content_type: {content_type}"
+        );
+        assert!(body.contains("<!DOCTYPE html>"), "body: {body}");
+        // The head parity (share/init.php:201-221): the app scripts,
+        // the dark-mode/css_loading style block, the favicon links.
+        assert!(
+            body.contains(r#"src="js/common.js""#) && body.contains(r#"src="js/utility.js""#),
+            "body: {body}"
+        );
+        assert!(
+            body.contains("body.css_loading * {{") || body.contains("body.css_loading * {"),
+            "body: {body}"
+        );
+        assert!(
+            body.contains("images/favicon.png") && body.contains("images/favicon-72px.png"),
+            "body: {body}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -333,26 +317,24 @@ async fn test_get_public_route() {
 // `get` public route: an unknown key → 404 "Article not found."
 #[tokio::test]
 async fn test_get_public_route_404() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = setup(&url, "share").await;
+    with_test_db(|url| async move {
+        let state = setup(&url, "share").await;
 
-            let v = public_dispatch(
-                &state,
-                "share",
-                "get",
-                &json!({"key": "nonexistent"}),
-                &state.config.self_url_rtrim(),
-            )
-            .await
-            .unwrap();
-            let MethodOutput::Response { status, body, .. } = v else {
-                panic!("expected a Response, got {v:?}");
-            };
-            assert_eq!(status, 404, "body: {body}");
-            assert_eq!(body, "Article not found.");
-            Ok(())
-        })
+        let v = public_dispatch(
+            &state,
+            "share",
+            "get",
+            &json!({"key": "nonexistent"}),
+            &state.config.self_url_rtrim(),
+        )
+        .await
+        .unwrap();
+        let MethodOutput::Response { status, body, .. } = v else {
+            panic!("expected a Response, got {v:?}");
+        };
+        assert_eq!(status, 404, "body: {body}");
+        assert_eq!(body, "Article not found.");
+        Ok(())
     })
     .await
     .unwrap();
@@ -371,84 +353,88 @@ async fn test_get_public_route_404() {
 //   is empty — exactly the reference's anonymous-page behavior.
 #[tokio::test]
 async fn test_get_public_route_render_chain_seam() {
-    with_test_db(|url| Box::pin(async move {
-    let state = setup(&url, "share,nsfw").await;
-    {
-        let mut c = ttrss::pluginhost::host::HostCtx::for_user(
-            Arc::clone(&state.plugins),
-            state.db.pool().clone(),
-            state.config.clone(),
-            Some(1),
-            None,
-            0,
-            &["share", "nsfw"],
-            &[],
-        );
-        let host = c.host_arc();
+    with_test_db(|url| async move {
+        let state = setup(&url, "share,nsfw").await;
+        {
+            let mut c = ttrss::pluginhost::host::HostCtx::for_user(
+                Arc::clone(&state.plugins),
+                state.db.pool().clone(),
+                state.config.clone(),
+                Some(1),
+                None,
+                0,
+                &["share", "nsfw"],
+                &[],
+            );
+            let host = c.host_arc();
 
-        let plugin = host.get_plugin("nsfw").expect("nsfw active");
-        c.storage_set(plugin, "tags", PValue::Bytes(b"nsfw".to_vec()))
-            .await
-            .unwrap();
-        // Tag article 1 (its user entry has int_id 1 in the seed).
-        sqlx::query("INSERT INTO ttrss_tags (tag_name, owner_uid, post_int_id) VALUES ('nsfw', 1, 1)")
+            let plugin = host.get_plugin("nsfw").expect("nsfw active");
+            c.storage_set(plugin, "tags", PValue::Bytes(b"nsfw".to_vec()))
+                .await
+                .unwrap();
+            // Tag article 1 (its user entry has int_id 1 in the seed).
+            sqlx::query(
+                "INSERT INTO ttrss_tags (tag_name, owner_uid, post_int_id) VALUES ('nsfw', 1, 1)",
+            )
             .execute(state.db.pool())
             .await
             .unwrap();
-    }
+        }
 
-    // The seam: the route's host (system ∪ {share}, owner 0) iterates nsfw
-    // for the render hook — the pre-fix single-plugin host iterated none.
-    let system: Vec<&str> = state
-        .config
-        .plugins
-        .split(',')
-        .map(|s| s.trim())
-        .filter(|s| !s.is_empty())
-        .collect();
-    let route_ctx = ttrss::pluginhost::host::HostCtx::for_user(
-        Arc::clone(&state.plugins),
-        state.db.pool().clone(),
-        state.config.clone(),
-        Some(0),
-        None,
-        0,
-        &system,
-        &["share"],
-    );
-    let old_model = ttrss::pluginhost::host::HostCtx::single(
-        Arc::clone(&state.plugins),
-        state.db.pool().clone(),
-        state.config.clone(),
-        "share",
-    );
-    assert!(
-        old_model.hook_order("hook_render_article").is_empty(),
-        "single-plugin host has no render-article plugins (the pre-fix model)"
-    );
-    assert!(
-        !route_ctx.hook_order("hook_render_article").is_empty(),
-        "route host (system + named) must iterate the render hook"
-    );
+        // The seam: the route's host (system ∪ {share}, owner 0) iterates nsfw
+        // for the render hook — the pre-fix single-plugin host iterated none.
+        let system: Vec<&str> = state
+            .config
+            .plugins
+            .split(',')
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let route_ctx = ttrss::pluginhost::host::HostCtx::for_user(
+            Arc::clone(&state.plugins),
+            state.db.pool().clone(),
+            state.config.clone(),
+            Some(0),
+            None,
+            0,
+            &system,
+            &["share"],
+        );
+        let old_model = ttrss::pluginhost::host::HostCtx::single(
+            Arc::clone(&state.plugins),
+            state.db.pool().clone(),
+            state.config.clone(),
+            "share",
+        );
+        assert!(
+            old_model.hook_order("hook_render_article").is_empty(),
+            "single-plugin host has no render-article plugins (the pre-fix model)"
+        );
+        assert!(
+            !route_ctx.hook_order("hook_render_article").is_empty(),
+            "route host (system + named) must iterate the render hook"
+        );
 
-    // The page: owner-0 storage is empty → no tags match → no toggle.
-    let v = public_dispatch(
-        &state,
-        "share",
-        "get",
-        &json!({"key": "uuid-hn-001"}),
-        &state.config.self_url_rtrim(),
-    )
+        // The page: owner-0 storage is empty → no tags match → no toggle.
+        let v = public_dispatch(
+            &state,
+            "share",
+            "get",
+            &json!({"key": "uuid-hn-001"}),
+            &state.config.self_url_rtrim(),
+        )
+        .await
+        .unwrap();
+        let MethodOutput::Response { status, body, .. } = v else {
+            panic!("expected a Response, got {v:?}");
+        };
+        assert_eq!(status, 200, "body: {body}");
+        assert!(
+            !body.contains("<details class='nsfw'>"),
+            "anonymous owner-0 route must NOT see owner-1 nsfw tags; body: {body}"
+        );
+        Ok(())
+    })
     .await
     .unwrap();
-    let MethodOutput::Response { status, body, .. } = v else {
-        panic!("expected a Response, got {v:?}");
-    };
-    assert_eq!(status, 200, "body: {body}");
-    assert!(
-        !body.contains("<details class='nsfw'>"),
-        "anonymous owner-0 route must NOT see owner-1 nsfw tags; body: {body}"
-    );
-        Ok(())
-    })).await.unwrap();
 }

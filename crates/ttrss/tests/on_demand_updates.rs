@@ -98,37 +98,35 @@ fn atom_mock() -> MockServer {
 // 1) and `update_basic_info` fills in the feed's title from the fetched feed.
 #[tokio::test]
 async fn test_subscribe_first_update() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-            let cfg = tc.cfg.clone();
-            let mock = atom_mock();
-            let uid = create_user(&db, 300, 0).await;
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
+        let cfg = tc.cfg.clone();
+        let mock = atom_mock();
+        let uid = create_user(&db, 300, 0).await;
 
-            let host = Arc::new(PluginHost::startup(&[]));
-            let rc = subscribe(
-                &cfg,
-                db.pool(),
-                &host,
-                &cfg.self_url,
-                uid,
-                0,
-                &mock.url("/feed"),
-                0,
-                "",
-                "",
-                0,
-                false, // reference path: the daemon does the first fetch
-            )
-            .await;
-            assert_eq!(rc.get("code").and_then(|v| v.as_i64()), Some(1), "{rc}");
-            let feed_id = rc.get("feed_id").and_then(|v| v.as_i64()).unwrap();
+        let host = Arc::new(PluginHost::startup(&[]));
+        let rc = subscribe(
+            &cfg,
+            db.pool(),
+            &host,
+            &cfg.self_url,
+            uid,
+            0,
+            &mock.url("/feed"),
+            0,
+            "",
+            "",
+            0,
+            false, // reference path: the daemon does the first fetch
+        )
+        .await;
+        assert_eq!(rc.get("code").and_then(|v| v.as_i64()), Some(1), "{rc}");
+        let feed_id = rc.get("feed_id").and_then(|v| v.as_i64()).unwrap();
 
-            // The immediate first update filled in the feed's title (from the feed).
-            assert_eq!(feed_title(&db, feed_id as i32).await, "Atom:base testfeed");
-            Ok(())
-        })
+        // The immediate first update filled in the feed's title (from the feed).
+        assert_eq!(feed_title(&db, feed_id as i32).await, "Atom:base testfeed");
+        Ok(())
     })
     .await
     .unwrap();
@@ -141,41 +139,39 @@ async fn test_subscribe_first_update() {
 // second HTTP request for the feed.
 #[tokio::test]
 async fn test_subscribe_immediate_update() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-            let cfg = tc.cfg.clone();
-            let mock = atom_mock();
-            let uid = create_user(&db, 302, 0).await;
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
+        let cfg = tc.cfg.clone();
+        let mock = atom_mock();
+        let uid = create_user(&db, 302, 0).await;
 
-            let host = Arc::new(PluginHost::startup(&[]));
-            let rc = subscribe(
-                &cfg,
-                db.pool(),
-                &host,
-                &cfg.self_url,
-                uid,
-                0,
-                &mock.url("/feed"),
-                0,
-                "",
-                "",
-                0,
-                true, // the web-dialog path
-            )
-            .await;
-            assert_eq!(rc.get("code").and_then(|v| v.as_i64()), Some(1), "{rc}");
-            let feed_id = rc.get("feed_id").and_then(|v| v.as_i64()).unwrap();
+        let host = Arc::new(PluginHost::startup(&[]));
+        let rc = subscribe(
+            &cfg,
+            db.pool(),
+            &host,
+            &cfg.self_url,
+            uid,
+            0,
+            &mock.url("/feed"),
+            0,
+            "",
+            "",
+            0,
+            true, // the web-dialog path
+        )
+        .await;
+        assert_eq!(rc.get("code").and_then(|v| v.as_i64()), Some(1), "{rc}");
+        let feed_id = rc.get("feed_id").and_then(|v| v.as_i64()).unwrap();
 
-            // The articles were processed before the response — no daemon pass
-            // happened in between.
-            assert!(
-                entry_count(&db, feed_id as i32).await > 0,
-                "immediate update left no articles"
-            );
-            Ok(())
-        })
+        // The articles were processed before the response — no daemon pass
+        // happened in between.
+        assert!(
+            entry_count(&db, feed_id as i32).await > 0,
+            "immediate update left no articles"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -185,38 +181,36 @@ async fn test_subscribe_immediate_update() {
 // duplicate insert), the existing feed's id.
 #[tokio::test]
 async fn test_subscribe_existing_feed() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
-            let cfg = tc.cfg.clone();
-            let mock = atom_mock();
-            let uid = create_user(&db, 301, 0).await;
-            let feed_id = create_feed(&db, 301, uid, &mock.url("/feed")).await;
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
+        let cfg = tc.cfg.clone();
+        let mock = atom_mock();
+        let uid = create_user(&db, 301, 0).await;
+        let feed_id = create_feed(&db, 301, uid, &mock.url("/feed")).await;
 
-            let host = Arc::new(PluginHost::startup(&[]));
-            let rc = subscribe(
-                &cfg,
-                db.pool(),
-                &host,
-                &cfg.self_url,
-                uid,
-                0,
-                &mock.url("/feed"),
-                0,
-                "",
-                "",
-                0,
-                false, // reference path: the daemon does the first fetch
-            )
-            .await;
-            assert_eq!(rc.get("code").and_then(|v| v.as_i64()), Some(0), "{rc}");
-            assert_eq!(
-                rc.get("feed_id").and_then(|v| v.as_i64()),
-                Some(feed_id as i64)
-            );
-            Ok(())
-        })
+        let host = Arc::new(PluginHost::startup(&[]));
+        let rc = subscribe(
+            &cfg,
+            db.pool(),
+            &host,
+            &cfg.self_url,
+            uid,
+            0,
+            &mock.url("/feed"),
+            0,
+            "",
+            "",
+            0,
+            false, // reference path: the daemon does the first fetch
+        )
+        .await;
+        assert_eq!(rc.get("code").and_then(|v| v.as_i64()), Some(0), "{rc}");
+        assert_eq!(
+            rc.get("feed_id").and_then(|v| v.as_i64()),
+            Some(feed_id as i64)
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -227,25 +221,22 @@ async fn test_subscribe_existing_feed() {
 // the daemon loop's `Semaphore(N)`).
 #[tokio::test]
 async fn test_update_feed_on_demand() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let mock = atom_mock();
-            let tc2 = common::test_cfg(); // keep the cache dir alive for the test
-            let state = make_state(db.clone(), &tc2);
-            let uid = create_user(&db, 302, 0).await;
-            let feed_id = create_feed(&db, 302, uid, &mock.url("/feed")).await;
-            let sess = make_sess(uid);
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let mock = atom_mock();
+        let tc2 = common::test_cfg(); // keep the cache dir alive for the test
+        let state = make_state(db.clone(), &tc2);
+        let uid = create_user(&db, 302, 0).await;
+        let feed_id = create_feed(&db, 302, uid, &mock.url("/feed")).await;
+        let sess = make_sess(uid);
 
-            let body: Map<String, Value> =
-                json!({ "feed_id": feed_id }).as_object().unwrap().clone();
-            let (status, _content) = update_feed(&state, &sess, &body).await;
-            assert_eq!(status, 0);
+        let body: Map<String, Value> = json!({ "feed_id": feed_id }).as_object().unwrap().clone();
+        let (status, _content) = update_feed(&state, &sess, &body).await;
+        assert_eq!(status, 0);
 
-            // The on-demand update ingested the feed's article immediately.
-            assert_eq!(entry_count(&db, feed_id).await, 1);
-            Ok(())
-        })
+        // The on-demand update ingested the feed's article immediately.
+        assert_eq!(entry_count(&db, feed_id).await, 1);
+        Ok(())
     })
     .await
     .unwrap();
@@ -255,25 +246,22 @@ async fn test_update_feed_on_demand() {
 // user is not updated — `E_OPERATION_FAILED`, no re-fetch, no articles.
 #[tokio::test]
 async fn test_update_feed_not_owned() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let mock = atom_mock();
-            let tc2 = common::test_cfg(); // keep the cache dir alive for the test
-            let state = make_state(db.clone(), &tc2);
-            let owner = create_user(&db, 304, 0).await;
-            let other = create_user(&db, 305, 0).await;
-            let feed_id = create_feed(&db, 304, owner, &mock.url("/feed")).await;
-            let sess = make_sess(other);
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let mock = atom_mock();
+        let tc2 = common::test_cfg(); // keep the cache dir alive for the test
+        let state = make_state(db.clone(), &tc2);
+        let owner = create_user(&db, 304, 0).await;
+        let other = create_user(&db, 305, 0).await;
+        let feed_id = create_feed(&db, 304, owner, &mock.url("/feed")).await;
+        let sess = make_sess(other);
 
-            let body: Map<String, Value> =
-                json!({ "feed_id": feed_id }).as_object().unwrap().clone();
-            let (status, content) = update_feed(&state, &sess, &body).await;
-            assert_eq!(status, 1);
-            assert_eq!(content["error"], "E_OPERATION_FAILED");
-            assert_eq!(entry_count(&db, feed_id).await, 0);
-            Ok(())
-        })
+        let body: Map<String, Value> = json!({ "feed_id": feed_id }).as_object().unwrap().clone();
+        let (status, content) = update_feed(&state, &sess, &body).await;
+        assert_eq!(status, 1);
+        assert_eq!(content["error"], "E_OPERATION_FAILED");
+        assert_eq!(entry_count(&db, feed_id).await, 0);
+        Ok(())
     })
     .await
     .unwrap();
@@ -282,29 +270,26 @@ async fn test_update_feed_not_owned() {
 // `API::updateFeed`: a failed fetch (500) reports `E_OPERATION_FAILED`.
 #[tokio::test]
 async fn test_update_feed_fetch_failed() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let mock = MockServer::new(vec![Canned {
-                status: 500,
-                reason: "Internal Server Error",
-                headers: vec![],
-                body: vec![],
-            }]);
-            let tc2 = common::test_cfg(); // keep the cache dir alive for the test
-            let state = make_state(db.clone(), &tc2);
-            let uid = create_user(&db, 306, 0).await;
-            let feed_id = create_feed(&db, 306, uid, &mock.url("/feed")).await;
-            let sess = make_sess(uid);
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let mock = MockServer::new(vec![Canned {
+            status: 500,
+            reason: "Internal Server Error",
+            headers: vec![],
+            body: vec![],
+        }]);
+        let tc2 = common::test_cfg(); // keep the cache dir alive for the test
+        let state = make_state(db.clone(), &tc2);
+        let uid = create_user(&db, 306, 0).await;
+        let feed_id = create_feed(&db, 306, uid, &mock.url("/feed")).await;
+        let sess = make_sess(uid);
 
-            let body: Map<String, Value> =
-                json!({ "feed_id": feed_id }).as_object().unwrap().clone();
-            let (status, content) = update_feed(&state, &sess, &body).await;
-            assert_eq!(status, 1);
-            assert_eq!(content["error"], "E_OPERATION_FAILED");
-            assert_eq!(entry_count(&db, feed_id).await, 0);
-            Ok(())
-        })
+        let body: Map<String, Value> = json!({ "feed_id": feed_id }).as_object().unwrap().clone();
+        let (status, content) = update_feed(&state, &sess, &body).await;
+        assert_eq!(status, 1);
+        assert_eq!(content["error"], "E_OPERATION_FAILED");
+        assert_eq!(entry_count(&db, feed_id).await, 0);
+        Ok(())
     })
     .await
     .unwrap();
@@ -314,31 +299,28 @@ async fn test_update_feed_fetch_failed() {
 // daemon loop within the last 10 minutes) is a no-op — no re-fetch, no articles.
 #[tokio::test]
 async fn test_update_feed_dedup_when_in_flight() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let mock = atom_mock();
-            let tc2 = common::test_cfg(); // keep the cache dir alive for the test
-            let state = make_state(db.clone(), &tc2);
-            let uid = create_user(&db, 303, 0).await;
-            let feed_id = create_feed(&db, 303, uid, &mock.url("/feed")).await;
-            // Mark the feed in-flight (the daemon loop just claimed it).
-            sqlx::query("UPDATE ttrss_feeds SET last_update_started = NOW() WHERE id = $1")
-                .bind(feed_id)
-                .execute(db.pool())
-                .await
-                .expect("mark in-flight");
-            let sess = make_sess(uid);
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let mock = atom_mock();
+        let tc2 = common::test_cfg(); // keep the cache dir alive for the test
+        let state = make_state(db.clone(), &tc2);
+        let uid = create_user(&db, 303, 0).await;
+        let feed_id = create_feed(&db, 303, uid, &mock.url("/feed")).await;
+        // Mark the feed in-flight (the daemon loop just claimed it).
+        sqlx::query("UPDATE ttrss_feeds SET last_update_started = NOW() WHERE id = $1")
+            .bind(feed_id)
+            .execute(db.pool())
+            .await
+            .expect("mark in-flight");
+        let sess = make_sess(uid);
 
-            let body: Map<String, Value> =
-                json!({ "feed_id": feed_id }).as_object().unwrap().clone();
-            let (status, _content) = update_feed(&state, &sess, &body).await;
-            assert_eq!(status, 0);
+        let body: Map<String, Value> = json!({ "feed_id": feed_id }).as_object().unwrap().clone();
+        let (status, _content) = update_feed(&state, &sess, &body).await;
+        assert_eq!(status, 0);
 
-            // The in-flight feed was skipped (no re-fetch, no articles ingested).
-            assert_eq!(entry_count(&db, feed_id).await, 0);
-            Ok(())
-        })
+        // The in-flight feed was skipped (no re-fetch, no articles ingested).
+        assert_eq!(entry_count(&db, feed_id).await, 0);
+        Ok(())
     })
     .await
     .unwrap();

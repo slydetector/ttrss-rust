@@ -42,13 +42,11 @@ async fn add_user_with_profiles(state: &AppState, login: &str, profiles: &[&str]
 
 #[tokio::test]
 async fn test_getprofiles_empty_login_returns_empty() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            let v = auth::get_profiles(&state.db, "").await;
-            assert_eq!(v, serde_json::json!([]), "no login -> []: {v}");
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        let v = auth::get_profiles(&state.db, "").await;
+        assert_eq!(v, serde_json::json!([]), "no login -> []: {v}");
+        Ok(())
     })
     .await
     .unwrap();
@@ -56,17 +54,15 @@ async fn test_getprofiles_empty_login_returns_empty() {
 
 #[tokio::test]
 async fn test_getprofiles_unknown_login_returns_default_only() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            let v = auth::get_profiles(&state.db, "nouser").await;
-            assert_eq!(
-                v,
-                serde_json::json!([ { "label": "Default profile", "value": 0 } ]),
-                "unknown login -> default only: {v}"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        let v = auth::get_profiles(&state.db, "nouser").await;
+        assert_eq!(
+            v,
+            serde_json::json!([ { "label": "Default profile", "value": 0 } ]),
+            "unknown login -> default only: {v}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -74,35 +70,33 @@ async fn test_getprofiles_unknown_login_returns_default_only() {
 
 #[tokio::test]
 async fn test_getprofiles_lists_profiles_title_asc() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            // Inserted out of order; the response must be title-ascending.
-            let uid = add_user_with_profiles(&state, "profuser", &["Zeta", "Alpha", "Mid"]).await;
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        // Inserted out of order; the response must be title-ascending.
+        let uid = add_user_with_profiles(&state, "profuser", &["Zeta", "Alpha", "Mid"]).await;
 
-            let v = auth::get_profiles(&state.db, "profuser").await;
-            let arr = v.as_array().expect("array");
-            assert_eq!(arr.len(), 4, "default + 3 profiles: {v}");
-            assert_eq!(
-                arr[0],
-                serde_json::json!({ "label": "Default profile", "value": 0 })
-            );
-            let titles: Vec<&str> = arr[1..]
-                .iter()
-                .map(|p| p["label"].as_str().unwrap())
-                .collect();
-            assert_eq!(titles, vec!["Alpha", "Mid", "Zeta"], "title asc: {v}");
-            // `value` carries the profile id (INT4).
-            let alpha_id: i32 = sqlx::query_scalar(
-                "SELECT id FROM ttrss_settings_profiles WHERE owner_uid = $1 AND title = 'Alpha'",
-            )
-            .bind(uid)
-            .fetch_one(state.db.pool())
-            .await
-            .expect("alpha id");
-            assert_eq!(arr[1]["value"], serde_json::json!(alpha_id));
-            Ok(())
-        })
+        let v = auth::get_profiles(&state.db, "profuser").await;
+        let arr = v.as_array().expect("array");
+        assert_eq!(arr.len(), 4, "default + 3 profiles: {v}");
+        assert_eq!(
+            arr[0],
+            serde_json::json!({ "label": "Default profile", "value": 0 })
+        );
+        let titles: Vec<&str> = arr[1..]
+            .iter()
+            .map(|p| p["label"].as_str().unwrap())
+            .collect();
+        assert_eq!(titles, vec!["Alpha", "Mid", "Zeta"], "title asc: {v}");
+        // `value` carries the profile id (INT4).
+        let alpha_id: i32 = sqlx::query_scalar(
+            "SELECT id FROM ttrss_settings_profiles WHERE owner_uid = $1 AND title = 'Alpha'",
+        )
+        .bind(uid)
+        .fetch_one(state.db.pool())
+        .await
+        .expect("alpha id");
+        assert_eq!(arr[1]["value"], serde_json::json!(alpha_id));
+        Ok(())
     })
     .await
     .unwrap();
@@ -110,18 +104,16 @@ async fn test_getprofiles_lists_profiles_title_asc() {
 
 #[tokio::test]
 async fn test_getprofiles_login_case_insensitive() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            add_user_with_profiles(&state, "CaseUser", &["P1"]).await;
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        add_user_with_profiles(&state, "CaseUser", &["P1"]).await;
 
-            for login in ["caseuser", "CASEUSER", "CaseUser"] {
-                let v = auth::get_profiles(&state.db, login).await;
-                let arr = v.as_array().expect("array");
-                assert_eq!(arr.len(), 2, "case-insensitive match for {login:?}: {v}");
-            }
-            Ok(())
-        })
+        for login in ["caseuser", "CASEUSER", "CaseUser"] {
+            let v = auth::get_profiles(&state.db, login).await;
+            let arr = v.as_array().expect("array");
+            assert_eq!(arr.len(), 2, "case-insensitive match for {login:?}: {v}");
+        }
+        Ok(())
     })
     .await
     .unwrap();

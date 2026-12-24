@@ -95,40 +95,38 @@ async fn seed_article(pool: &sqlx::PgPool, id: i32, content: &str) {
 
 #[tokio::test]
 async fn test_cdm_view_rewrites_cached_image() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sess, cache_dir) = setup(&url).await;
-            let pool = state.db.pool();
+    with_test_db(|url| async move {
+        let (state, sess, cache_dir) = setup(&url).await;
+        let pool = state.db.pool();
 
-            let media = "https://example.com/pic.png";
-            seed_article(pool, 901, &format!("<p>text</p><img src=\"{media}\">")).await;
-            // A locally cached copy of the media.
-            let images = cache_dir.join("images");
-            std::fs::create_dir_all(&images).unwrap();
-            std::fs::write(images.join(sha1_hex(media)), PNG).unwrap();
+        let media = "https://example.com/pic.png";
+        seed_article(pool, 901, &format!("<p>text</p><img src=\"{media}\">")).await;
+        // A locally cached copy of the media.
+        let images = cache_dir.join("images");
+        std::fs::create_dir_all(&images).unwrap();
+        std::fs::write(images.join(sha1_hex(media)), PNG).unwrap();
 
-            let reply = view(
-                &state,
-                &sess,
-                &Map::from_iter(vec![
-                    ("feed".to_string(), json!("5")),
-                    ("m".to_string(), json!("")),
-                ]),
-            )
-            .await;
-            let content = reply
-                .pointer("/headlines/content")
-                .and_then(Value::as_array)
-                .and_then(|rows| rows.iter().find_map(|r| r.get("content")))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            assert!(
-                content.contains(&format!("file=images/{}", sha1_hex(media)))
-                    && content.contains("op=cached"),
-                "the CDM content must carry the op=cached URL: {content}"
-            );
-            Ok(())
-        })
+        let reply = view(
+            &state,
+            &sess,
+            &Map::from_iter(vec![
+                ("feed".to_string(), json!("5")),
+                ("m".to_string(), json!("")),
+            ]),
+        )
+        .await;
+        let content = reply
+            .pointer("/headlines/content")
+            .and_then(Value::as_array)
+            .and_then(|rows| rows.iter().find_map(|r| r.get("content")))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        assert!(
+            content.contains(&format!("file=images/{}", sha1_hex(media)))
+                && content.contains("op=cached"),
+            "the CDM content must carry the op=cached URL: {content}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -136,7 +134,7 @@ async fn test_cdm_view_rewrites_cached_image() {
 
 #[tokio::test]
 async fn test_cdm_view_rewrites_cached_enclosure_url() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
         let (state, sess, cache_dir) = setup(&url).await;
         let pool = state.db.pool();
         let self_url = sess.self_url();
@@ -176,47 +174,45 @@ async fn test_cdm_view_rewrites_cached_enclosure_url() {
             "the enclosure entry URL must be the op=cached one"
         );
         Ok(())
-    }))
+    })
     .await
     .unwrap();
 }
 
 #[tokio::test]
 async fn test_cdm_view_untouched_when_no_cached_copy() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sess, _cache_dir) = setup(&url).await;
-            let pool = state.db.pool();
+    with_test_db(|url| async move {
+        let (state, sess, _cache_dir) = setup(&url).await;
+        let pool = state.db.pool();
 
-            // No `images/` files at all: URLs pass through unchanged.
-            let media = "https://example.com/pic.png";
-            seed_article(pool, 903, &format!("<img src=\"{media}\">")).await;
+        // No `images/` files at all: URLs pass through unchanged.
+        let media = "https://example.com/pic.png";
+        seed_article(pool, 903, &format!("<img src=\"{media}\">")).await;
 
-            let reply = view(
-                &state,
-                &sess,
-                &Map::from_iter(vec![
-                    ("feed".to_string(), json!("5")),
-                    ("m".to_string(), json!("")),
-                ]),
-            )
-            .await;
-            let content = reply
-                .pointer("/headlines/content")
-                .and_then(Value::as_array)
-                .and_then(|rows| rows.iter().find_map(|r| r.get("content")))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            assert!(
-                content.contains(media),
-                "no rewrite without a cached copy: {content}"
-            );
-            assert!(
-                !content.contains("op=cached"),
-                "no rewrite without a cached copy: {content}"
-            );
-            Ok(())
-        })
+        let reply = view(
+            &state,
+            &sess,
+            &Map::from_iter(vec![
+                ("feed".to_string(), json!("5")),
+                ("m".to_string(), json!("")),
+            ]),
+        )
+        .await;
+        let content = reply
+            .pointer("/headlines/content")
+            .and_then(Value::as_array)
+            .and_then(|rows| rows.iter().find_map(|r| r.get("content")))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        assert!(
+            content.contains(media),
+            "no rewrite without a cached copy: {content}"
+        );
+        assert!(
+            !content.contains("op=cached"),
+            "no rewrite without a cached copy: {content}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -224,46 +220,44 @@ async fn test_cdm_view_untouched_when_no_cached_copy() {
 
 #[tokio::test]
 async fn test_api_getheadlines_rewrites_cached_image() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sess, cache_dir) = setup(&url).await;
-            let pool = state.db.pool();
+    with_test_db(|url| async move {
+        let (state, sess, cache_dir) = setup(&url).await;
+        let pool = state.db.pool();
 
-            sqlx::query(
-                "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
+        sqlx::query(
+            "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
              VALUES (1, 'ENABLE_API_ACCESS', NULL, 't')",
-            )
-            .execute(pool)
-            .await
-            .expect("set ENABLE_API_ACCESS");
+        )
+        .execute(pool)
+        .await
+        .expect("set ENABLE_API_ACCESS");
 
-            let media = "https://example.com/api-pic.png";
-            seed_article(pool, 904, &format!("<img src=\"{media}\">")).await;
-            let images = cache_dir.join("images");
-            std::fs::create_dir_all(&images).unwrap();
-            std::fs::write(images.join(sha1_hex(media)), PNG).unwrap();
+        let media = "https://example.com/api-pic.png";
+        seed_article(pool, 904, &format!("<img src=\"{media}\">")).await;
+        let images = cache_dir.join("images");
+        std::fs::create_dir_all(&images).unwrap();
+        std::fs::write(images.join(sha1_hex(media)), PNG).unwrap();
 
-            let body = Map::from_iter(vec![
-                ("feed_id".to_string(), json!("5")),
-                ("num_items".to_string(), json!(10)),
-                ("show_content".to_string(), json!(true)),
-            ]);
-            let (status, out) =
-                ttrss::api::before_and_dispatch(&state, &sess, "getheadlines", &body, None, false)
-                    .await;
-            assert_eq!(status, 0, "API STATUS_OK: {out}");
-            let content = out
-                .as_array()
-                .and_then(|rows| rows.iter().find_map(|r| r.get("content")))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            assert!(
-                content.contains(&format!("file=images/{}", sha1_hex(media)))
-                    && content.contains("op=cached"),
-                "the API row must carry the op=cached URL: {content}"
-            );
-            Ok(())
-        })
+        let body = Map::from_iter(vec![
+            ("feed_id".to_string(), json!("5")),
+            ("num_items".to_string(), json!(10)),
+            ("show_content".to_string(), json!(true)),
+        ]);
+        let (status, out) =
+            ttrss::api::before_and_dispatch(&state, &sess, "getheadlines", &body, None, false)
+                .await;
+        assert_eq!(status, 0, "API STATUS_OK: {out}");
+        let content = out
+            .as_array()
+            .and_then(|rows| rows.iter().find_map(|r| r.get("content")))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        assert!(
+            content.contains(&format!("file=images/{}", sha1_hex(media)))
+                && content.contains("op=cached"),
+            "the API row must carry the op=cached URL: {content}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -305,71 +299,69 @@ async fn seed_feed_for_cache(
 
 #[tokio::test]
 async fn test_feed_update_caches_media_when_enabled() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, _sess, cache_dir) = setup(&url).await;
-            let pool = state.db.pool();
+    with_test_db(|url| async move {
+        let (state, _sess, cache_dir) = setup(&url).await;
+        let pool = state.db.pool();
 
-            // Ordered canned responses: the feed fetch (the XML) comes first, then
-            // the media downloads (the last response repeats).
-            let server = common::MockServer::new(vec![
-                common::Canned {
-                    status: 200,
-                    reason: "OK",
-                    headers: Vec::new(),
-                    body: Vec::new(),
-                },
-                common::Canned {
-                    status: 200,
-                    reason: "OK",
-                    headers: Vec::new(),
-                    body: PNG.to_vec(),
-                },
-            ]);
-            let base = server.url("/").trim_end_matches('/').to_string();
-            let (feed_id, img, enc, xml) = seed_feed_for_cache(pool, &base, true).await;
-            server.set_response(
-                0,
-                common::Canned {
-                    status: 200,
-                    reason: "OK",
-                    headers: Vec::new(),
-                    body: xml.into_bytes(),
-                },
-            );
+        // Ordered canned responses: the feed fetch (the XML) comes first, then
+        // the media downloads (the last response repeats).
+        let server = common::MockServer::new(vec![
+            common::Canned {
+                status: 200,
+                reason: "OK",
+                headers: Vec::new(),
+                body: Vec::new(),
+            },
+            common::Canned {
+                status: 200,
+                reason: "OK",
+                headers: Vec::new(),
+                body: PNG.to_vec(),
+            },
+        ]);
+        let base = server.url("/").trim_end_matches('/').to_string();
+        let (feed_id, img, enc, xml) = seed_feed_for_cache(pool, &base, true).await;
+        server.set_response(
+            0,
+            common::Canned {
+                status: 200,
+                reason: "OK",
+                headers: Vec::new(),
+                body: xml.into_bytes(),
+            },
+        );
 
-            let flags = ttrss::updates::FeedUpdateFlags {
-                force_refetch: true,
-                force_rehash: true,
-                ..Default::default()
-            };
-            let outcome = ttrss::updates::fetch_one_feed(
-                pool,
-                &state.config,
-                state.plugins.clone(),
-                feed_id,
-                &flags,
-                None,
-            )
-            .await
-            .expect("fetch");
-            assert!(
-                outcome.success,
-                "the feed update must succeed: {:?}",
-                outcome.error
-            );
+        let flags = ttrss::updates::FeedUpdateFlags {
+            force_refetch: true,
+            force_rehash: true,
+            ..Default::default()
+        };
+        let outcome = ttrss::updates::fetch_one_feed(
+            pool,
+            &state.config,
+            state.plugins.clone(),
+            feed_id,
+            &flags,
+            None,
+        )
+        .await
+        .expect("fetch");
+        assert!(
+            outcome.success,
+            "the feed update must succeed: {:?}",
+            outcome.error
+        );
 
-            let images = cache_dir.join("images");
-            assert!(
-                images.join(sha1_hex(&img)).is_file(),
-                "the article's <img> must be downloaded to the images cache"
-            );
-            assert!(
-                images.join(sha1_hex(&enc)).is_file(),
-                "the media enclosure must be downloaded to the images cache"
-            );
-            Ok(())
-        })
+        let images = cache_dir.join("images");
+        assert!(
+            images.join(sha1_hex(&img)).is_file(),
+            "the article's <img> must be downloaded to the images cache"
+        );
+        assert!(
+            images.join(sha1_hex(&enc)).is_file(),
+            "the media enclosure must be downloaded to the images cache"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -377,73 +369,71 @@ async fn test_feed_update_caches_media_when_enabled() {
 
 #[tokio::test]
 async fn test_feed_update_skips_cache_when_disabled() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, _sess, cache_dir) = setup(&url).await;
-            let pool = state.db.pool();
+    with_test_db(|url| async move {
+        let (state, _sess, cache_dir) = setup(&url).await;
+        let pool = state.db.pool();
 
-            let server = common::MockServer::new(vec![
-                common::Canned {
-                    status: 200,
-                    reason: "OK",
-                    headers: Vec::new(),
-                    body: Vec::new(),
-                },
-                common::Canned {
-                    status: 200,
-                    reason: "OK",
-                    headers: Vec::new(),
-                    body: PNG.to_vec(),
-                },
-            ]);
-            let base = server.url("/").trim_end_matches('/').to_string();
-            let (feed_id, img, _enc, xml) = seed_feed_for_cache(pool, &base, false).await;
-            server.set_response(
-                0,
-                common::Canned {
-                    status: 200,
-                    reason: "OK",
-                    headers: Vec::new(),
-                    body: xml.into_bytes(),
-                },
-            );
-            let flags = ttrss::updates::FeedUpdateFlags {
-                force_refetch: true,
-                force_rehash: true,
-                ..Default::default()
-            };
-            let outcome = ttrss::updates::fetch_one_feed(
-                pool,
-                &state.config,
-                state.plugins.clone(),
-                feed_id,
-                &flags,
-                None,
-            )
-            .await
-            .expect("fetch");
-            assert!(
-                outcome.success,
-                "the feed update must succeed: {:?}",
-                outcome.error
-            );
+        let server = common::MockServer::new(vec![
+            common::Canned {
+                status: 200,
+                reason: "OK",
+                headers: Vec::new(),
+                body: Vec::new(),
+            },
+            common::Canned {
+                status: 200,
+                reason: "OK",
+                headers: Vec::new(),
+                body: PNG.to_vec(),
+            },
+        ]);
+        let base = server.url("/").trim_end_matches('/').to_string();
+        let (feed_id, img, _enc, xml) = seed_feed_for_cache(pool, &base, false).await;
+        server.set_response(
+            0,
+            common::Canned {
+                status: 200,
+                reason: "OK",
+                headers: Vec::new(),
+                body: xml.into_bytes(),
+            },
+        );
+        let flags = ttrss::updates::FeedUpdateFlags {
+            force_refetch: true,
+            force_rehash: true,
+            ..Default::default()
+        };
+        let outcome = ttrss::updates::fetch_one_feed(
+            pool,
+            &state.config,
+            state.plugins.clone(),
+            feed_id,
+            &flags,
+            None,
+        )
+        .await
+        .expect("fetch");
+        assert!(
+            outcome.success,
+            "the feed update must succeed: {:?}",
+            outcome.error
+        );
 
-            // The article ingested (the feed's content), but nothing was cached.
-            let ingested: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM ttrss_entries e, ttrss_user_entries ue
+        // The article ingested (the feed's content), but nothing was cached.
+        let ingested: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM ttrss_entries e, ttrss_user_entries ue
              WHERE e.id = ue.ref_id AND ue.owner_uid = 1 AND ue.feed_id = $1",
-            )
-            .bind(feed_id)
-            .fetch_one(pool)
-            .await
-            .unwrap();
-            assert_eq!(ingested, 1, "the article was ingested");
-            assert!(
-                !cache_dir.join("images").join(sha1_hex(&img)).exists(),
-                "cache_images off: no media download"
-            );
-            Ok(())
-        })
+        )
+        .bind(feed_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert_eq!(ingested, 1, "the article was ingested");
+        assert!(
+            !cache_dir.join("images").join(sha1_hex(&img)).exists(),
+            "cache_images off: no media download"
+        );
+        Ok(())
     })
     .await
     .unwrap();

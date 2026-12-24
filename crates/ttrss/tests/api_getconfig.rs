@@ -55,26 +55,24 @@ async fn getconfig(state: &AppState, sess: &Sess) -> Value {
 /// absence so a stray copy of that field can't reappear in the external API.
 #[tokio::test]
 async fn test_getconfig_shape_and_no_translations_field() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            enable_api(&state.db).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        enable_api(&state.db).await;
 
-            let content = getconfig(&state, &sess).await;
+        let content = getconfig(&state, &sess).await;
 
-            // The four PHP `API::_get_config` fields.
-            assert_eq!(content["custom_sort_types"], Value::Array(vec![]));
-            assert_eq!(content["daemon_is_running"], Value::Bool(true));
-            assert!(content.get("icons_url").is_some(), "icons_url: {content}");
-            assert!(content.get("num_feeds").is_some(), "num_feeds: {content}");
+        // The four PHP `API::_get_config` fields.
+        assert_eq!(content["custom_sort_types"], Value::Array(vec![]));
+        assert_eq!(content["daemon_is_running"], Value::Bool(true));
+        assert!(content.get("icons_url").is_some(), "icons_url: {content}");
+        assert!(content.get("num_feeds").is_some(), "num_feeds: {content}");
 
-            // PHP sends no `translations` here.
-            assert!(
-                content.get("translations").is_none(),
-                "getconfig must not send translations (PHP parity): {content}"
-            );
-            Ok(())
-        })
+        // PHP sends no `translations` here.
+        assert!(
+            content.get("translations").is_none(),
+            "getconfig must not send translations (PHP parity): {content}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -86,38 +84,33 @@ async fn test_getconfig_shape_and_no_translations_field() {
 /// `ENABLE_API_ACCESS` is on. Non-browser requests are unaffected.
 #[tokio::test]
 async fn test_browser_origin_block() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            enable_api(&state.db).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        enable_api(&state.db).await;
 
-            // Non-browser (no `Sec-Fetch-Mode`): passes.
-            let (status, _) =
-                api::before_and_dispatch(&state, &sess, "getconfig", &request(&[]), None, false)
-                    .await;
-            assert_eq!(status, 0);
+        // Non-browser (no `Sec-Fetch-Mode`): passes.
+        let (status, _) =
+            api::before_and_dispatch(&state, &sess, "getconfig", &request(&[]), None, false).await;
+        assert_eq!(status, 0);
 
-            // Browser origin, no opt-in: `API_DISABLED`.
-            let (status, content) =
-                api::before_and_dispatch(&state, &sess, "getconfig", &request(&[]), None, true)
-                    .await;
-            assert_eq!(status, 1);
-            assert_eq!(content, json!({ "error": "API_DISABLED" }));
+        // Browser origin, no opt-in: `API_DISABLED`.
+        let (status, content) =
+            api::before_and_dispatch(&state, &sess, "getconfig", &request(&[]), None, true).await;
+        assert_eq!(status, 1);
+        assert_eq!(content, json!({ "error": "API_DISABLED" }));
 
-            // Browser origin with the opt-in pref: passes.
-            sqlx::query(
-                "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
+        // Browser origin with the opt-in pref: passes.
+        sqlx::query(
+            "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
                  VALUES (1, 'ENABLE_API_ACCESS_BROWSER', NULL, 'true')",
-            )
-            .execute(state.db.pool())
-            .await
-            .expect("set ENABLE_API_ACCESS_BROWSER");
-            let (status, _) =
-                api::before_and_dispatch(&state, &sess, "getconfig", &request(&[]), None, true)
-                    .await;
-            assert_eq!(status, 0);
-            Ok(())
-        })
+        )
+        .execute(state.db.pool())
+        .await
+        .expect("set ENABLE_API_ACCESS_BROWSER");
+        let (status, _) =
+            api::before_and_dispatch(&state, &sess, "getconfig", &request(&[]), None, true).await;
+        assert_eq!(status, 0);
+        Ok(())
     })
     .await
     .unwrap();

@@ -99,28 +99,26 @@ async fn article_content(state: &AppState, sess: &Sess) -> Option<String> {
 
 #[tokio::test]
 async fn test_headlines_strips_iframe_without_flag() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            add_iframe_entry(state.db.pool()).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        add_iframe_entry(state.db.pool()).await;
 
-            let content = headline_content(
-                &state,
-                &sess,
-                &[("feed_id", json!("5")), ("show_content", json!(true))],
-            )
-            .await
-            .expect("article 50 in headlines");
-            assert!(
-                !content.contains("iframe"),
-                "iframe must be stripped without has_sandbox: {content}"
-            );
-            assert!(
-                content.contains("Watch this:"),
-                "text content preserved: {content}"
-            );
-            Ok(())
-        })
+        let content = headline_content(
+            &state,
+            &sess,
+            &[("feed_id", json!("5")), ("show_content", json!(true))],
+        )
+        .await
+        .expect("article 50 in headlines");
+        assert!(
+            !content.contains("iframe"),
+            "iframe must be stripped without has_sandbox: {content}"
+        );
+        assert!(
+            content.contains("Watch this:"),
+            "text content preserved: {content}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -128,37 +126,35 @@ async fn test_headlines_strips_iframe_without_flag() {
 
 #[tokio::test]
 async fn test_headlines_keeps_hardened_iframe_with_flag() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            add_iframe_entry(state.db.pool()).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        add_iframe_entry(state.db.pool()).await;
 
-            let content = headline_content(
-                &state,
-                &sess,
-                &[
-                    ("feed_id", json!("5")),
-                    ("show_content", json!(true)),
-                    ("has_sandbox", json!("true")),
-                ],
-            )
-            .await
-            .expect("article 50 in headlines");
-            // Non-whitelisted src: kept, responsive-wrapped, tightly sandboxed.
-            assert!(
-                content.contains("embed-responsive"),
-                "responsive wrapper: {content}"
-            );
-            assert!(
-                content.contains("sandbox=\"allow-scripts\""),
-                "sandbox attribute: {content}"
-            );
-            assert!(
-                content.contains("http://example.com/embed"),
-                "src preserved: {content}"
-            );
-            Ok(())
-        })
+        let content = headline_content(
+            &state,
+            &sess,
+            &[
+                ("feed_id", json!("5")),
+                ("show_content", json!(true)),
+                ("has_sandbox", json!("true")),
+            ],
+        )
+        .await
+        .expect("article 50 in headlines");
+        // Non-whitelisted src: kept, responsive-wrapped, tightly sandboxed.
+        assert!(
+            content.contains("embed-responsive"),
+            "responsive wrapper: {content}"
+        );
+        assert!(
+            content.contains("sandbox=\"allow-scripts\""),
+            "sandbox attribute: {content}"
+        );
+        assert!(
+            content.contains("http://example.com/embed"),
+            "src preserved: {content}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -166,37 +162,35 @@ async fn test_headlines_keeps_hardened_iframe_with_flag() {
 
 #[tokio::test]
 async fn test_getarticle_reads_the_session_flag() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            add_iframe_entry(state.db.pool()).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        add_iframe_entry(state.db.pool()).await;
 
-            // A session that never called getHeadlines: flag unset → stripped.
-            let content = article_content(&state, &sess).await.expect("article 50");
-            assert!(!content.contains("iframe"), "stripped pre-flag: {content}");
+        // A session that never called getHeadlines: flag unset → stripped.
+        let content = article_content(&state, &sess).await.expect("article 50");
+        assert!(!content.contains("iframe"), "stripped pre-flag: {content}");
 
-            // The client's getHeadlines(has_sandbox=true) sets the session flag…
-            let content = headline_content(
-                &state,
-                &sess,
-                &[
-                    ("feed_id", json!("5")),
-                    ("show_content", json!(true)),
-                    ("has_sandbox", json!("true")),
-                ],
-            )
-            .await
-            .expect("article 50 in headlines");
-            assert!(content.contains("iframe"), "kept in headlines: {content}");
+        // The client's getHeadlines(has_sandbox=true) sets the session flag…
+        let content = headline_content(
+            &state,
+            &sess,
+            &[
+                ("feed_id", json!("5")),
+                ("show_content", json!(true)),
+                ("has_sandbox", json!("true")),
+            ],
+        )
+        .await
+        .expect("article 50 in headlines");
+        assert!(content.contains("iframe"), "kept in headlines: {content}");
 
-            // …and the same session's getArticle now keeps the embed too.
-            let content = article_content(&state, &sess).await.expect("article 50");
-            assert!(
-                content.contains("sandbox=\"allow-scripts\""),
-                "kept in getArticle via session flag: {content}"
-            );
-            Ok(())
-        })
+        // …and the same session's getArticle now keeps the embed too.
+        let content = article_content(&state, &sess).await.expect("article 50");
+        assert!(
+            content.contains("sandbox=\"allow-scripts\""),
+            "kept in getArticle via session flag: {content}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -216,37 +210,35 @@ async fn test_getarticle_reads_the_session_flag() {
 /// → `false` → no spurious RPC.
 #[tokio::test]
 async fn test_headlines_score_is_json_string() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            add_iframe_entry(state.db.pool()).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        add_iframe_entry(state.db.pool()).await;
 
-            let (status, content) = api::before_and_dispatch(
-                &state,
-                &sess,
-                "getheadlines",
-                &request(&[("feed_id", json!("5"))]),
-                None,
-                false,
-            )
-            .await;
-            assert_eq!(status, 0);
+        let (status, content) = api::before_and_dispatch(
+            &state,
+            &sess,
+            "getheadlines",
+            &request(&[("feed_id", json!("5"))]),
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(status, 0);
 
-            let lines = content.as_array().expect("array response");
-            let article = lines
-                .iter()
-                .find(|e| e.get("id").and_then(Value::as_i64) == Some(50))
-                .expect("article 50 present");
+        let lines = content.as_array().expect("array response");
+        let article = lines
+            .iter()
+            .find(|e| e.get("id").and_then(Value::as_i64) == Some(50))
+            .expect("article 50 present");
 
-            let score = article.get("score").expect("score field present");
-            // Must be a JSON string so the frontend strict comparison works.
-            assert!(
-                score.is_string(),
-                "score must be a JSON string (frontend getAttribute parity), got: {score:?}"
-            );
-            assert_eq!(score.as_str(), Some("0"), "default score is \"0\"");
-            Ok(())
-        })
+        let score = article.get("score").expect("score field present");
+        // Must be a JSON string so the frontend strict comparison works.
+        assert!(
+            score.is_string(),
+            "score must be a JSON string (frontend getAttribute parity), got: {score:?}"
+        );
+        assert_eq!(score.as_str(), Some("0"), "default score is \"0\"");
+        Ok(())
     })
     .await
     .unwrap();

@@ -72,7 +72,7 @@ async fn filter_name(state: &AppState, sess: &Sess, fid: i32, locale: Option<&st
 /// and `"%s on %s in %s %s"` → `"%s innerhalb %s von %s %s"`.
 #[tokio::test]
 async fn test_filter_rule_name_de_de() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
 
         let en = rule_name(&state, &sess, None).await;
@@ -87,7 +87,7 @@ async fn test_filter_rule_name_de_de() {
             "German rule name: {de}"
         );
         Ok(())
-    }))
+    })
     .await
     .unwrap();
 }
@@ -97,37 +97,35 @@ async fn test_filter_rule_name_de_de() {
 /// `erfüllt beliebige Regel`.
 #[tokio::test]
 async fn test_filter_details_de_de() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
 
-            // A filter (match_any_rule) with one Title rule across All feeds.
-            let fid: i32 = sqlx::query_scalar(
-                "INSERT INTO ttrss_filters2 (owner_uid, title, enabled, match_any_rule, inverse) \
+        // A filter (match_any_rule) with one Title rule across All feeds.
+        let fid: i32 = sqlx::query_scalar(
+            "INSERT INTO ttrss_filters2 (owner_uid, title, enabled, match_any_rule, inverse) \
              VALUES (1, 'test', true, true, false) RETURNING id",
-            )
-            .fetch_one(state.db.pool())
-            .await
-            .expect("insert filter");
-            sqlx::query(
-                "INSERT INTO ttrss_filters2_rules (filter_id, reg_exp, filter_type, feed_id) \
+        )
+        .fetch_one(state.db.pool())
+        .await
+        .expect("insert filter");
+        sqlx::query(
+            "INSERT INTO ttrss_filters2_rules (filter_id, reg_exp, filter_type, feed_id) \
              VALUES ($1, 'foo', 1, NULL)",
-            )
-            .bind(fid)
-            .execute(state.db.pool())
-            .await
-            .expect("insert rule");
+        )
+        .bind(fid)
+        .execute(state.db.pool())
+        .await
+        .expect("insert rule");
 
-            assert_eq!(
-                filter_name(&state, &sess, fid, None).await,
-                "test (1 rule), matches any rule"
-            );
-            assert_eq!(
-                filter_name(&state, &sess, fid, Some("de_DE")).await,
-                "test (1 Regel), erfüllt beliebige Regel"
-            );
-            Ok(())
-        })
+        assert_eq!(
+            filter_name(&state, &sess, fid, None).await,
+            "test (1 rule), matches any rule"
+        );
+        assert_eq!(
+            filter_name(&state, &sess, fid, Some("de_DE")).await,
+            "test (1 Regel), erfüllt beliebige Regel"
+        );
+        Ok(())
     })
     .await
     .unwrap();

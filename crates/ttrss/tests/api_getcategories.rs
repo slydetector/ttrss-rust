@@ -70,29 +70,21 @@ fn real_cats(content: &Value) -> std::collections::BTreeMap<i64, i64> {
 
 #[tokio::test]
 async fn test_flat_lists_nested_cat_and_omits_descendant_unread() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            add_nested_cat(state.db.pool()).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        add_nested_cat(state.db.pool()).await;
 
-            // No `enable_nested`: every category (roots and nested) is its own entry,
-            // and each counter covers only its direct feeds.
-            let (status, content) = api::before_and_dispatch(
-                &state,
-                &sess,
-                "getcategories",
-                &request(&[]),
-                None,
-                false,
-            )
-            .await;
-            assert_eq!(status, 0);
-            let cats = real_cats(&content);
-            assert_eq!(cats.get(&1), Some(&6), "cat 1 direct unread; got {cats:?}");
-            assert_eq!(cats.get(&2), Some(&2), "cat 2 direct unread; got {cats:?}");
-            assert_eq!(cats.get(&3), Some(&1), "nested cat 3 listed; got {cats:?}");
-            Ok(())
-        })
+        // No `enable_nested`: every category (roots and nested) is its own entry,
+        // and each counter covers only its direct feeds.
+        let (status, content) =
+            api::before_and_dispatch(&state, &sess, "getcategories", &request(&[]), None, false)
+                .await;
+        assert_eq!(status, 0);
+        let cats = real_cats(&content);
+        assert_eq!(cats.get(&1), Some(&6), "cat 1 direct unread; got {cats:?}");
+        assert_eq!(cats.get(&2), Some(&2), "cat 2 direct unread; got {cats:?}");
+        assert_eq!(cats.get(&3), Some(&1), "nested cat 3 listed; got {cats:?}");
+        Ok(())
     })
     .await
     .unwrap();
@@ -100,36 +92,34 @@ async fn test_flat_lists_nested_cat_and_omits_descendant_unread() {
 
 #[tokio::test]
 async fn test_enable_nested_lists_roots_only_and_folds_descendants() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            add_nested_cat(state.db.pool()).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        add_nested_cat(state.db.pool()).await;
 
-            // `enable_nested` (the client's param): roots only, descendants' unread
-            // folded in (cat 1 = 6 direct + 1 in nested cat 3).
-            let (status, content) = api::before_and_dispatch(
-                &state,
-                &sess,
-                "getcategories",
-                &request(&[("enable_nested", json!("true"))]),
-                None,
-                false,
-            )
-            .await;
-            assert_eq!(status, 0);
-            let cats = real_cats(&content);
-            assert_eq!(
-                cats.get(&1),
-                Some(&7),
-                "cat 1 incl. descendants; got {cats:?}"
-            );
-            assert_eq!(cats.get(&2), Some(&2), "cat 2 unchanged; got {cats:?}");
-            assert!(
-                !cats.contains_key(&3),
-                "nested cat 3 must be absent; got {cats:?}"
-            );
-            Ok(())
-        })
+        // `enable_nested` (the client's param): roots only, descendants' unread
+        // folded in (cat 1 = 6 direct + 1 in nested cat 3).
+        let (status, content) = api::before_and_dispatch(
+            &state,
+            &sess,
+            "getcategories",
+            &request(&[("enable_nested", json!("true"))]),
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(status, 0);
+        let cats = real_cats(&content);
+        assert_eq!(
+            cats.get(&1),
+            Some(&7),
+            "cat 1 incl. descendants; got {cats:?}"
+        );
+        assert_eq!(cats.get(&2), Some(&2), "cat 2 unchanged; got {cats:?}");
+        assert!(
+            !cats.contains_key(&3),
+            "nested cat 3 must be absent; got {cats:?}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -137,37 +127,35 @@ async fn test_enable_nested_lists_roots_only_and_folds_descendants() {
 
 #[tokio::test]
 async fn test_enable_nested_unread_only_drops_zero_unread_roots() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            add_nested_cat(state.db.pool()).await;
-            // Read all of cat 2's feed so the root has zero unread.
-            sqlx::query("UPDATE ttrss_user_entries SET unread = false WHERE feed_id = 4")
-                .execute(state.db.pool())
-                .await
-                .expect("mark read");
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        add_nested_cat(state.db.pool()).await;
+        // Read all of cat 2's feed so the root has zero unread.
+        sqlx::query("UPDATE ttrss_user_entries SET unread = false WHERE feed_id = 4")
+            .execute(state.db.pool())
+            .await
+            .expect("mark read");
 
-            let (status, content) = api::before_and_dispatch(
-                &state,
-                &sess,
-                "getcategories",
-                &request(&[
-                    ("enable_nested", json!("true")),
-                    ("unread_only", json!("true")),
-                ]),
-                None,
-                false,
-            )
-            .await;
-            assert_eq!(status, 0);
-            let cats = real_cats(&content);
-            assert_eq!(cats.get(&1), Some(&7), "cat 1 kept; got {cats:?}");
-            assert!(
-                !cats.contains_key(&2),
-                "cat 2 (zero unread) dropped; got {cats:?}"
-            );
-            Ok(())
-        })
+        let (status, content) = api::before_and_dispatch(
+            &state,
+            &sess,
+            "getcategories",
+            &request(&[
+                ("enable_nested", json!("true")),
+                ("unread_only", json!("true")),
+            ]),
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(status, 0);
+        let cats = real_cats(&content);
+        assert_eq!(cats.get(&1), Some(&7), "cat 1 kept; got {cats:?}");
+        assert!(
+            !cats.contains_key(&2),
+            "cat 2 (zero unread) dropped; got {cats:?}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -180,44 +168,36 @@ async fn test_enable_nested_unread_only_drops_zero_unread_roots() {
 /// uncategorized feeds, so UNCATEGORIZED (id 0) is absent.
 #[tokio::test]
 async fn test_special_cats_without_include_empty() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
 
-            let (status, content) = api::before_and_dispatch(
-                &state,
-                &sess,
-                "getcategories",
-                &request(&[]),
-                None,
-                false,
-            )
-            .await;
-            assert_eq!(status, 0);
+        let (status, content) =
+            api::before_and_dispatch(&state, &sess, "getcategories", &request(&[]), None, false)
+                .await;
+        assert_eq!(status, 0);
 
-            let ids: Vec<i64> = content
-                .as_array()
-                .expect("array response")
-                .iter()
-                .map(|e| e.get("id").and_then(Value::as_i64).expect("id"))
-                .collect();
-            assert!(ids.contains(&-2), "LABELS present (labels exist): {ids:?}");
-            assert!(ids.contains(&-1), "SPECIAL never empty: {ids:?}");
-            assert!(
-                !ids.contains(&0),
-                "UNCATEGORIZED absent (no feeds): {ids:?}"
-            );
+        let ids: Vec<i64> = content
+            .as_array()
+            .expect("array response")
+            .iter()
+            .map(|e| e.get("id").and_then(Value::as_i64).expect("id"))
+            .collect();
+        assert!(ids.contains(&-2), "LABELS present (labels exist): {ids:?}");
+        assert!(ids.contains(&-1), "SPECIAL never empty: {ids:?}");
+        assert!(
+            !ids.contains(&0),
+            "UNCATEGORIZED absent (no feeds): {ids:?}"
+        );
 
-            // SPECIAL's unread is always 0 (PHP `_get_cat_unread` short-circuits it).
-            let special = content
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|e| e.get("id").and_then(Value::as_i64) == Some(-1))
-                .expect("SPECIAL entry");
-            assert_eq!(special.get("unread").and_then(Value::as_i64), Some(0));
-            Ok(())
-        })
+        // SPECIAL's unread is always 0 (PHP `_get_cat_unread` short-circuits it).
+        let special = content
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e.get("id").and_then(Value::as_i64) == Some(-1))
+            .expect("SPECIAL entry");
+        assert_eq!(special.get("unread").and_then(Value::as_i64), Some(0));
+        Ok(())
     })
     .await
     .unwrap();

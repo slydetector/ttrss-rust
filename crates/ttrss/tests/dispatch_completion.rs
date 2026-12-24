@@ -231,22 +231,20 @@ async fn get_page(state: &AppState, uri: &str, cookie: Option<&str>) -> String {
 
 #[tokio::test]
 async fn test_shell_runs_feed_tree_toolbar_action_hooks() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, _fl) = app(&url).await;
-            save_admin_session(&state, "disp-sid").await;
-            let html = get_page(&state, "/tt-rss/index.php", Some("ttrss_sid=disp-sid")).await;
-            assert!(html.contains("id=\"FT\""), "HOOK_FEED_TREE output missing");
-            assert!(
-                html.contains("id=\"TB\""),
-                "HOOK_TOOLBAR_BUTTON output missing"
-            );
-            assert!(
-                html.contains("id=\"AI\""),
-                "HOOK_ACTION_ITEM output missing"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let (state, _fl) = app(&url).await;
+        save_admin_session(&state, "disp-sid").await;
+        let html = get_page(&state, "/tt-rss/index.php", Some("ttrss_sid=disp-sid")).await;
+        assert!(html.contains("id=\"FT\""), "HOOK_FEED_TREE output missing");
+        assert!(
+            html.contains("id=\"TB\""),
+            "HOOK_TOOLBAR_BUTTON output missing"
+        );
+        assert!(
+            html.contains("id=\"AI\""),
+            "HOOK_ACTION_ITEM output missing"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -254,16 +252,14 @@ async fn test_shell_runs_feed_tree_toolbar_action_hooks() {
 
 #[tokio::test]
 async fn test_login_page_runs_loginform_hook() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, _fl) = app(&url).await;
-            let html = get_page(&state, "/tt-rss/index.php", None).await;
-            assert!(
-                html.contains("id=\"LB\""),
-                "HOOK_LOGINFORM_ADDITIONAL_BUTTONS output missing: login page"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let (state, _fl) = app(&url).await;
+        let html = get_page(&state, "/tt-rss/index.php", None).await;
+        assert!(
+            html.contains("id=\"LB\""),
+            "HOOK_LOGINFORM_ADDITIONAL_BUTTONS output missing: login page"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -271,14 +267,12 @@ async fn test_login_page_runs_loginform_hook() {
 
 #[tokio::test]
 async fn test_prefs_page_runs_prefs_tabs_hook() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, _fl) = app(&url).await;
-            save_admin_session(&state, "disp-sid").await;
-            let html = get_page(&state, "/tt-rss/prefs.php", Some("ttrss_sid=disp-sid")).await;
-            assert!(html.contains("id=\"PT\""), "HOOK_PREFS_TABS output missing");
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let (state, _fl) = app(&url).await;
+        save_admin_session(&state, "disp-sid").await;
+        let html = get_page(&state, "/tt-rss/prefs.php", Some("ttrss_sid=disp-sid")).await;
+        assert!(html.contains("id=\"PT\""), "HOOK_PREFS_TABS output missing");
+        Ok(())
     })
     .await
     .unwrap();
@@ -286,34 +280,32 @@ async fn test_prefs_page_runs_prefs_tabs_hook() {
 
 #[tokio::test]
 async fn test_validate_session_runs_hook() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, fl) = app(&url).await;
-            // A valid admin session (hash matches the fixture) — the hook returning
-            // `false` must invalidate it.
-            fl.validate_result.store(false, Ordering::SeqCst);
-            let mut data = Session::new();
-            data.set("uid", PValue::Int(1));
-            data.set(
-                "pwd_hash",
-                PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-            );
-            data.set("access_level", PValue::Int(10));
-            data.set(
-                "access_level",
-                PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
-            );
-            data.set(
-                "pwd_hash",
-                PValue::Bytes(b"SHA1:5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8".to_vec()),
-            );
-            data.set("auth_module", PValue::Bytes(b"auth_internal".to_vec()));
-            data.set("name", PValue::Bytes(b"admin".to_vec()));
-            data.set("csrf_token", PValue::Bytes(b"tok".to_vec()));
-            let ok = ttrss::session::validate_session(&state, false, &mut data).await;
-            assert!(!ok, "a hook returning false must invalidate the session");
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let (state, fl) = app(&url).await;
+        // A valid admin session (hash matches the fixture) — the hook returning
+        // `false` must invalidate it.
+        fl.validate_result.store(false, Ordering::SeqCst);
+        let mut data = Session::new();
+        data.set("uid", PValue::Int(1));
+        data.set(
+            "pwd_hash",
+            PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
+        );
+        data.set("access_level", PValue::Int(10));
+        data.set(
+            "access_level",
+            PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
+        );
+        data.set(
+            "pwd_hash",
+            PValue::Bytes(b"SHA1:5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8".to_vec()),
+        );
+        data.set("auth_module", PValue::Bytes(b"auth_internal".to_vec()));
+        data.set("name", PValue::Bytes(b"admin".to_vec()));
+        data.set("csrf_token", PValue::Bytes(b"tok".to_vec()));
+        let ok = ttrss::session::validate_session(&state, false, &mut data).await;
+        assert!(!ok, "a hook returning false must invalidate the session");
+        Ok(())
     })
     .await
     .unwrap();
@@ -321,47 +313,45 @@ async fn test_validate_session_runs_hook() {
 
 #[tokio::test]
 async fn test_getconfig_custom_sort_types() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, _fl) = app(&url).await;
-            sqlx::query(
-                "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
+    with_test_db(|url| async move {
+        let (state, _fl) = app(&url).await;
+        sqlx::query(
+            "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
          VALUES (1, 'ENABLE_API_ACCESS', NULL, 'true')",
-            )
-            .execute(state.db.pool())
-            .await
-            .expect("set ENABLE_API_ACCESS");
+        )
+        .execute(state.db.pool())
+        .await
+        .expect("set ENABLE_API_ACCESS");
 
-            let mut data = Session::new();
-            data.set("uid", PValue::Int(1));
-            data.set(
-                "pwd_hash",
-                PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-            );
-            data.set("access_level", PValue::Int(10));
-            let sess = ttrss::session::Sess::new("sort-types".into());
-            sess.replace("sort-types".into(), data);
+        let mut data = Session::new();
+        data.set("uid", PValue::Int(1));
+        data.set(
+            "pwd_hash",
+            PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
+        );
+        data.set("access_level", PValue::Int(10));
+        let sess = ttrss::session::Sess::new("sort-types".into());
+        sess.replace("sort-types".into(), data);
 
-            let (status, out) = ttrss::api::before_and_dispatch(
-                &state,
-                &sess,
-                "getconfig",
-                json!({}).as_object().unwrap(),
-                None,
-                false,
-            )
-            .await;
-            assert_eq!(status, 0, "API STATUS_OK, got {out}");
-            assert_eq!(
-                out.get("custom_sort_types").and_then(Value::as_object),
-                Some(&serde_json::Map::from_iter([(
-                    "custom".to_string(),
-                    json!("My sort")
-                )])),
-                "the hook's map must populate custom_sort_types: {out}"
-            );
-            Ok(())
-        })
+        let (status, out) = ttrss::api::before_and_dispatch(
+            &state,
+            &sess,
+            "getconfig",
+            json!({}).as_object().unwrap(),
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(status, 0, "API STATUS_OK, got {out}");
+        assert_eq!(
+            out.get("custom_sort_types").and_then(Value::as_object),
+            Some(&serde_json::Map::from_iter([(
+                "custom".to_string(),
+                json!("My sort")
+            )])),
+            "the hook's map must populate custom_sort_types: {out}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -369,7 +359,7 @@ async fn test_getconfig_custom_sort_types() {
 
 #[tokio::test]
 async fn test_remove_feed_runs_unsubscribe_hook() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let (state, _fl) = app(&url).await;
     sqlx::query(
         "INSERT INTO ttrss_feeds (id, owner_uid, title, cat_id, feed_url, update_interval, purge_interval)
@@ -387,30 +377,28 @@ async fn test_remove_feed_runs_unsubscribe_hook() {
     .unwrap();
     assert_eq!(count, 1, "a hook returning true must skip the removal");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
 async fn test_hotkey_info_chain() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, _fl) = app(&url).await;
-            let mut ctx = HostCtx::system_plugins(
-                Arc::clone(&state.plugins),
-                state.db.pool().clone(),
-                state.config.clone(),
-            );
-            let html = ttrss::hotkeys::hotkey_help(&mut ctx).await;
-            assert!(
-                html.contains("REWRITTEN"),
-                "the chain's map must be rendered"
-            );
-            assert!(
-                html.contains("Zed"),
-                "the chain's section name must be rendered"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let (state, _fl) = app(&url).await;
+        let mut ctx = HostCtx::system_plugins(
+            Arc::clone(&state.plugins),
+            state.db.pool().clone(),
+            state.config.clone(),
+        );
+        let html = ttrss::hotkeys::hotkey_help(&mut ctx).await;
+        assert!(
+            html.contains("REWRITTEN"),
+            "the chain's map must be rendered"
+        );
+        assert!(
+            html.contains("Zed"),
+            "the chain's section name must be rendered"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -418,31 +406,28 @@ async fn test_hotkey_info_chain() {
 
 #[tokio::test]
 async fn test_create_published_article_get_full_text() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, _fl) = app(&url).await;
-            let pctx =
-                ttrss::pluginhost::dispatch::owner_ctx(&state, 1, &state.config.self_url).await;
-            let ok = ttrss::article::create_published_article(
-                state.db.pool(),
-                "Full text article",
-                "https://example.com/fulltext",
-                "",
-                "",
-                1,
-                pctx,
-            )
-            .await;
-            assert!(ok, "create_published_article succeeded");
-            let content: Option<String> = sqlx::query_scalar(
-                "SELECT content FROM ttrss_entries WHERE link = 'https://example.com/fulltext'",
-            )
-            .fetch_optional(state.db.pool())
-            .await
-            .unwrap();
-            assert_eq!(content.as_deref(), Some("<p>FULLTEXT</p>"));
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let (state, _fl) = app(&url).await;
+        let pctx = ttrss::pluginhost::dispatch::owner_ctx(&state, 1, &state.config.self_url).await;
+        let ok = ttrss::article::create_published_article(
+            state.db.pool(),
+            "Full text article",
+            "https://example.com/fulltext",
+            "",
+            "",
+            1,
+            pctx,
+        )
+        .await;
+        assert!(ok, "create_published_article succeeded");
+        let content: Option<String> = sqlx::query_scalar(
+            "SELECT content FROM ttrss_entries WHERE link = 'https://example.com/fulltext'",
+        )
+        .fetch_optional(state.db.pool())
+        .await
+        .unwrap();
+        assert_eq!(content.as_deref(), Some("<p>FULLTEXT</p>"));
+        Ok(())
     })
     .await
     .unwrap();
@@ -450,34 +435,38 @@ async fn test_create_published_article_get_full_text() {
 
 #[tokio::test]
 async fn test_format_article_runs_hook() {
-    with_test_db(|url| Box::pin(async move {
-    let (state, _fl) = app(&url).await;
-    // Give seed article 1's user entry a share key.
-    sqlx::query("UPDATE ttrss_user_entries SET uuid = 'disp-key' WHERE ref_id = 1 AND owner_uid = 1")
+    with_test_db(|url| async move {
+        let (state, _fl) = app(&url).await;
+        // Give seed article 1's user entry a share key.
+        sqlx::query(
+            "UPDATE ttrss_user_entries SET uuid = 'disp-key' WHERE ref_id = 1 AND owner_uid = 1",
+        )
         .execute(state.db.pool())
         .await
         .expect("uuid set");
-    let out = public_dispatch(
-        &state,
-        "share",
-        "get",
-        &json!({ "key": "disp-key" }),
-        &state.config.self_url_rtrim(),
-    )
-    .await
+        let out = public_dispatch(
+            &state,
+            "share",
+            "get",
+            &json!({ "key": "disp-key" }),
+            &state.config.self_url_rtrim(),
+        )
+        .await
         .expect("share get");
-    match out {
-        ttrss::pluginhost::plugin::MethodOutput::Response { status, body, .. } => {
-            assert_eq!(status, 200, "shared article page 200");
-            assert!(
-                body.starts_with("FMT::<!DOCTYPE html>"),
-                "the HOOK_FORMAT_ARTICLE rewrite must be served: {body:?}"
-            );
+        match out {
+            ttrss::pluginhost::plugin::MethodOutput::Response { status, body, .. } => {
+                assert_eq!(status, 200, "shared article page 200");
+                assert!(
+                    body.starts_with("FMT::<!DOCTYPE html>"),
+                    "the HOOK_FORMAT_ARTICLE rewrite must be served: {body:?}"
+                );
+            }
+            _ => panic!("expected an HTML response"),
         }
-        _ => panic!("expected an HTML response"),
-    }
         Ok(())
-    })).await.unwrap();
+    })
+    .await
+    .unwrap();
 }
 
 // ── HOOK_ARTICLES_*_TOGGLED (RPC mark/publ/markSelected/publishSelected,
@@ -526,21 +515,19 @@ async fn rpc_call(state: &AppState, body: &str) -> Value {
 
 #[tokio::test]
 async fn test_rpc_mark_fires_mark_toggled() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, fl) = app(&url).await;
-            let v = rpc_call(&state, "op=RPC&method=mark&csrf_token=tok&mark=true&id=1").await;
-            assert_eq!(v["message"], "UPDATE_COUNTERS", "RPC::mark ran: {v}");
-            assert!(
-                fl.mark_toggled.load(Ordering::SeqCst),
-                "HOOK_ARTICLES_MARK_TOGGLED must fire"
-            );
-            assert!(
-                !fl.publish_toggled.load(Ordering::SeqCst),
-                "publish hook must not fire"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let (state, fl) = app(&url).await;
+        let v = rpc_call(&state, "op=RPC&method=mark&csrf_token=tok&mark=true&id=1").await;
+        assert_eq!(v["message"], "UPDATE_COUNTERS", "RPC::mark ran: {v}");
+        assert!(
+            fl.mark_toggled.load(Ordering::SeqCst),
+            "HOOK_ARTICLES_MARK_TOGGLED must fire"
+        );
+        assert!(
+            !fl.publish_toggled.load(Ordering::SeqCst),
+            "publish hook must not fire"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -548,21 +535,19 @@ async fn test_rpc_mark_fires_mark_toggled() {
 
 #[tokio::test]
 async fn test_rpc_publ_fires_publish_toggled() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, fl) = app(&url).await;
-            let v = rpc_call(&state, "op=RPC&method=publ&csrf_token=tok&pub=true&id=1").await;
-            assert_eq!(v["message"], "UPDATE_COUNTERS", "RPC::publ ran: {v}");
-            assert!(
-                fl.publish_toggled.load(Ordering::SeqCst),
-                "HOOK_ARTICLES_PUBLISH_TOGGLED must fire"
-            );
-            assert!(
-                !fl.mark_toggled.load(Ordering::SeqCst),
-                "mark hook must not fire"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let (state, fl) = app(&url).await;
+        let v = rpc_call(&state, "op=RPC&method=publ&csrf_token=tok&pub=true&id=1").await;
+        assert_eq!(v["message"], "UPDATE_COUNTERS", "RPC::publ ran: {v}");
+        assert!(
+            fl.publish_toggled.load(Ordering::SeqCst),
+            "HOOK_ARTICLES_PUBLISH_TOGGLED must fire"
+        );
+        assert!(
+            !fl.mark_toggled.load(Ordering::SeqCst),
+            "mark hook must not fire"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -570,21 +555,19 @@ async fn test_rpc_publ_fires_publish_toggled() {
 
 #[tokio::test]
 async fn test_rpc_mark_selected_fires_mark_toggled() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, fl) = app(&url).await;
-            let v = rpc_call(
-                &state,
-                "op=RPC&method=markSelected&csrf_token=tok&ids[]=1&ids[]=2&cmode=0",
-            )
-            .await;
-            assert_ne!(v["error"]["code"].as_str(), Some("E_UNKNOWN_METHOD"), "{v}");
-            assert!(
-                fl.mark_toggled.load(Ordering::SeqCst),
-                "HOOK_ARTICLES_MARK_TOGGLED must fire"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let (state, fl) = app(&url).await;
+        let v = rpc_call(
+            &state,
+            "op=RPC&method=markSelected&csrf_token=tok&ids[]=1&ids[]=2&cmode=0",
+        )
+        .await;
+        assert_ne!(v["error"]["code"].as_str(), Some("E_UNKNOWN_METHOD"), "{v}");
+        assert!(
+            fl.mark_toggled.load(Ordering::SeqCst),
+            "HOOK_ARTICLES_MARK_TOGGLED must fire"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -592,21 +575,19 @@ async fn test_rpc_mark_selected_fires_mark_toggled() {
 
 #[tokio::test]
 async fn test_rpc_publish_selected_fires_publish_toggled() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, fl) = app(&url).await;
-            let v = rpc_call(
-                &state,
-                "op=RPC&method=publishSelected&csrf_token=tok&ids[]=1&cmode=0",
-            )
-            .await;
-            assert_ne!(v["error"]["code"].as_str(), Some("E_UNKNOWN_METHOD"), "{v}");
-            assert!(
-                fl.publish_toggled.load(Ordering::SeqCst),
-                "HOOK_ARTICLES_PUBLISH_TOGGLED must fire"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let (state, fl) = app(&url).await;
+        let v = rpc_call(
+            &state,
+            "op=RPC&method=publishSelected&csrf_token=tok&ids[]=1&cmode=0",
+        )
+        .await;
+        assert_ne!(v["error"]["code"].as_str(), Some("E_UNKNOWN_METHOD"), "{v}");
+        assert!(
+            fl.publish_toggled.load(Ordering::SeqCst),
+            "HOOK_ARTICLES_PUBLISH_TOGGLED must fire"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -615,48 +596,46 @@ async fn test_rpc_publish_selected_fires_publish_toggled() {
 /// API `updateArticle` with `field=0` (marked) fires MARK_TOGGLED only.
 #[tokio::test]
 async fn test_api_update_article_marked_fires_mark() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, fl) = app(&url).await;
-            sqlx::query(
-                "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
+    with_test_db(|url| async move {
+        let (state, fl) = app(&url).await;
+        sqlx::query(
+            "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
          VALUES (1, 'ENABLE_API_ACCESS', NULL, 'true')",
-            )
-            .execute(state.db.pool())
-            .await
-            .expect("set ENABLE_API_ACCESS");
-            let mut data = Session::new();
-            data.set("uid", PValue::Int(1));
-            data.set(
-                "pwd_hash",
-                PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-            );
-            data.set("access_level", PValue::Int(10));
-            let sess = ttrss::session::Sess::new("api-sid".into());
-            sess.replace("api-sid".into(), data);
+        )
+        .execute(state.db.pool())
+        .await
+        .expect("set ENABLE_API_ACCESS");
+        let mut data = Session::new();
+        data.set("uid", PValue::Int(1));
+        data.set(
+            "pwd_hash",
+            PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
+        );
+        data.set("access_level", PValue::Int(10));
+        let sess = ttrss::session::Sess::new("api-sid".into());
+        sess.replace("api-sid".into(), data);
 
-            let (status, out) = ttrss::api::before_and_dispatch(
-                &state,
-                &sess,
-                "updatearticle",
-                json!({ "article_ids": [1], "mode": 0, "field": 0 })
-                    .as_object()
-                    .unwrap(),
-                None,
-                false,
-            )
-            .await;
-            assert_eq!(status, 0, "updatearticle(marked) OK: {out}");
-            assert!(
-                fl.mark_toggled.load(Ordering::SeqCst),
-                "marked → MARK_TOGGLED"
-            );
-            assert!(
-                !fl.publish_toggled.load(Ordering::SeqCst),
-                "marked must not fire publish"
-            );
-            Ok(())
-        })
+        let (status, out) = ttrss::api::before_and_dispatch(
+            &state,
+            &sess,
+            "updatearticle",
+            json!({ "article_ids": [1], "mode": 0, "field": 0 })
+                .as_object()
+                .unwrap(),
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(status, 0, "updatearticle(marked) OK: {out}");
+        assert!(
+            fl.mark_toggled.load(Ordering::SeqCst),
+            "marked → MARK_TOGGLED"
+        );
+        assert!(
+            !fl.publish_toggled.load(Ordering::SeqCst),
+            "marked must not fire publish"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -665,48 +644,46 @@ async fn test_api_update_article_marked_fires_mark() {
 /// API `updateArticle` with `field=1` (published) fires PUBLISH_TOGGLED only.
 #[tokio::test]
 async fn test_api_update_article_published_fires_publish() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, fl) = app(&url).await;
-            sqlx::query(
-                "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
+    with_test_db(|url| async move {
+        let (state, fl) = app(&url).await;
+        sqlx::query(
+            "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
          VALUES (1, 'ENABLE_API_ACCESS', NULL, 'true')",
-            )
-            .execute(state.db.pool())
-            .await
-            .expect("set ENABLE_API_ACCESS");
-            let mut data = Session::new();
-            data.set("uid", PValue::Int(1));
-            data.set(
-                "pwd_hash",
-                PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-            );
-            data.set("access_level", PValue::Int(10));
-            let sess = ttrss::session::Sess::new("api-sid".into());
-            sess.replace("api-sid".into(), data);
+        )
+        .execute(state.db.pool())
+        .await
+        .expect("set ENABLE_API_ACCESS");
+        let mut data = Session::new();
+        data.set("uid", PValue::Int(1));
+        data.set(
+            "pwd_hash",
+            PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
+        );
+        data.set("access_level", PValue::Int(10));
+        let sess = ttrss::session::Sess::new("api-sid".into());
+        sess.replace("api-sid".into(), data);
 
-            let (status, out) = ttrss::api::before_and_dispatch(
-                &state,
-                &sess,
-                "updatearticle",
-                json!({ "article_ids": [1], "mode": 0, "field": 1 })
-                    .as_object()
-                    .unwrap(),
-                None,
-                false,
-            )
-            .await;
-            assert_eq!(status, 0, "updatearticle(published) OK: {out}");
-            assert!(
-                fl.publish_toggled.load(Ordering::SeqCst),
-                "published → PUBLISH_TOGGLED"
-            );
-            assert!(
-                !fl.mark_toggled.load(Ordering::SeqCst),
-                "published must not fire mark"
-            );
-            Ok(())
-        })
+        let (status, out) = ttrss::api::before_and_dispatch(
+            &state,
+            &sess,
+            "updatearticle",
+            json!({ "article_ids": [1], "mode": 0, "field": 1 })
+                .as_object()
+                .unwrap(),
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(status, 0, "updatearticle(published) OK: {out}");
+        assert!(
+            fl.publish_toggled.load(Ordering::SeqCst),
+            "published → PUBLISH_TOGGLED"
+        );
+        assert!(
+            !fl.mark_toggled.load(Ordering::SeqCst),
+            "published must not fire mark"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -716,56 +693,54 @@ async fn test_api_update_article_published_fires_publish() {
 /// catch-all (`add_api_method` → `get_api_method` → `invoke_method`).
 #[tokio::test]
 async fn test_api_plugin_method_dispatched() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, _fl) = app(&url).await;
-            sqlx::query(
-                "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
+    with_test_db(|url| async move {
+        let (state, _fl) = app(&url).await;
+        sqlx::query(
+            "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
          VALUES (1, 'ENABLE_API_ACCESS', NULL, 'true')",
-            )
-            .execute(state.db.pool())
-            .await
-            .expect("set ENABLE_API_ACCESS");
-            let mut data = Session::new();
-            data.set("uid", PValue::Int(1));
-            data.set(
-                "pwd_hash",
-                PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-            );
-            data.set("access_level", PValue::Int(10));
-            let sess = ttrss::session::Sess::new("api-plugin-sid".into());
-            sess.replace("api-plugin-sid".into(), data);
+        )
+        .execute(state.db.pool())
+        .await
+        .expect("set ENABLE_API_ACCESS");
+        let mut data = Session::new();
+        data.set("uid", PValue::Int(1));
+        data.set(
+            "pwd_hash",
+            PValue::Bytes(crate::common::ADMIN_PWD_HASH.as_bytes().to_vec()),
+        );
+        data.set("access_level", PValue::Int(10));
+        let sess = ttrss::session::Sess::new("api-plugin-sid".into());
+        sess.replace("api-plugin-sid".into(), data);
 
-            let (status, out) = ttrss::api::before_and_dispatch(
-                &state,
-                &sess,
-                "apimethod",
-                json!({ "arg": 42 }).as_object().unwrap(),
-                None,
-                false,
-            )
-            .await;
-            assert_eq!(status, 0, "API method dispatched, got {out}");
-            assert_eq!(out["api"], "ok", "the plugin's method must run: {out}");
-            assert_eq!(
-                out["arg"], 42,
-                "the request body must reach the method: {out}"
-            );
+        let (status, out) = ttrss::api::before_and_dispatch(
+            &state,
+            &sess,
+            "apimethod",
+            json!({ "arg": 42 }).as_object().unwrap(),
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(status, 0, "API method dispatched, got {out}");
+        assert_eq!(out["api"], "ok", "the plugin's method must run: {out}");
+        assert_eq!(
+            out["arg"], 42,
+            "the request body must reach the method: {out}"
+        );
 
-            // An unregistered method is still E_UNKNOWN_METHOD.
-            let (status, out) = ttrss::api::before_and_dispatch(
-                &state,
-                &sess,
-                "nope",
-                json!({}).as_object().unwrap(),
-                None,
-                false,
-            )
-            .await;
-            assert_eq!(status, 1, "unknown method, got {out}");
-            assert_eq!(out["error"], "UNKNOWN_METHOD");
-            Ok(())
-        })
+        // An unregistered method is still E_UNKNOWN_METHOD.
+        let (status, out) = ttrss::api::before_and_dispatch(
+            &state,
+            &sess,
+            "nope",
+            json!({}).as_object().unwrap(),
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(status, 1, "unknown method, got {out}");
+        assert_eq!(out["error"], "UNKNOWN_METHOD");
+        Ok(())
     })
     .await
     .unwrap();

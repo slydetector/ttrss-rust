@@ -83,15 +83,12 @@ fn is_label_entry(v: &Value) -> bool {
 // PHP: test_get_counters_returns_int
 #[tokio::test]
 async fn test_get_counters_returns_int() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let result =
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-4), false, false, None)
-                    .await;
-            assert!(result >= 0);
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let result =
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-4), false, false, None).await;
+        assert!(result >= 0);
+        Ok(())
     })
     .await
     .unwrap();
@@ -102,17 +99,14 @@ async fn test_get_counters_returns_int() {
 // PHP: test_get_counters_feed_all
 #[tokio::test]
 async fn test_get_counters_feed_all() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // All 11 seeded articles belong to owner_uid=1
-            assert_eq!(
-                11,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-4), false, false, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // All 11 seeded articles belong to owner_uid=1
+        assert_eq!(
+            11,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-4), false, false, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -121,17 +115,14 @@ async fn test_get_counters_feed_all() {
 // PHP: test_get_counters_feed_starred
 #[tokio::test]
 async fn test_get_counters_feed_starred() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // seed.sql: articles 3, 8, 11 are marked=true
-            assert_eq!(
-                3,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-1), false, false, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // seed.sql: articles 3, 8, 11 are marked=true
+        assert_eq!(
+            3,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-1), false, false, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -140,17 +131,14 @@ async fn test_get_counters_feed_starred() {
 // PHP: test_get_counters_feed_starred_unread_only
 #[tokio::test]
 async fn test_get_counters_feed_starred_unread_only() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // Starred articles: 3, 8, 11 — none are unread
-            assert_eq!(
-                0,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-1), false, true, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // Starred articles: 3, 8, 11 — none are unread
+        assert_eq!(
+            0,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-1), false, true, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -159,17 +147,14 @@ async fn test_get_counters_feed_starred_unread_only() {
 // PHP: test_get_counters_feed_published
 #[tokio::test]
 async fn test_get_counters_feed_published() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // No articles are published in seed data
-            assert_eq!(
-                0,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-2), false, false, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // No articles are published in seed data
+        assert_eq!(
+            0,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-2), false, false, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -178,19 +163,16 @@ async fn test_get_counters_feed_published() {
 // PHP: test_get_counters_feed_fresh
 #[tokio::test]
 async fn test_get_counters_feed_fresh() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // Fresh = unread + score >= 0 + within FRESH_ARTICLE_MAX_AGE.
-            // setUp() sets FRESH_ARTICLE_MAX_AGE=999999 so all unread articles are
-            // fresh: 1,2,4,5,6,7,9,10 = 8
-            assert_eq!(
-                8,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-3), false, false, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // Fresh = unread + score >= 0 + within FRESH_ARTICLE_MAX_AGE.
+        // setUp() sets FRESH_ARTICLE_MAX_AGE=999999 so all unread articles are
+        // fresh: 1,2,4,5,6,7,9,10 = 8
+        assert_eq!(
+            8,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-3), false, false, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -199,17 +181,14 @@ async fn test_get_counters_feed_fresh() {
 // PHP: test_get_counters_feed_recently_read
 #[tokio::test]
 async fn test_get_counters_feed_recently_read() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // FEED_RECENTLY_READ always returns 0
-            assert_eq!(
-                0,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-6), false, false, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // FEED_RECENTLY_READ always returns 0
+        assert_eq!(
+            0,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-6), false, false, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -218,17 +197,14 @@ async fn test_get_counters_feed_recently_read() {
 // PHP: test_get_counters_feed_archived
 #[tokio::test]
 async fn test_get_counters_feed_archived() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // Archived = feed_id IS NULL — no articles have null feed_id
-            assert_eq!(
-                0,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(0), false, false, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // Archived = feed_id IS NULL — no articles have null feed_id
+        assert_eq!(
+            0,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(0), false, false, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -239,36 +215,30 @@ async fn test_get_counters_feed_archived() {
 // PHP: test_get_counters_by_feed_id
 #[tokio::test]
 async fn test_get_counters_by_feed_id() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // Default (unread_only=false) returns TOTAL count.
-            assert_eq!(
-                3,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), false, false, None)
-                    .await,
-                "Feed 1 (Hacker News): articles 1,2,3 → total = 3"
-            );
-            assert_eq!(
-                3,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(2), false, false, None)
-                    .await,
-                "Feed 2 (The Register): articles 4,5,6 → total = 3"
-            );
-            assert_eq!(
-                2,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(3), false, false, None)
-                    .await,
-                "Feed 3 (Ars Technica): articles 7,8 → total = 2"
-            );
-            assert_eq!(
-                3,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(4), false, false, None)
-                    .await,
-                "Feed 4 (MIT Tech Review): articles 9,10,11 → total = 3"
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // Default (unread_only=false) returns TOTAL count.
+        assert_eq!(
+            3,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), false, false, None).await,
+            "Feed 1 (Hacker News): articles 1,2,3 → total = 3"
+        );
+        assert_eq!(
+            3,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(2), false, false, None).await,
+            "Feed 2 (The Register): articles 4,5,6 → total = 3"
+        );
+        assert_eq!(
+            2,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(3), false, false, None).await,
+            "Feed 3 (Ars Technica): articles 7,8 → total = 2"
+        );
+        assert_eq!(
+            3,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(4), false, false, None).await,
+            "Feed 4 (MIT Tech Review): articles 9,10,11 → total = 3"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -277,31 +247,25 @@ async fn test_get_counters_by_feed_id() {
 // PHP: test_get_counters_by_feed_id_all
 #[tokio::test]
 async fn test_get_counters_by_feed_id_all() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            assert_eq!(
-                3,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), false, false, None)
-                    .await
-            );
-            assert_eq!(
-                3,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(2), false, false, None)
-                    .await
-            );
-            assert_eq!(
-                2,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(3), false, false, None)
-                    .await
-            );
-            assert_eq!(
-                3,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(4), false, false, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        assert_eq!(
+            3,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), false, false, None).await
+        );
+        assert_eq!(
+            3,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(2), false, false, None).await
+        );
+        assert_eq!(
+            2,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(3), false, false, None).await
+        );
+        assert_eq!(
+            3,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(4), false, false, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -310,31 +274,25 @@ async fn test_get_counters_by_feed_id_all() {
 // PHP: test_get_counters_by_feed_id_unread_only
 #[tokio::test]
 async fn test_get_counters_by_feed_id_unread_only() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            assert_eq!(
-                2,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), false, true, None)
-                    .await
-            );
-            assert_eq!(
-                3,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(2), false, true, None)
-                    .await
-            );
-            assert_eq!(
-                1,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(3), false, true, None)
-                    .await
-            );
-            assert_eq!(
-                2,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(4), false, true, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        assert_eq!(
+            2,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), false, true, None).await
+        );
+        assert_eq!(
+            3,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(2), false, true, None).await
+        );
+        assert_eq!(
+            1,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(3), false, true, None).await
+        );
+        assert_eq!(
+            2,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(4), false, true, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -343,17 +301,15 @@ async fn test_get_counters_by_feed_id_unread_only() {
 // PHP: test_get_counters_nonexistent_feed
 #[tokio::test]
 async fn test_get_counters_nonexistent_feed() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // Feed 999 doesn't exist and has no user entries
-            assert_eq!(
-                0,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(999), false, false, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // Feed 999 doesn't exist and has no user entries
+        assert_eq!(
+            0,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(999), false, false, None)
+                .await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -364,18 +320,15 @@ async fn test_get_counters_nonexistent_feed() {
 // PHP: test_get_counters_category
 #[tokio::test]
 async fn test_get_counters_category() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // Category 1 (Technology): feeds 1,2,3 → articles 1-8
-            // Unread: 1,2,4,5,6,7 = 6
-            assert_eq!(
-                6,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), true, false, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // Category 1 (Technology): feeds 1,2,3 → articles 1-8
+        // Unread: 1,2,4,5,6,7 = 6
+        assert_eq!(
+            6,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), true, false, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -384,17 +337,14 @@ async fn test_get_counters_category() {
 // PHP: test_get_counters_category_all
 #[tokio::test]
 async fn test_get_counters_category_all() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // Category queries always call _get_cat_unread() → returns unread count
-            assert_eq!(
-                6,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), true, false, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // Category queries always call _get_cat_unread() → returns unread count
+        assert_eq!(
+            6,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), true, false, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -403,17 +353,14 @@ async fn test_get_counters_category_all() {
 // PHP: test_get_counters_category_unread_only
 #[tokio::test]
 async fn test_get_counters_category_unread_only() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // is_cat=true always returns unread via _get_cat_unread()
-            assert_eq!(
-                6,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), true, true, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // is_cat=true always returns unread via _get_cat_unread()
+        assert_eq!(
+            6,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), true, true, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -422,25 +369,21 @@ async fn test_get_counters_category_unread_only() {
 // PHP: test_get_counters_category_science
 #[tokio::test]
 async fn test_get_counters_category_science() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // Category 2 (Science & Nature): feed 4 → articles 9,10,11
-            // Unread: 9,10 = 2
-            assert_eq!(
-                2,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(2), true, false, None)
-                    .await
-            );
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // Category 2 (Science & Nature): feed 4 → articles 9,10,11
+        // Unread: 9,10 = 2
+        assert_eq!(
+            2,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(2), true, false, None).await
+        );
 
-            // Total: 3 articles
-            assert_eq!(
-                3,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(2), false, false, None)
-                    .await
-            );
-            Ok(())
-        })
+        // Total: 3 articles
+        assert_eq!(
+            3,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(2), false, false, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -449,17 +392,14 @@ async fn test_get_counters_category_science() {
 // PHP: test_get_counters_category_uncategorized
 #[tokio::test]
 async fn test_get_counters_category_uncategorized() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // Category 0 = uncategorized — all seeded feeds have a category
-            assert_eq!(
-                0,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(0), true, false, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // Category 0 = uncategorized — all seeded feeds have a category
+        assert_eq!(
+            0,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(0), true, false, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -468,17 +408,14 @@ async fn test_get_counters_category_uncategorized() {
 // PHP: test_get_counters_category_special
 #[tokio::test]
 async fn test_get_counters_category_special() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // CATEGORY_SPECIAL (-1) returns 0
-            assert_eq!(
-                0,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-1), true, false, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // CATEGORY_SPECIAL (-1) returns 0
+        assert_eq!(
+            0,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-1), true, false, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -489,25 +426,16 @@ async fn test_get_counters_category_special() {
 // PHP: test_get_counters_tag
 #[tokio::test]
 async fn test_get_counters_tag() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // Tags are stored in ttrss_tags table (not tag_cache).
-            // Seed data only populates tag_cache strings, not ttrss_tags rows.
-            assert_eq!(
-                0,
-                counters::get_counters(
-                    &db,
-                    SESSION_UID,
-                    FeedOrTag::Tag("rust"),
-                    false,
-                    false,
-                    None
-                )
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // Tags are stored in ttrss_tags table (not tag_cache).
+        // Seed data only populates tag_cache strings, not ttrss_tags rows.
+        assert_eq!(
+            0,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Tag("rust"), false, false, None)
                 .await
-            );
-            Ok(())
-        })
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -516,23 +444,21 @@ async fn test_get_counters_tag() {
 // PHP: test_get_counters_tag_nonexistent
 #[tokio::test]
 async fn test_get_counters_tag_nonexistent() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            assert_eq!(
-                0,
-                counters::get_counters(
-                    &db,
-                    SESSION_UID,
-                    FeedOrTag::Tag("nonexistent-tag"),
-                    false,
-                    false,
-                    None
-                )
-                .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        assert_eq!(
+            0,
+            counters::get_counters(
+                &db,
+                SESSION_UID,
+                FeedOrTag::Tag("nonexistent-tag"),
+                false,
+                false,
+                None
+            )
+            .await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -541,17 +467,15 @@ async fn test_get_counters_tag_nonexistent() {
 // PHP: test_get_counters_tag_all
 #[tokio::test]
 async fn test_get_counters_tag_all() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // No tags in ttrss_tags table from seed data
-            assert_eq!(
-                0,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Tag("ai"), false, false, None)
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // No tags in ttrss_tags table from seed data
+        assert_eq!(
+            0,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Tag("ai"), false, false, None)
+                .await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -562,7 +486,7 @@ async fn test_get_counters_tag_all() {
 // PHP: test_get_counters_label_id
 #[tokio::test]
 async fn test_get_counters_label_id() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let db = setup(&url).await;
     // Insert label for uid=1
     let label_id: i32 = sqlx::query_scalar(
@@ -613,7 +537,7 @@ async fn test_get_counters_label_id() {
     // NOTE: the PHP test's cleanup DELETEs are unnecessary — the harness
     // drops the per-test database.
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 // ── Owner UID ───────────────────────────────────────────────────────────────
@@ -621,29 +545,20 @@ async fn test_get_counters_label_id() {
 // PHP: test_get_counters_different_owner
 #[tokio::test]
 async fn test_get_counters_different_owner() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // Feed 1 exists but owner_uid=2 has no user entries
-            assert_eq!(
-                0,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), false, false, Some(2))
-                    .await
-            );
-            assert_eq!(
-                0,
-                counters::get_counters(
-                    &db,
-                    SESSION_UID,
-                    FeedOrTag::Feed(-4),
-                    false,
-                    false,
-                    Some(2)
-                )
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // Feed 1 exists but owner_uid=2 has no user entries
+        assert_eq!(
+            0,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), false, false, Some(2))
                 .await
-            );
-            Ok(())
-        })
+        );
+        assert_eq!(
+            0,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-4), false, false, Some(2))
+                .await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -652,17 +567,15 @@ async fn test_get_counters_different_owner() {
 // PHP: test_get_counters_category_different_owner
 #[tokio::test]
 async fn test_get_counters_category_different_owner() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // Category 1 has no entries for owner_uid=2
-            assert_eq!(
-                0,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), true, false, Some(2))
-                    .await
-            );
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // Category 1 has no entries for owner_uid=2
+        assert_eq!(
+            0,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(1), true, false, Some(2))
+                .await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -673,24 +586,20 @@ async fn test_get_counters_category_different_owner() {
 // PHP: test_get_counters_all_total
 #[tokio::test]
 async fn test_get_counters_all_total() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // FEED_ALL for uid=1 should include all 11 articles
-            assert_eq!(
-                11,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-4), false, false, None)
-                    .await
-            );
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // FEED_ALL for uid=1 should include all 11 articles
+        assert_eq!(
+            11,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-4), false, false, None).await
+        );
 
-            // Unread-only should be 8
-            assert_eq!(
-                8,
-                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-4), false, true, None)
-                    .await
-            );
-            Ok(())
-        })
+        // Unread-only should be 8
+        assert_eq!(
+            8,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(-4), false, true, None).await
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -699,34 +608,26 @@ async fn test_get_counters_all_total() {
 // PHP: test_get_counters_sum_per_feed
 #[tokio::test]
 async fn test_get_counters_sum_per_feed() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            // Sum of individual feed counts should equal FEED_ALL total
-            let mut total = 0;
-            for i in 1..=4i32 {
-                total += counters::get_counters(
-                    &db,
-                    SESSION_UID,
-                    FeedOrTag::Feed(i),
-                    false,
-                    false,
-                    None,
-                )
-                .await;
-            }
-            assert_eq!(11, total);
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // Sum of individual feed counts should equal FEED_ALL total
+        let mut total = 0;
+        for i in 1..=4i32 {
+            total +=
+                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(i), false, false, None)
+                    .await;
+        }
+        assert_eq!(11, total);
 
-            // Unread sum
-            let mut unread_total = 0;
-            for i in 1..=4i32 {
-                unread_total +=
-                    counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(i), false, true, None)
-                        .await;
-            }
-            assert_eq!(8, unread_total);
-            Ok(())
-        })
+        // Unread sum
+        let mut unread_total = 0;
+        for i in 1..=4i32 {
+            unread_total +=
+                counters::get_counters(&db, SESSION_UID, FeedOrTag::Feed(i), false, true, None)
+                    .await;
+        }
+        assert_eq!(8, unread_total);
+        Ok(())
     })
     .await
     .unwrap();
@@ -737,20 +638,18 @@ async fn test_get_counters_sum_per_feed() {
 // PHP: test_counters_get_feeds_returns_array
 #[tokio::test]
 async fn test_counters_get_feeds_returns_array() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let result = counters::get_conditional(
-                &db,
-                SESSION_UID,
-                Some(&[1, 2]),
-                None,
-                std::path::Path::new(ICON_DIR),
-            )
-            .await;
-            assert!(!result.is_empty());
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let result = counters::get_conditional(
+            &db,
+            SESSION_UID,
+            Some(&[1, 2]),
+            None,
+            std::path::Path::new(ICON_DIR),
+        )
+        .await;
+        assert!(!result.is_empty());
+        Ok(())
     })
     .await
     .unwrap();
@@ -759,66 +658,63 @@ async fn test_counters_get_feeds_returns_array() {
 // PHP: test_counters_get_feeds_contains_requested_feeds
 #[tokio::test]
 async fn test_counters_get_feeds_contains_requested_feeds() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let result = counters::get_conditional(
-                &db,
-                SESSION_UID,
-                Some(&[1, 2]),
-                None,
-                std::path::Path::new(ICON_DIR),
-            )
-            .await;
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let result = counters::get_conditional(
+            &db,
+            SESSION_UID,
+            Some(&[1, 2]),
+            None,
+            std::path::Path::new(ICON_DIR),
+        )
+        .await;
 
-            // Filter to only feed entries (see is_feed_entry for the PHP condition)
-            let feed_entries: Vec<&Value> = result.iter().filter(|v| is_feed_entry(v)).collect();
-            assert_eq!(
-                2,
-                feed_entries.len(),
-                "Should contain exactly feeds 1 and 2"
-            );
+        // Filter to only feed entries (see is_feed_entry for the PHP condition)
+        let feed_entries: Vec<&Value> = result.iter().filter(|v| is_feed_entry(v)).collect();
+        assert_eq!(
+            2,
+            feed_entries.len(),
+            "Should contain exactly feeds 1 and 2"
+        );
 
-            // Build lookup by id
-            let by_id: std::collections::HashMap<i64, &serde_json::Map<String, Value>> =
-                feed_entries
-                    .iter()
-                    .map(|v| {
-                        let m = v.as_object().unwrap();
-                        (m.get("id").and_then(Value::as_i64).unwrap(), m)
-                    })
-                    .collect();
+        // Build lookup by id
+        let by_id: std::collections::HashMap<i64, &serde_json::Map<String, Value>> = feed_entries
+            .iter()
+            .map(|v| {
+                let m = v.as_object().unwrap();
+                (m.get("id").and_then(Value::as_i64).unwrap(), m)
+            })
+            .collect();
 
-            // Feed 1 (Hacker News): 2 unread, 1 marked
-            let f1 = by_id[&1];
-            assert_eq!(1, f1.get("id").and_then(Value::as_i64).unwrap());
-            assert_eq!(
-                2,
-                f1.get("counter").and_then(Value::as_i64).unwrap(),
-                "Feed 1 should have 2 unread"
-            );
-            assert_eq!(
-                1,
-                f1.get("markedcounter").and_then(Value::as_i64).unwrap(),
-                "Feed 1 should have 1 starred"
-            );
-            assert_eq!(
-                0,
-                f1.get("publishedcounter").and_then(Value::as_i64).unwrap()
-            );
-            assert!(f1.get("error").is_some());
-            assert!(f1.get("updated").is_some());
+        // Feed 1 (Hacker News): 2 unread, 1 marked
+        let f1 = by_id[&1];
+        assert_eq!(1, f1.get("id").and_then(Value::as_i64).unwrap());
+        assert_eq!(
+            2,
+            f1.get("counter").and_then(Value::as_i64).unwrap(),
+            "Feed 1 should have 2 unread"
+        );
+        assert_eq!(
+            1,
+            f1.get("markedcounter").and_then(Value::as_i64).unwrap(),
+            "Feed 1 should have 1 starred"
+        );
+        assert_eq!(
+            0,
+            f1.get("publishedcounter").and_then(Value::as_i64).unwrap()
+        );
+        assert!(f1.get("error").is_some());
+        assert!(f1.get("updated").is_some());
 
-            // Feed 2 (The Register): 3 unread, 0 marked
-            let f2 = by_id[&2];
-            assert_eq!(
-                3,
-                f2.get("counter").and_then(Value::as_i64).unwrap(),
-                "Feed 2 should have 3 unread"
-            );
-            assert_eq!(0, f2.get("markedcounter").and_then(Value::as_i64).unwrap());
-            Ok(())
-        })
+        // Feed 2 (The Register): 3 unread, 0 marked
+        let f2 = by_id[&2];
+        assert_eq!(
+            3,
+            f2.get("counter").and_then(Value::as_i64).unwrap(),
+            "Feed 2 should have 3 unread"
+        );
+        assert_eq!(0, f2.get("markedcounter").and_then(Value::as_i64).unwrap());
+        Ok(())
     })
     .await
     .unwrap();
@@ -827,33 +723,31 @@ async fn test_counters_get_feeds_contains_requested_feeds() {
 // PHP: test_counters_get_feeds_empty_array
 #[tokio::test]
 async fn test_counters_get_feeds_empty_array() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let result = counters::get_conditional(
-                &db,
-                SESSION_UID,
-                Some(&[]),
-                None,
-                std::path::Path::new(ICON_DIR),
-            )
-            .await;
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let result = counters::get_conditional(
+            &db,
+            SESSION_UID,
+            Some(&[]),
+            None,
+            std::path::Path::new(ICON_DIR),
+        )
+        .await;
 
-            let feed_entries: Vec<&Value> = result
-                .iter()
-                .filter(|v| {
-                    v.as_object()
-                        .and_then(|m| m.get("id"))
-                        .and_then(Value::as_i64)
-                        .is_some_and(|id| id > 0)
-                })
-                .collect();
-            assert!(
-                feed_entries.is_empty(),
-                "Empty feed_ids should yield no feed entries"
-            );
-            Ok(())
-        })
+        let feed_entries: Vec<&Value> = result
+            .iter()
+            .filter(|v| {
+                v.as_object()
+                    .and_then(|m| m.get("id"))
+                    .and_then(Value::as_i64)
+                    .is_some_and(|id| id > 0)
+            })
+            .collect();
+        assert!(
+            feed_entries.is_empty(),
+            "Empty feed_ids should yield no feed entries"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -877,81 +771,79 @@ async fn test_counters_get_feeds_empty_array() {
 // lacks a category; Science & Nature (cat 2) holds none of feeds 1-2.
 #[tokio::test]
 async fn test_counters_get_conditional_feed_ids_category_rows() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let result = counters::get_conditional(
-                &db,
-                SESSION_UID,
-                Some(&[1, 2]),
-                None,
-                std::path::Path::new(ICON_DIR),
-            )
-            .await;
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let result = counters::get_conditional(
+            &db,
+            SESSION_UID,
+            Some(&[1, 2]),
+            None,
+            std::path::Path::new(ICON_DIR),
+        )
+        .await;
 
-            let cat_entries: Vec<&Value> = result
-                .iter()
-                .filter(|v| {
-                    v.as_object()
-                        .and_then(|m| m.get("kind"))
-                        .is_some_and(|k| k.as_str() == Some("cat"))
-                })
-                .collect();
+        let cat_entries: Vec<&Value> = result
+            .iter()
+            .filter(|v| {
+                v.as_object()
+                    .and_then(|m| m.get("kind"))
+                    .is_some_and(|k| k.as_str() == Some("cat"))
+            })
+            .collect();
 
-            let by_id: std::collections::HashMap<i64, &Value> = cat_entries
-                .iter()
-                .map(|v| {
-                    let m = v.as_object().unwrap();
-                    (m.get("id").and_then(Value::as_i64).unwrap(), *v)
-                })
-                .collect();
+        let by_id: std::collections::HashMap<i64, &Value> = cat_entries
+            .iter()
+            .map(|v| {
+                let m = v.as_object().unwrap();
+                (m.get("id").and_then(Value::as_i64).unwrap(), *v)
+            })
+            .collect();
 
-            // Exactly the Labels entry, Technology, and uncategorized.
-            assert_eq!(
-                3,
-                cat_entries.len(),
-                "expected labels + Technology + uncategorized, got: {cat_entries:?}"
-            );
-            assert!(
-                by_id.contains_key(&(ttrss::cats::CAT_LABELS as i64)),
-                "Labels category entry missing: {result:?}"
-            );
+        // Exactly the Labels entry, Technology, and uncategorized.
+        assert_eq!(
+            3,
+            cat_entries.len(),
+            "expected labels + Technology + uncategorized, got: {cat_entries:?}"
+        );
+        assert!(
+            by_id.contains_key(&(ttrss::cats::CAT_LABELS as i64)),
+            "Labels category entry missing: {result:?}"
+        );
 
-            // Technology (cat 1) holds feeds 1-3: 6 unread, 2 marked, 0 published.
-            let tech = by_id[&1];
-            assert_eq!(
-                6,
-                tech.get("counter").and_then(Value::as_i64).unwrap(),
-                "Technology unread: {tech:?}"
-            );
-            assert_eq!(
-                2,
-                tech.get("markedcounter").and_then(Value::as_i64).unwrap(),
-                "Technology marked: {tech:?}"
-            );
-            assert_eq!(
-                0,
-                tech.get("publishedcounter")
-                    .and_then(Value::as_i64)
-                    .unwrap(),
-                "Technology published: {tech:?}"
-            );
+        // Technology (cat 1) holds feeds 1-3: 6 unread, 2 marked, 0 published.
+        let tech = by_id[&1];
+        assert_eq!(
+            6,
+            tech.get("counter").and_then(Value::as_i64).unwrap(),
+            "Technology unread: {tech:?}"
+        );
+        assert_eq!(
+            2,
+            tech.get("markedcounter").and_then(Value::as_i64).unwrap(),
+            "Technology marked: {tech:?}"
+        );
+        assert_eq!(
+            0,
+            tech.get("publishedcounter")
+                .and_then(Value::as_i64)
+                .unwrap(),
+            "Technology published: {tech:?}"
+        );
 
-            // Uncategorized: no seeded feed lacks a category.
-            assert_eq!(
-                0,
-                by_id[&0].get("counter").and_then(Value::as_i64).unwrap(),
-                "uncategorized: {:?}",
-                by_id[&0]
-            );
+        // Uncategorized: no seeded feed lacks a category.
+        assert_eq!(
+            0,
+            by_id[&0].get("counter").and_then(Value::as_i64).unwrap(),
+            "uncategorized: {:?}",
+            by_id[&0]
+        );
 
-            // Science & Nature (cat 2) holds none of the requested feeds → absent.
-            assert!(
-                !by_id.contains_key(&2),
-                "cat 2 must not appear for feeds [1, 2]: {cat_entries:?}"
-            );
-            Ok(())
-        })
+        // Science & Nature (cat 2) holds none of the requested feeds → absent.
+        assert!(
+            !by_id.contains_key(&2),
+            "cat 2 must not appear for feeds [1, 2]: {cat_entries:?}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -961,13 +853,11 @@ async fn test_counters_get_conditional_feed_ids_category_rows() {
 // PHP: test_counters_get_all_returns_array
 #[tokio::test]
 async fn test_counters_get_all_returns_array() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let result = counters::get_all(&db, SESSION_UID, std::path::Path::new(ICON_DIR)).await;
-            assert!(!result.is_empty());
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let result = counters::get_all(&db, SESSION_UID, std::path::Path::new(ICON_DIR)).await;
+        assert!(!result.is_empty());
+        Ok(())
     })
     .await
     .unwrap();
@@ -976,24 +866,22 @@ async fn test_counters_get_all_returns_array() {
 // PHP: test_counters_get_all_contains_global_unread
 #[tokio::test]
 async fn test_counters_get_all_contains_global_unread() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let result = counters::get_all(&db, SESSION_UID, std::path::Path::new(ICON_DIR)).await;
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let result = counters::get_all(&db, SESSION_UID, std::path::Path::new(ICON_DIR)).await;
 
-            let global: Vec<&Value> = result
-                .iter()
-                .filter(|v| {
-                    v.as_object()
-                        .and_then(|m| m.get("id"))
-                        .is_some_and(|id| id.as_str() == Some("global-unread"))
-                })
-                .collect();
-            assert_eq!(1, global.len());
-            let m = global[0].as_object().unwrap();
-            assert!(m.get("counter").and_then(Value::as_i64).unwrap() >= 0);
-            Ok(())
-        })
+        let global: Vec<&Value> = result
+            .iter()
+            .filter(|v| {
+                v.as_object()
+                    .and_then(|m| m.get("id"))
+                    .is_some_and(|id| id.as_str() == Some("global-unread"))
+            })
+            .collect();
+        assert_eq!(1, global.len());
+        let m = global[0].as_object().unwrap();
+        assert!(m.get("counter").and_then(Value::as_i64).unwrap() >= 0);
+        Ok(())
     })
     .await
     .unwrap();
@@ -1002,32 +890,30 @@ async fn test_counters_get_all_contains_global_unread() {
 // PHP: test_counters_get_all_contains_virtual_feeds
 #[tokio::test]
 async fn test_counters_get_all_contains_virtual_feeds() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let result = counters::get_all(&db, SESSION_UID, std::path::Path::new(ICON_DIR)).await;
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let result = counters::get_all(&db, SESSION_UID, std::path::Path::new(ICON_DIR)).await;
 
-            // Feeds::{FEED_ARCHIVED, FEED_STARRED, FEED_PUBLISHED, FEED_FRESH, FEED_ALL}
-            let virtual_ids = [0, -1, -2, -3, -4];
-            let virtual_entries: Vec<&Value> = result
-                .iter()
-                .filter(|v| {
-                    v.as_object()
-                        .and_then(|m| m.get("id"))
-                        .and_then(Value::as_i64)
-                        .is_some_and(|id| virtual_ids.contains(&id))
-                })
-                .collect();
-            assert!(
-                virtual_entries.len() >= 5,
-                "Should contain at least 5 virtual feed entries"
-            );
+        // Feeds::{FEED_ARCHIVED, FEED_STARRED, FEED_PUBLISHED, FEED_FRESH, FEED_ALL}
+        let virtual_ids = [0, -1, -2, -3, -4];
+        let virtual_entries: Vec<&Value> = result
+            .iter()
+            .filter(|v| {
+                v.as_object()
+                    .and_then(|m| m.get("id"))
+                    .and_then(Value::as_i64)
+                    .is_some_and(|id| virtual_ids.contains(&id))
+            })
+            .collect();
+        assert!(
+            virtual_entries.len() >= 5,
+            "Should contain at least 5 virtual feed entries"
+        );
 
-            for entry in &virtual_entries {
-                assert!(entry.as_object().unwrap().get("counter").is_some());
-            }
-            Ok(())
-        })
+        for entry in &virtual_entries {
+            assert!(entry.as_object().unwrap().get("counter").is_some());
+        }
+        Ok(())
     })
     .await
     .unwrap();
@@ -1036,23 +922,21 @@ async fn test_counters_get_all_contains_virtual_feeds() {
 // PHP: test_counters_get_all_contains_category_entries
 #[tokio::test]
 async fn test_counters_get_all_contains_category_entries() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let result = counters::get_all(&db, SESSION_UID, std::path::Path::new(ICON_DIR)).await;
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let result = counters::get_all(&db, SESSION_UID, std::path::Path::new(ICON_DIR)).await;
 
-            let cat_entries: Vec<&Value> = result
-                .iter()
-                .filter(|v| {
-                    v.as_object()
-                        .and_then(|m| m.get("kind"))
-                        .is_some_and(|k| k.as_str() == Some("cat"))
-                })
-                .collect();
-            // At least the Labels category + the 2 seed categories
-            assert!(!cat_entries.is_empty());
-            Ok(())
-        })
+        let cat_entries: Vec<&Value> = result
+            .iter()
+            .filter(|v| {
+                v.as_object()
+                    .and_then(|m| m.get("kind"))
+                    .is_some_and(|k| k.as_str() == Some("cat"))
+            })
+            .collect();
+        // At least the Labels category + the 2 seed categories
+        assert!(!cat_entries.is_empty());
+        Ok(())
     })
     .await
     .unwrap();
@@ -1061,16 +945,14 @@ async fn test_counters_get_all_contains_category_entries() {
 // PHP: test_counters_get_all_contains_label_entries
 #[tokio::test]
 async fn test_counters_get_all_contains_label_entries() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let result = counters::get_all(&db, SESSION_UID, std::path::Path::new(ICON_DIR)).await;
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let result = counters::get_all(&db, SESSION_UID, std::path::Path::new(ICON_DIR)).await;
 
-            let label_entries: Vec<&Value> = result.iter().filter(|v| is_label_entry(v)).collect();
-            // Seed data has 2 labels (test-label-1, test-label-2)
-            assert_eq!(2, label_entries.len(), "Should contain seed label entries");
-            Ok(())
-        })
+        let label_entries: Vec<&Value> = result.iter().filter(|v| is_label_entry(v)).collect();
+        // Seed data has 2 labels (test-label-1, test-label-2)
+        assert_eq!(2, label_entries.len(), "Should contain seed label entries");
+        Ok(())
     })
     .await
     .unwrap();
@@ -1081,13 +963,11 @@ async fn test_counters_get_all_contains_label_entries() {
 // PHP: test_counters_get_labels_returns_array
 #[tokio::test]
 async fn test_counters_get_labels_returns_array() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let result = counters::get_labels(&db, SESSION_UID, None).await;
-            assert!(!result.is_empty());
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let result = counters::get_labels(&db, SESSION_UID, None).await;
+        assert!(!result.is_empty());
+        Ok(())
     })
     .await
     .unwrap();
@@ -1096,28 +976,26 @@ async fn test_counters_get_labels_returns_array() {
 // PHP: test_counters_get_labels_with_ids
 #[tokio::test]
 async fn test_counters_get_labels_with_ids() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let label_ids = seed_label_ids(&db).await;
-            assert!(!label_ids.is_empty());
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let label_ids = seed_label_ids(&db).await;
+        assert!(!label_ids.is_empty());
 
-            let result = counters::get_labels(&db, SESSION_UID, Some(&label_ids)).await;
-            assert_eq!(
-                label_ids.len(),
-                result.len(),
-                "Should return entries for the requested labels"
-            );
+        let result = counters::get_labels(&db, SESSION_UID, Some(&label_ids)).await;
+        assert_eq!(
+            label_ids.len(),
+            result.len(),
+            "Should return entries for the requested labels"
+        );
 
-            for entry in &result {
-                let m = entry.as_object().unwrap();
-                assert!(m.get("id").is_some());
-                assert!(m.get("counter").is_some());
-                assert!(m.get("auxcounter").is_some());
-                assert!(m.get("description").is_some());
-            }
-            Ok(())
-        })
+        for entry in &result {
+            let m = entry.as_object().unwrap();
+            assert!(m.get("id").is_some());
+            assert!(m.get("counter").is_some());
+            assert!(m.get("auxcounter").is_some());
+            assert!(m.get("description").is_some());
+        }
+        Ok(())
     })
     .await
     .unwrap();
@@ -1126,13 +1004,11 @@ async fn test_counters_get_labels_with_ids() {
 // PHP: test_counters_get_labels_empty_array
 #[tokio::test]
 async fn test_counters_get_labels_empty_array() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let result = counters::get_labels(&db, SESSION_UID, Some(&[])).await;
-            assert!(result.is_empty());
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let result = counters::get_labels(&db, SESSION_UID, Some(&[])).await;
+        assert!(result.is_empty());
+        Ok(())
     })
     .await
     .unwrap();
@@ -1141,13 +1017,11 @@ async fn test_counters_get_labels_empty_array() {
 // PHP: test_counters_get_labels_nonexistent_ids
 #[tokio::test]
 async fn test_counters_get_labels_nonexistent_ids() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let result = counters::get_labels(&db, SESSION_UID, Some(&[99999, 99998])).await;
-            assert!(result.is_empty());
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let result = counters::get_labels(&db, SESSION_UID, Some(&[99999, 99998])).await;
+        assert!(result.is_empty());
+        Ok(())
     })
     .await
     .unwrap();
@@ -1158,25 +1032,23 @@ async fn test_counters_get_labels_nonexistent_ids() {
 // PHP: test_counters_get_conditional_with_label_ids
 #[tokio::test]
 async fn test_counters_get_conditional_with_label_ids() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let label_ids = seed_label_ids(&db).await;
-            assert!(!label_ids.is_empty());
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let label_ids = seed_label_ids(&db).await;
+        assert!(!label_ids.is_empty());
 
-            let result = counters::get_conditional(
-                &db,
-                SESSION_UID,
-                None,
-                Some(&label_ids),
-                std::path::Path::new(ICON_DIR),
-            )
-            .await;
+        let result = counters::get_conditional(
+            &db,
+            SESSION_UID,
+            None,
+            Some(&label_ids),
+            std::path::Path::new(ICON_DIR),
+        )
+        .await;
 
-            let label_entries: Vec<&Value> = result.iter().filter(|v| is_label_entry(v)).collect();
-            assert_eq!(label_ids.len(), label_entries.len());
-            Ok(())
-        })
+        let label_entries: Vec<&Value> = result.iter().filter(|v| is_label_entry(v)).collect();
+        assert_eq!(label_ids.len(), label_entries.len());
+        Ok(())
     })
     .await
     .unwrap();
@@ -1185,34 +1057,32 @@ async fn test_counters_get_conditional_with_label_ids() {
 // PHP: test_counters_get_conditional_with_both_feed_and_label_ids
 #[tokio::test]
 async fn test_counters_get_conditional_with_both_feed_and_label_ids() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let label_ids = seed_label_ids(&db).await;
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let label_ids = seed_label_ids(&db).await;
 
-            let result = counters::get_conditional(
-                &db,
-                SESSION_UID,
-                Some(&[1, 2]),
-                Some(&label_ids),
-                std::path::Path::new(ICON_DIR),
-            )
-            .await;
+        let result = counters::get_conditional(
+            &db,
+            SESSION_UID,
+            Some(&[1, 2]),
+            Some(&label_ids),
+            std::path::Path::new(ICON_DIR),
+        )
+        .await;
 
-            let feed_entries: Vec<&Value> = result.iter().filter(|v| is_feed_entry(v)).collect();
-            let label_entries: Vec<&Value> = result.iter().filter(|v| is_label_entry(v)).collect();
+        let feed_entries: Vec<&Value> = result.iter().filter(|v| is_feed_entry(v)).collect();
+        let label_entries: Vec<&Value> = result.iter().filter(|v| is_label_entry(v)).collect();
 
-            assert!(
-                feed_entries.len() >= 2,
-                "Should contain at least 2 requested feed entries"
-            );
-            assert_eq!(
-                label_ids.len(),
-                label_entries.len(),
-                "Should contain label entries"
-            );
-            Ok(())
-        })
+        assert!(
+            feed_entries.len() >= 2,
+            "Should contain at least 2 requested feed entries"
+        );
+        assert_eq!(
+            label_ids.len(),
+            label_entries.len(),
+            "Should contain label entries"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -1272,44 +1142,42 @@ fn cat_entries(counters: &[Value]) -> Vec<&Value> {
 // string `seq` echoed as an int.
 #[tokio::test]
 async fn test_get_all_counters_handler_feed_ids_array() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sess) = setup_state(&url).await;
-            let mut extra = Map::new();
-            extra.insert("seq".into(), json!("7"));
-            extra.insert("feed_id_count".into(), json!(2));
-            extra.insert("feed_ids".into(), json!(["1", "2"]));
-            let v = counters::get_all_counters(&state, &sess, &extra).await;
+    with_test_db(|url| async move {
+        let (state, sess) = setup_state(&url).await;
+        let mut extra = Map::new();
+        extra.insert("seq".into(), json!("7"));
+        extra.insert("feed_id_count".into(), json!(2));
+        extra.insert("feed_ids".into(), json!(["1", "2"]));
+        let v = counters::get_all_counters(&state, &sess, &extra).await;
 
-            assert_eq!(v["seq"], json!(7), "seq: (int) cast of the string '7'");
-            let c = v["counters"].as_array().expect("counters array");
+        assert_eq!(v["seq"], json!(7), "seq: (int) cast of the string '7'");
+        let c = v["counters"].as_array().expect("counters array");
 
-            assert_eq!(vec![1, 2], feed_ids_in(c), "only the requested feeds");
-            let f1 = c.iter().find(|v| v["id"] == json!(1)).unwrap();
-            assert_eq!(f1["counter"], json!(2), "feed 1 unread");
-            assert_eq!(f1["markedcounter"], json!(1), "feed 1 marked");
-            let f2 = c.iter().find(|v| v["id"] == json!(2)).unwrap();
-            assert_eq!(f2["counter"], json!(3), "feed 2 unread");
+        assert_eq!(vec![1, 2], feed_ids_in(c), "only the requested feeds");
+        let f1 = c.iter().find(|v| v["id"] == json!(1)).unwrap();
+        assert_eq!(f1["counter"], json!(2), "feed 1 unread");
+        assert_eq!(f1["markedcounter"], json!(1), "feed 1 marked");
+        let f2 = c.iter().find(|v| v["id"] == json!(2)).unwrap();
+        assert_eq!(f2["counter"], json!(3), "feed 2 unread");
 
-            // Categories of feeds 1-2: Labels + Technology (feeds 1-3: 6 unread) +
-            // uncategorized (0) — not Science & Nature (feed 4).
-            let cats = cat_entries(c);
-            let mut cat_ids: Vec<i32> = cats
-                .iter()
-                .map(|v| v["id"].as_i64().unwrap() as i32)
-                .collect();
-            cat_ids.sort_unstable();
-            assert_eq!(
-                vec![ttrss::cats::CAT_LABELS, 0, 1],
-                cat_ids,
-                "cat entries: {cats:?}"
-            );
+        // Categories of feeds 1-2: Labels + Technology (feeds 1-3: 6 unread) +
+        // uncategorized (0) — not Science & Nature (feed 4).
+        let cats = cat_entries(c);
+        let mut cat_ids: Vec<i32> = cats
+            .iter()
+            .map(|v| v["id"].as_i64().unwrap() as i32)
+            .collect();
+        cat_ids.sort_unstable();
+        assert_eq!(
+            vec![ttrss::cats::CAT_LABELS, 0, 1],
+            cat_ids,
+            "cat entries: {cats:?}"
+        );
 
-            // No label_ids param → PHP `get_labels(null)` → all seeded labels.
-            let labels: Vec<&Value> = c.iter().filter(|v| is_label_entry(v)).collect();
-            assert_eq!(2, labels.len(), "all seeded labels: {c:?}");
-            Ok(())
-        })
+        // No label_ids param → PHP `get_labels(null)` → all seeded labels.
+        let labels: Vec<&Value> = c.iter().filter(|v| is_label_entry(v)).collect();
+        assert_eq!(2, labels.len(), "all seeded labels: {c:?}");
+        Ok(())
     })
     .await
     .unwrap();
@@ -1319,28 +1187,26 @@ async fn test_get_all_counters_handler_feed_ids_array() {
 // — every feed, every category, numeric `seq` echoed as-is.
 #[tokio::test]
 async fn test_get_all_counters_handler_no_counts_returns_all() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sess) = setup_state(&url).await;
-            let mut extra = Map::new();
-            extra.insert("seq".into(), json!(3));
-            let v = counters::get_all_counters(&state, &sess, &extra).await;
+    with_test_db(|url| async move {
+        let (state, sess) = setup_state(&url).await;
+        let mut extra = Map::new();
+        extra.insert("seq".into(), json!(3));
+        let v = counters::get_all_counters(&state, &sess, &extra).await;
 
-            assert_eq!(v["seq"], json!(3));
-            let c = v["counters"].as_array().expect("counters array");
-            assert_eq!(vec![1, 2, 3, 4], feed_ids_in(c), "all seeded feeds");
-            let mut cat_ids: Vec<i32> = cat_entries(c)
-                .iter()
-                .map(|v| v["id"].as_i64().unwrap() as i32)
-                .collect();
-            cat_ids.sort_unstable();
-            assert_eq!(
-                vec![ttrss::cats::CAT_LABELS, 0, 1, 2],
-                cat_ids,
-                "all categories + uncategorized + labels"
-            );
-            Ok(())
-        })
+        assert_eq!(v["seq"], json!(3));
+        let c = v["counters"].as_array().expect("counters array");
+        assert_eq!(vec![1, 2, 3, 4], feed_ids_in(c), "all seeded feeds");
+        let mut cat_ids: Vec<i32> = cat_entries(c)
+            .iter()
+            .map(|v| v["id"].as_i64().unwrap() as i32)
+            .collect();
+        cat_ids.sort_unstable();
+        assert_eq!(
+            vec![ttrss::cats::CAT_LABELS, 0, 1, 2],
+            cat_ids,
+            "all categories + uncategorized + labels"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -1350,22 +1216,20 @@ async fn test_get_all_counters_handler_no_counts_returns_all() {
 // (PHP: `$feed_id_count == -1 ? null : _param_to_int_array(...)`).
 #[tokio::test]
 async fn test_get_all_counters_handler_feed_id_count_minus_one() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sess) = setup_state(&url).await;
-            let mut extra = Map::new();
-            extra.insert("feed_id_count".into(), json!(-1));
-            extra.insert("feed_ids".into(), json!(["1", "2"]));
-            let v = counters::get_all_counters(&state, &sess, &extra).await;
+    with_test_db(|url| async move {
+        let (state, sess) = setup_state(&url).await;
+        let mut extra = Map::new();
+        extra.insert("feed_id_count".into(), json!(-1));
+        extra.insert("feed_ids".into(), json!(["1", "2"]));
+        let v = counters::get_all_counters(&state, &sess, &extra).await;
 
-            let c = v["counters"].as_array().expect("counters array");
-            assert_eq!(
-                vec![1, 2, 3, 4],
-                feed_ids_in(c),
-                "count -1 → null → all feeds"
-            );
-            Ok(())
-        })
+        let c = v["counters"].as_array().expect("counters array");
+        assert_eq!(
+            vec![1, 2, 3, 4],
+            feed_ids_in(c),
+            "count -1 → null → all feeds"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -1375,40 +1239,38 @@ async fn test_get_all_counters_handler_feed_id_count_minus_one() {
 // feed ids were supplied (PHP: `is_array($feed_ids) && !Prefs::get(...)`).
 #[tokio::test]
 async fn test_get_all_counters_handler_disable_conditional() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sess) = setup_state(&url).await;
-            sqlx::query(
-                "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
+    with_test_db(|url| async move {
+        let (state, sess) = setup_state(&url).await;
+        sqlx::query(
+            "INSERT INTO ttrss_user_prefs2 (owner_uid, pref_name, profile, value)
          VALUES (1, 'DISABLE_CONDITIONAL_COUNTERS', NULL, '1')",
-            )
-            .execute(state.db.pool())
-            .await
-            .expect("set DISABLE_CONDITIONAL_COUNTERS");
+        )
+        .execute(state.db.pool())
+        .await
+        .expect("set DISABLE_CONDITIONAL_COUNTERS");
 
-            let mut extra = Map::new();
-            extra.insert("feed_id_count".into(), json!(2));
-            extra.insert("feed_ids".into(), json!(["1", "2"]));
-            let v = counters::get_all_counters(&state, &sess, &extra).await;
+        let mut extra = Map::new();
+        extra.insert("feed_id_count".into(), json!(2));
+        extra.insert("feed_ids".into(), json!(["1", "2"]));
+        let v = counters::get_all_counters(&state, &sess, &extra).await;
 
-            let c = v["counters"].as_array().expect("counters array");
-            assert_eq!(
-                vec![1, 2, 3, 4],
-                feed_ids_in(c),
-                "pref gate → get_all() ignores the feed filter"
-            );
-            let mut cat_ids: Vec<i32> = cat_entries(c)
-                .iter()
-                .map(|v| v["id"].as_i64().unwrap() as i32)
-                .collect();
-            cat_ids.sort_unstable();
-            assert_eq!(
-                vec![ttrss::cats::CAT_LABELS, 0, 1, 2],
-                cat_ids,
-                "get_all() → all categories"
-            );
-            Ok(())
-        })
+        let c = v["counters"].as_array().expect("counters array");
+        assert_eq!(
+            vec![1, 2, 3, 4],
+            feed_ids_in(c),
+            "pref gate → get_all() ignores the feed filter"
+        );
+        let mut cat_ids: Vec<i32> = cat_entries(c)
+            .iter()
+            .map(|v| v["id"].as_i64().unwrap() as i32)
+            .collect();
+        cat_ids.sort_unstable();
+        assert_eq!(
+            vec![ttrss::cats::CAT_LABELS, 0, 1, 2],
+            cat_ids,
+            "get_all() → all categories"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -1418,25 +1280,23 @@ async fn test_get_all_counters_handler_disable_conditional() {
 // entries (PHP `get_conditional($feed_ids, $label_ids)` → `get_labels($label_ids)`).
 #[tokio::test]
 async fn test_get_all_counters_handler_label_ids_subset() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let (state, sess) = setup_state(&url).await;
-            let mut extra = Map::new();
-            extra.insert("feed_id_count".into(), json!(2));
-            extra.insert("feed_ids".into(), json!(["1", "2"]));
-            extra.insert("label_id_count".into(), json!(1));
-            extra.insert("label_ids".into(), json!("1"));
-            let v = counters::get_all_counters(&state, &sess, &extra).await;
+    with_test_db(|url| async move {
+        let (state, sess) = setup_state(&url).await;
+        let mut extra = Map::new();
+        extra.insert("feed_id_count".into(), json!(2));
+        extra.insert("feed_ids".into(), json!(["1", "2"]));
+        extra.insert("label_id_count".into(), json!(1));
+        extra.insert("label_ids".into(), json!("1"));
+        let v = counters::get_all_counters(&state, &sess, &extra).await;
 
-            let c = v["counters"].as_array().expect("counters array");
-            let labels: Vec<&Value> = c.iter().filter(|v| is_label_entry(v)).collect();
-            assert_eq!(1, labels.len(), "only the requested label: {c:?}");
-            assert_eq!(
-                ttrss::labels::label_to_feed_id(1),
-                labels[0]["id"].as_i64().unwrap() as i32
-            );
-            Ok(())
-        })
+        let c = v["counters"].as_array().expect("counters array");
+        let labels: Vec<&Value> = c.iter().filter(|v| is_label_entry(v)).collect();
+        assert_eq!(1, labels.len(), "only the requested label: {c:?}");
+        assert_eq!(
+            ttrss::labels::label_to_feed_id(1),
+            labels[0]["id"].as_i64().unwrap() as i32
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -1447,41 +1307,39 @@ async fn test_get_all_counters_handler_label_ids_subset() {
 /// a feed-scoped poll omits it.
 #[tokio::test]
 async fn test_all_counters_piggybacks_runtime_info_on_full_poll_only() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db = setup(&url).await;
-            let state = AppState::new(common::test_config(), db);
-            let mut data = Session::new();
-            data.set("uid", PValue::Int(1));
-            data.set(
-                "pwd_hash",
-                PValue::Bytes(common::ADMIN_PWD_HASH.as_bytes().to_vec()),
-            );
-            data.set("access_level", PValue::Int(10));
-            let sess = Sess::new("test-sid".to_string());
-            sess.replace("test-sid".to_string(), data);
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let state = AppState::new(common::test_config(), db);
+        let mut data = Session::new();
+        data.set("uid", PValue::Int(1));
+        data.set(
+            "pwd_hash",
+            PValue::Bytes(common::ADMIN_PWD_HASH.as_bytes().to_vec()),
+        );
+        data.set("access_level", PValue::Int(10));
+        let sess = Sess::new("test-sid".to_string());
+        sess.replace("test-sid".to_string(), data);
 
-            // Full poll (no feed ids) → `runtime-info` present.
-            let full = counters::get_all_counters(&state, &sess, &Map::new()).await;
-            assert!(full.get("counters").is_some());
-            let ri = full
-                .get("runtime-info")
-                .expect("full poll must carry runtime-info");
-            assert!(ri.get("num_feeds").is_some());
-            assert!(ri.get("max_feed_id").is_some());
+        // Full poll (no feed ids) → `runtime-info` present.
+        let full = counters::get_all_counters(&state, &sess, &Map::new()).await;
+        assert!(full.get("counters").is_some());
+        let ri = full
+            .get("runtime-info")
+            .expect("full poll must carry runtime-info");
+        assert!(ri.get("num_feeds").is_some());
+        assert!(ri.get("max_feed_id").is_some());
 
-            // Feed-scoped poll → no `runtime-info`.
-            let mut extra = Map::new();
-            extra.insert("feed_id_count".to_string(), json!(1));
-            extra.insert("feed_ids".to_string(), json!([1]));
-            let scoped = counters::get_all_counters(&state, &sess, &extra).await;
-            assert!(scoped.get("counters").is_some());
-            assert!(
-                scoped.get("runtime-info").is_none(),
-                "feed-scoped poll must omit runtime-info"
-            );
-            Ok(())
-        })
+        // Feed-scoped poll → no `runtime-info`.
+        let mut extra = Map::new();
+        extra.insert("feed_id_count".to_string(), json!(1));
+        extra.insert("feed_ids".to_string(), json!([1]));
+        let scoped = counters::get_all_counters(&state, &sess, &extra).await;
+        assert!(scoped.get("counters").is_some());
+        assert!(
+            scoped.get("runtime-info").is_none(),
+            "feed-scoped poll must omit runtime-info"
+        );
+        Ok(())
     })
     .await
     .unwrap();

@@ -104,32 +104,30 @@ async fn expect_profiles(state: &AppState, v: &serde_json::Value, login: &str) {
 
 #[tokio::test]
 async fn test_getprofiles_form_post_populates_dropdown() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            // Inserted out of order; the response must be title-ascending.
-            add_user_with_profiles(&state, "httpprofile", &["Work", "Home"]).await;
-            let app = app(state.clone());
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        // Inserted out of order; the response must be title-ascending.
+        add_user_with_profiles(&state, "httpprofile", &["Work", "Home"]).await;
+        let app = app(state.clone());
 
-            let resp = app
-                .oneshot(post_form("op=getprofiles&login=httpprofile"))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK, "form POST must be 200");
-            // The PHP session nocache limiter stamps every response (the
-            // request carried no session cookie): no shared cache may store
-            // an anonymous response and replay it to the next visitor.
-            assert_eq!(
-                resp.headers()
-                    .get("cache-control")
-                    .and_then(|v| v.to_str().ok()),
-                Some("no-store, no-cache, must-revalidate"),
-                "anonymous responses carry the nocache limiter headers"
-            );
-            let v = body_json(resp).await;
-            expect_profiles(&state, &v, "httpprofile").await;
-            Ok(())
-        })
+        let resp = app
+            .oneshot(post_form("op=getprofiles&login=httpprofile"))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK, "form POST must be 200");
+        // The PHP session nocache limiter stamps every response (the
+        // request carried no session cookie): no shared cache may store
+        // an anonymous response and replay it to the next visitor.
+        assert_eq!(
+            resp.headers()
+                .get("cache-control")
+                .and_then(|v| v.to_str().ok()),
+            Some("no-store, no-cache, must-revalidate"),
+            "anonymous responses carry the nocache limiter headers"
+        );
+        let v = body_json(resp).await;
+        expect_profiles(&state, &v, "httpprofile").await;
+        Ok(())
     })
     .await
     .unwrap();
@@ -137,23 +135,21 @@ async fn test_getprofiles_form_post_populates_dropdown() {
 
 #[tokio::test]
 async fn test_getprofiles_query_string_still_works() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            add_user_with_profiles(&state, "queryprofile", &["Solo"]).await;
-            let app = app(state.clone());
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        add_user_with_profiles(&state, "queryprofile", &["Solo"]).await;
+        let app = app(state.clone());
 
-            let req = Request::builder()
-                .method(Method::GET)
-                .uri("/tt-rss/public.php?op=getprofiles&login=queryprofile")
-                .body(Body::empty())
-                .expect("request");
-            let resp = app.oneshot(req).await.expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            let v = body_json(resp).await;
-            expect_profiles(&state, &v, "queryprofile").await;
-            Ok(())
-        })
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/tt-rss/public.php?op=getprofiles&login=queryprofile")
+            .body(Body::empty())
+            .expect("request");
+        let resp = app.oneshot(req).await.expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let v = body_json(resp).await;
+        expect_profiles(&state, &v, "queryprofile").await;
+        Ok(())
     })
     .await
     .unwrap();
@@ -161,22 +157,20 @@ async fn test_getprofiles_query_string_still_works() {
 
 #[tokio::test]
 async fn test_getprofiles_form_post_missing_login_returns_empty() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            let app = app(state);
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        let app = app(state);
 
-            // `$_REQUEST["login"]` unset in either layer -> PHP `if ($login)` is
-            // false -> `[]` (the dropdown keeps its placeholder; the JS only fires
-            // with a non-empty value anyway).
-            let resp = app
-                .oneshot(post_form("op=getprofiles&login="))
-                .await
-                .expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            assert_eq!(body_json(resp).await, serde_json::json!([]));
-            Ok(())
-        })
+        // `$_REQUEST["login"]` unset in either layer -> PHP `if ($login)` is
+        // false -> `[]` (the dropdown keeps its placeholder; the JS only fires
+        // with a non-empty value anyway).
+        let resp = app
+            .oneshot(post_form("op=getprofiles&login="))
+            .await
+            .expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(body_json(resp).await, serde_json::json!([]));
+        Ok(())
     })
     .await
     .unwrap();
@@ -261,24 +255,22 @@ async fn expect_api_login_envelope(resp: axum::response::Response) {
 
 #[tokio::test]
 async fn test_api_login_via_directory_url() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            add_user_with_api_password(&state).await;
-            let app = app(state);
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        add_user_with_api_password(&state).await;
+        let app = app(state);
 
-            // `ApiCommon.performRequest`: `<ttrss_url>/api/` (trailing slash, no
-            // index.php) — the client's actual endpoint.
-            let resp = app
-                .oneshot(post_json_api(
-                    "/tt-rss/api/",
-                    r#"{"op":"login","user":"apilogin","password":"apipass"}"#,
-                ))
-                .await
-                .expect("response");
-            expect_api_login_envelope(resp).await;
-            Ok(())
-        })
+        // `ApiCommon.performRequest`: `<ttrss_url>/api/` (trailing slash, no
+        // index.php) — the client's actual endpoint.
+        let resp = app
+            .oneshot(post_json_api(
+                "/tt-rss/api/",
+                r#"{"op":"login","user":"apilogin","password":"apipass"}"#,
+            ))
+            .await
+            .expect("response");
+        expect_api_login_envelope(resp).await;
+        Ok(())
     })
     .await
     .unwrap();
@@ -286,23 +278,21 @@ async fn test_api_login_via_directory_url() {
 
 #[tokio::test]
 async fn test_api_login_via_bare_path() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            add_user_with_api_password(&state).await;
-            let app = app(state);
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        add_user_with_api_password(&state).await;
+        let app = app(state);
 
-            // The slash-less form: served directly (no Apache 301).
-            let resp = app
-                .oneshot(post_json_api(
-                    "/tt-rss/api",
-                    r#"{"op":"login","user":"apilogin","password":"apipass"}"#,
-                ))
-                .await
-                .expect("response");
-            expect_api_login_envelope(resp).await;
-            Ok(())
-        })
+        // The slash-less form: served directly (no Apache 301).
+        let resp = app
+            .oneshot(post_json_api(
+                "/tt-rss/api",
+                r#"{"op":"login","user":"apilogin","password":"apipass"}"#,
+            ))
+            .await
+            .expect("response");
+        expect_api_login_envelope(resp).await;
+        Ok(())
     })
     .await
     .unwrap();
@@ -350,22 +340,20 @@ async fn add_user_with_main_password(
 /// scenario the Android client hits.
 #[tokio::test]
 async fn test_api_login_main_password_fallback() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            let login = add_user_with_main_password(&state, "mainlogin", "mainpass", false).await;
-            let app = app(state);
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        let login = add_user_with_main_password(&state, "mainlogin", "mainpass", false).await;
+        let app = app(state);
 
-            let resp = app
-                .oneshot(post_json_api(
-                    "/tt-rss/api/",
-                    &format!(r#"{{"op":"login","user":"{login}","password":"mainpass"}}"#),
-                ))
-                .await
-                .expect("response");
-            expect_api_login_envelope(resp).await;
-            Ok(())
-        })
+        let resp = app
+            .oneshot(post_json_api(
+                "/tt-rss/api/",
+                &format!(r#"{{"op":"login","user":"{login}","password":"mainpass"}}"#),
+            ))
+            .await
+            .expect("response");
+        expect_api_login_envelope(resp).await;
+        Ok(())
     })
     .await
     .unwrap();
@@ -375,34 +363,32 @@ async fn test_api_login_main_password_fallback() {
 /// app password, the regular password is rejected (app passwords only).
 #[tokio::test]
 async fn test_api_login_otp_enabled_requires_app_password() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            let login = add_user_with_main_password(&state, "otplogin", "otppass", true).await;
-            let app = app(state);
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        let login = add_user_with_main_password(&state, "otplogin", "otppass", true).await;
+        let app = app(state);
 
-            let resp = app
-                .oneshot(post_json_api(
-                    "/tt-rss/api/",
-                    &format!(r#"{{"op":"login","user":"{login}","password":"otppass"}}"#),
-                ))
-                .await
-                .expect("response");
-            let v = body_json(resp).await;
-            assert_eq!(
-                v.get("status").and_then(Value::as_i64),
-                Some(1),
-                "envelope={v:?}"
-            );
-            assert_eq!(
-                v.get("content")
-                    .and_then(|c| c.get("error"))
-                    .and_then(Value::as_str),
-                Some("LOGIN_ERROR"),
-                "envelope={v:?}"
-            );
-            Ok(())
-        })
+        let resp = app
+            .oneshot(post_json_api(
+                "/tt-rss/api/",
+                &format!(r#"{{"op":"login","user":"{login}","password":"otppass"}}"#),
+            ))
+            .await
+            .expect("response");
+        let v = body_json(resp).await;
+        assert_eq!(
+            v.get("status").and_then(Value::as_i64),
+            Some(1),
+            "envelope={v:?}"
+        );
+        assert_eq!(
+            v.get("content")
+                .and_then(|c| c.get("error"))
+                .and_then(Value::as_str),
+            Some("LOGIN_ERROR"),
+            "envelope={v:?}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -414,63 +400,61 @@ async fn test_api_login_otp_enabled_requires_app_password() {
 /// because a valid code can never reach the verifier.
 #[tokio::test]
 async fn test_web_login_otp_challenge_then_code() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            let pool = state.db.pool();
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        let pool = state.db.pool();
 
-            // OTP-enabled user with a known password and secret.
-            let salt = "otpsalt";
-            let pwd_hash =
-                ttrss::core::user::hash_password("otppass", salt, ttrss::core::user::ALGO_SSHA512)
-                    .expect("hash");
-            const SECRET: &str = "test-secret";
-            let _uid: i32 = sqlx::query_scalar(
-                "INSERT INTO ttrss_users (login, pwd_hash, salt, access_level, otp_enabled, otp_secret)
+        // OTP-enabled user with a known password and secret.
+        let salt = "otpsalt";
+        let pwd_hash =
+            ttrss::core::user::hash_password("otppass", salt, ttrss::core::user::ALGO_SSHA512)
+                .expect("hash");
+        const SECRET: &str = "test-secret";
+        let _uid: i32 = sqlx::query_scalar(
+            "INSERT INTO ttrss_users (login, pwd_hash, salt, access_level, otp_enabled, otp_secret)
                  VALUES ('otpweb', $1, $2, 0, true, $3) RETURNING id",
-            )
-            .bind(&pwd_hash)
-            .bind(salt)
-            .bind(SECRET)
-            .fetch_one(pool)
+        )
+        .bind(&pwd_hash)
+        .bind(salt)
+        .bind(SECRET)
+        .fetch_one(pool)
+        .await
+        .expect("user insert");
+        let app = app(state);
+
+        // 1. No code → the challenge page.
+        let resp = app
+            .clone()
+            .oneshot(post_form("op=login&login=otpweb&password=otppass"))
             .await
-            .expect("user insert");
-            let app = app(state);
+            .expect("response");
+        let html = form_html(resp).await;
+        assert!(
+            html.contains("name=\"otp\""),
+            "expected the OTP challenge form: {html}"
+        );
 
-            // 1. No code → the challenge page.
-            let resp = app
-                .clone()
-                .oneshot(post_form("op=login&login=otpweb&password=otppass"))
-                .await
-                .expect("response");
-            let html = form_html(resp).await;
-            assert!(
-                html.contains("name=\"otp\""),
-                "expected the OTP challenge form: {html}"
-            );
-
-            // 2. A valid code → login succeeds (the code reached the
-            // verifier; a dropped code would re-render the challenge).
-            // A 6-digit TOTP reading 0 is a 1-in-a-million — skip like
-            // the plugin-level parity test (0 means "challenge form").
-            let code = ttrss::core::user::totp_at(SECRET.as_bytes(), ttrss::util::now_unix() as u64);
-            if code == "000000" {
-                eprintln!("OTP code is zero; skipping (parity with the plugin-level test)");
-                return Ok(());
-            }
-            let resp = app
-                .oneshot(post_form(&format!(
-                    "op=login&login=otpweb&password=otppass&otp={code}"
-                )))
-                .await
-                .expect("response");
-            assert_eq!(
-                resp.status(),
-                StatusCode::FOUND,
-                "valid OTP code must complete the login (302)"
-            );
-            Ok(())
-        })
+        // 2. A valid code → login succeeds (the code reached the
+        // verifier; a dropped code would re-render the challenge).
+        // A 6-digit TOTP reading 0 is a 1-in-a-million — skip like
+        // the plugin-level parity test (0 means "challenge form").
+        let code = ttrss::core::user::totp_at(SECRET.as_bytes(), ttrss::util::now_unix() as u64);
+        if code == "000000" {
+            eprintln!("OTP code is zero; skipping (parity with the plugin-level test)");
+            return Ok(());
+        }
+        let resp = app
+            .oneshot(post_form(&format!(
+                "op=login&login=otpweb&password=otppass&otp={code}"
+            )))
+            .await
+            .expect("response");
+        assert_eq!(
+            resp.status(),
+            StatusCode::FOUND,
+            "valid OTP code must complete the login (302)"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -481,35 +465,33 @@ async fn test_web_login_otp_challenge_then_code() {
 // maps that prefix to the data dir.
 #[tokio::test]
 async fn test_local_theme_served_from_data_dir() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let mut cfg = common::test_config();
-            let tmp = tempfile::tempdir().expect("tempdir");
-            std::fs::create_dir_all(tmp.path().join("themes.local")).expect("mkdir");
-            std::fs::write(
-                tmp.path().join("themes.local/mytheme.css"),
-                "body { color: red; }",
-            )
-            .expect("write theme");
-            cfg.data_dir = tmp.path().to_path_buf();
+    with_test_db(|url| async move {
+        let mut cfg = common::test_config();
+        let tmp = tempfile::tempdir().expect("tempdir");
+        std::fs::create_dir_all(tmp.path().join("themes.local")).expect("mkdir");
+        std::fs::write(
+            tmp.path().join("themes.local/mytheme.css"),
+            "body { color: red; }",
+        )
+        .expect("write theme");
+        cfg.data_dir = tmp.path().to_path_buf();
 
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let state = AppState::new(cfg, db);
-            let app = app(state);
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let state = AppState::new(cfg, db);
+        let app = app(state);
 
-            let req = Request::builder()
-                .method(Method::GET)
-                .uri("/tt-rss/themes.local/mytheme.css")
-                .body(Body::empty())
-                .expect("request");
-            let resp = app.oneshot(req).await.expect("response");
-            assert_eq!(resp.status(), StatusCode::OK, "local theme must be served");
-            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
-                .await
-                .expect("read body");
-            assert_eq!(&bytes[..], b"body { color: red; }");
-            Ok(())
-        })
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/tt-rss/themes.local/mytheme.css")
+            .body(Body::empty())
+            .expect("request");
+        let resp = app.oneshot(req).await.expect("response");
+        assert_eq!(resp.status(), StatusCode::OK, "local theme must be served");
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .expect("read body");
+        assert_eq!(&bytes[..], b"body { color: red; }");
+        Ok(())
     })
     .await
     .unwrap();
@@ -517,31 +499,29 @@ async fn test_local_theme_served_from_data_dir() {
 
 #[tokio::test]
 async fn test_base_path_redirects_to_trailing_slash() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            let app = app(state);
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        let app = app(state);
 
-            // GET /tt-rss (no trailing slash) must 301 → /tt-rss/
-            let req = Request::builder()
-                .method(Method::GET)
-                .uri("/tt-rss")
-                .body(Body::empty())
-                .expect("request");
-            let resp = app.oneshot(req).await.expect("response");
-            assert_eq!(
-                resp.status(),
-                StatusCode::MOVED_PERMANENTLY,
-                "base path without slash must 301"
-            );
-            let location = resp
-                .headers()
-                .get("location")
-                .and_then(|v| v.to_str().ok())
-                .expect("Location header");
-            assert_eq!(location, "/tt-rss/", "redirect target");
-            Ok(())
-        })
+        // GET /tt-rss (no trailing slash) must 301 → /tt-rss/
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/tt-rss")
+            .body(Body::empty())
+            .expect("request");
+        let resp = app.oneshot(req).await.expect("response");
+        assert_eq!(
+            resp.status(),
+            StatusCode::MOVED_PERMANENTLY,
+            "base path without slash must 301"
+        );
+        let location = resp
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .expect("Location header");
+        assert_eq!(location, "/tt-rss/", "redirect target");
+        Ok(())
     })
     .await
     .unwrap();
@@ -553,29 +533,27 @@ async fn test_base_path_redirects_to_trailing_slash() {
 /// `public.php?<self_url>` — the self URL in the query position.
 #[tokio::test]
 async fn test_backend_shim_preserves_query_string() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            let app = app(state);
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        let app = app(state);
 
-            let req = Request::builder()
-                .method(Method::GET)
-                .uri("/tt-rss/backend.php?op=getProfiles&method=get&login=anon")
-                .body(Body::empty())
-                .expect("request");
-            let resp = app.oneshot(req).await.expect("response");
-            assert_eq!(resp.status(), StatusCode::FOUND, "shim must 302");
-            let location = resp
-                .headers()
-                .get("location")
-                .and_then(|v| v.to_str().ok())
-                .expect("Location header");
-            assert_eq!(
-                location, "public.php?op=getProfiles&method=get&login=anon",
-                "original query string preserved"
-            );
-            Ok(())
-        })
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/tt-rss/backend.php?op=getProfiles&method=get&login=anon")
+            .body(Body::empty())
+            .expect("request");
+        let resp = app.oneshot(req).await.expect("response");
+        assert_eq!(resp.status(), StatusCode::FOUND, "shim must 302");
+        let location = resp
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .expect("Location header");
+        assert_eq!(
+            location, "public.php?op=getProfiles&method=get&login=anon",
+            "original query string preserved"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -586,29 +564,27 @@ async fn test_backend_shim_preserves_query_string() {
 /// in the query, so dropping it would lose the return target).
 #[tokio::test]
 async fn test_base_path_redirect_preserves_query_string() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let state = make_state(&url).await;
-            let app = app(state);
+    with_test_db(|url| async move {
+        let state = make_state(&url).await;
+        let app = app(state);
 
-            let req = Request::builder()
-                .method(Method::GET)
-                .uri("/tt-rss?return_url=%2Ftt-rss%2Findex.php")
-                .body(Body::empty())
-                .expect("request");
-            let resp = app.oneshot(req).await.expect("response");
-            assert_eq!(resp.status(), StatusCode::MOVED_PERMANENTLY);
-            let location = resp
-                .headers()
-                .get("location")
-                .and_then(|v| v.to_str().ok())
-                .expect("Location header");
-            assert_eq!(
-                location, "/tt-rss/?return_url=%2Ftt-rss%2Findex.php",
-                "query string preserved"
-            );
-            Ok(())
-        })
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/tt-rss?return_url=%2Ftt-rss%2Findex.php")
+            .body(Body::empty())
+            .expect("request");
+        let resp = app.oneshot(req).await.expect("response");
+        assert_eq!(resp.status(), StatusCode::MOVED_PERMANENTLY);
+        let location = resp
+            .headers()
+            .get("location")
+            .and_then(|v| v.to_str().ok())
+            .expect("Location header");
+        assert_eq!(
+            location, "/tt-rss/?return_url=%2Ftt-rss%2Findex.php",
+            "query string preserved"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -619,55 +595,53 @@ async fn test_base_path_redirect_preserves_query_string() {
 /// request gets an empty 304 instead of a full re-download.
 #[tokio::test]
 async fn test_static_file_validators_and_304() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            // The test CWD is `crates/ttrss`; the repo's `tt-rss` docroot is
-            // two levels up (the test config's relative path would miss it).
-            let mut cfg = common::test_config();
-            cfg.docroot = std::env::current_dir()
-                .unwrap()
-                .join("../..")
-                .join("tt-rss");
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let state = AppState::new(cfg, db);
-            let app = app(state);
+    with_test_db(|url| async move {
+        // The test CWD is `crates/ttrss`; the repo's `tt-rss` docroot is
+        // two levels up (the test config's relative path would miss it).
+        let mut cfg = common::test_config();
+        cfg.docroot = std::env::current_dir()
+            .unwrap()
+            .join("../..")
+            .join("tt-rss");
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let state = AppState::new(cfg, db);
+        let app = app(state);
 
-            let req = Request::builder()
-                .method(Method::GET)
-                .uri("/tt-rss/COPYING")
-                .body(Body::empty())
-                .expect("request");
-            let resp = app.clone().oneshot(req).await.expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            let etag = resp
-                .headers()
-                .get("etag")
-                .and_then(|v| v.to_str().ok())
-                .expect("ETag header");
-            assert!(
-                resp.headers().get("last-modified").is_some(),
-                "Last-Modified header"
-            );
-            assert!(
-                resp.headers().get("cache-control").is_none(),
-                "no Cache-Control (Apache parity)"
-            );
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/tt-rss/COPYING")
+            .body(Body::empty())
+            .expect("request");
+        let resp = app.clone().oneshot(req).await.expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let etag = resp
+            .headers()
+            .get("etag")
+            .and_then(|v| v.to_str().ok())
+            .expect("ETag header");
+        assert!(
+            resp.headers().get("last-modified").is_some(),
+            "Last-Modified header"
+        );
+        assert!(
+            resp.headers().get("cache-control").is_none(),
+            "no Cache-Control (Apache parity)"
+        );
 
-            // Conditional request with the validator → 304, empty body.
-            let req = Request::builder()
-                .method(Method::GET)
-                .uri("/tt-rss/COPYING")
-                .header("if-none-match", etag)
-                .body(Body::empty())
-                .expect("request");
-            let resp = app.oneshot(req).await.expect("response");
-            assert_eq!(resp.status(), StatusCode::NOT_MODIFIED);
-            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
-                .await
-                .unwrap();
-            assert!(bytes.is_empty(), "304 has no body");
-            Ok(())
-        })
+        // Conditional request with the validator → 304, empty body.
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/tt-rss/COPYING")
+            .header("if-none-match", etag)
+            .body(Body::empty())
+            .expect("request");
+        let resp = app.oneshot(req).await.expect("response");
+        assert_eq!(resp.status(), StatusCode::NOT_MODIFIED);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert!(bytes.is_empty(), "304 has no body");
+        Ok(())
     })
     .await
     .unwrap();
@@ -679,81 +653,79 @@ async fn test_static_file_validators_and_304() {
 /// 404s. The 301 preserves the query string.
 #[tokio::test]
 async fn test_directory_urls_trailing_slash_redirect() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let tmp = tempfile::tempdir().expect("docroot tempdir");
-            let docroot = tmp.path().to_path_buf();
-            // `sub/` with an index.html; `bare/` without one.
-            let sub = docroot.join("sub");
-            std::fs::create_dir_all(&sub).unwrap();
-            std::fs::write(sub.join("index.html"), "<html>sub</html>").unwrap();
-            std::fs::create_dir_all(docroot.join("bare")).unwrap();
-            let mut cfg = common::test_config();
-            cfg.docroot = docroot.clone();
-            let db = common::make_db_from_url(&url).await.expect("test db");
-            let app = app(AppState::new(cfg, db));
+    with_test_db(|url| async move {
+        let tmp = tempfile::tempdir().expect("docroot tempdir");
+        let docroot = tmp.path().to_path_buf();
+        // `sub/` with an index.html; `bare/` without one.
+        let sub = docroot.join("sub");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::write(sub.join("index.html"), "<html>sub</html>").unwrap();
+        std::fs::create_dir_all(docroot.join("bare")).unwrap();
+        let mut cfg = common::test_config();
+        cfg.docroot = docroot.clone();
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let app = app(AppState::new(cfg, db));
 
-            // Slash-less directory URL → 301 to the slashed form.
+        // Slash-less directory URL → 301 to the slashed form.
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/tt-rss/sub")
+            .body(Body::empty())
+            .expect("request");
+        let resp = app.clone().oneshot(req).await.expect("response");
+        assert_eq!(resp.status(), StatusCode::MOVED_PERMANENTLY);
+        assert_eq!(
+            resp.headers().get("location").and_then(|v| v.to_str().ok()),
+            Some("/tt-rss/sub/")
+        );
+
+        // The 301 preserves the query string.
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/tt-rss/sub?a=1&b=2")
+            .body(Body::empty())
+            .expect("request");
+        let resp = app.clone().oneshot(req).await.expect("response");
+        assert_eq!(resp.status(), StatusCode::MOVED_PERMANENTLY);
+        assert_eq!(
+            resp.headers().get("location").and_then(|v| v.to_str().ok()),
+            Some("/tt-rss/sub/?a=1&b=2")
+        );
+
+        // The slashed form serves the index.html.
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/tt-rss/sub/")
+            .body(Body::empty())
+            .expect("request");
+        let resp = app.clone().oneshot(req).await.expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        assert_eq!(String::from_utf8_lossy(&bytes), "<html>sub</html>");
+
+        // A directory without an index.html 404s (both forms).
+        for uri in ["/tt-rss/bare", "/tt-rss/bare/"] {
             let req = Request::builder()
                 .method(Method::GET)
-                .uri("/tt-rss/sub")
+                .uri(uri)
                 .body(Body::empty())
                 .expect("request");
             let resp = app.clone().oneshot(req).await.expect("response");
-            assert_eq!(resp.status(), StatusCode::MOVED_PERMANENTLY);
-            assert_eq!(
-                resp.headers().get("location").and_then(|v| v.to_str().ok()),
-                Some("/tt-rss/sub/")
-            );
+            assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{uri}");
+        }
 
-            // The 301 preserves the query string.
-            let req = Request::builder()
-                .method(Method::GET)
-                .uri("/tt-rss/sub?a=1&b=2")
-                .body(Body::empty())
-                .expect("request");
-            let resp = app.clone().oneshot(req).await.expect("response");
-            assert_eq!(resp.status(), StatusCode::MOVED_PERMANENTLY);
-            assert_eq!(
-                resp.headers().get("location").and_then(|v| v.to_str().ok()),
-                Some("/tt-rss/sub/?a=1&b=2")
-            );
-
-            // The slashed form serves the index.html.
-            let req = Request::builder()
-                .method(Method::GET)
-                .uri("/tt-rss/sub/")
-                .body(Body::empty())
-                .expect("request");
-            let resp = app.clone().oneshot(req).await.expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            let bytes = axum::body::to_bytes(resp.into_body(), usize::MAX)
-                .await
-                .unwrap();
-            assert_eq!(String::from_utf8_lossy(&bytes), "<html>sub</html>");
-
-            // A directory without an index.html 404s (both forms).
-            for uri in ["/tt-rss/bare", "/tt-rss/bare/"] {
-                let req = Request::builder()
-                    .method(Method::GET)
-                    .uri(uri)
-                    .body(Body::empty())
-                    .expect("request");
-                let resp = app.clone().oneshot(req).await.expect("response");
-                assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{uri}");
-            }
-
-            // A plain file is unaffected (no redirect).
-            std::fs::write(docroot.join("file.txt"), "file").unwrap();
-            let req = Request::builder()
-                .method(Method::GET)
-                .uri("/tt-rss/file.txt")
-                .body(Body::empty())
-                .expect("request");
-            let resp = app.oneshot(req).await.expect("response");
-            assert_eq!(resp.status(), StatusCode::OK);
-            Ok(())
-        })
+        // A plain file is unaffected (no redirect).
+        std::fs::write(docroot.join("file.txt"), "file").unwrap();
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri("/tt-rss/file.txt")
+            .body(Body::empty())
+            .expect("request");
+        let resp = app.oneshot(req).await.expect("response");
+        assert_eq!(resp.status(), StatusCode::OK);
+        Ok(())
     })
     .await
     .unwrap();

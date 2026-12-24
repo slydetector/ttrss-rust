@@ -210,50 +210,47 @@ async fn insert_match_filter(pool: &sqlx::PgPool, title_re: &str, action_id: i32
 
 #[tokio::test]
 async fn test_feed_fetched_and_parsed_dispatched() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db: Db = common::make_db_from_url(&url).await.expect("test db");
-            let pool = db.pool();
-            let calls = Arc::new(Mutex::new(Vec::new()));
-            let host = setup_host(calls.clone());
+    with_test_db(|url| async move {
+        let db: Db = common::make_db_from_url(&url).await.expect("test db");
+        let pool = db.pool();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let host = setup_host(calls.clone());
 
-            // Point the seed's feed 1 at the mock server.
-            let server = common::MockServer::new(vec![common::Canned {
-                status: 200,
-                reason: "OK",
-                headers: vec![(
-                    "Content-Type",
-                    "application/rss+xml; charset=utf-8".to_string(),
-                )],
-                body: PIPE_FEED.as_bytes().to_vec(),
-            }]);
-            sqlx::query("UPDATE ttrss_feeds SET feed_url = $1 WHERE id = 1")
-                .bind(server.url("/feed.xml"))
-                .execute(pool)
-                .await
-                .unwrap();
-
-            let cfg = pipe_config();
-            let outcome = fetch_one_feed(pool, &cfg, host, 1, &FeedUpdateFlags::default(), None)
-                .await
-                .unwrap();
-            assert!(outcome.success, "fetch ok: {:?}", outcome.error);
-            assert_eq!(outcome.new_articles, 1);
-
-            // The stub's title rewrite flowed into the parsed article.
-            let title: String = sqlx::query_scalar(
-                "SELECT title FROM ttrss_entries WHERE title = 'HOOKED Article'",
-            )
-            .fetch_one(pool)
+        // Point the seed's feed 1 at the mock server.
+        let server = common::MockServer::new(vec![common::Canned {
+            status: 200,
+            reason: "OK",
+            headers: vec![(
+                "Content-Type",
+                "application/rss+xml; charset=utf-8".to_string(),
+            )],
+            body: PIPE_FEED.as_bytes().to_vec(),
+        }]);
+        sqlx::query("UPDATE ttrss_feeds SET feed_url = $1 WHERE id = 1")
+            .bind(server.url("/feed.xml"))
+            .execute(pool)
             .await
             .unwrap();
-            assert_eq!(title, "HOOKED Article");
 
-            let calls = calls.lock().unwrap().join("\n");
-            assert!(calls.contains("feed_fetched"), "calls: {calls}");
-            assert!(calls.contains("feed_parsed:1"), "calls: {calls}");
-            Ok(())
-        })
+        let cfg = pipe_config();
+        let outcome = fetch_one_feed(pool, &cfg, host, 1, &FeedUpdateFlags::default(), None)
+            .await
+            .unwrap();
+        assert!(outcome.success, "fetch ok: {:?}", outcome.error);
+        assert_eq!(outcome.new_articles, 1);
+
+        // The stub's title rewrite flowed into the parsed article.
+        let title: String =
+            sqlx::query_scalar("SELECT title FROM ttrss_entries WHERE title = 'HOOKED Article'")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        assert_eq!(title, "HOOKED Article");
+
+        let calls = calls.lock().unwrap().join("\n");
+        assert!(calls.contains("feed_fetched"), "calls: {calls}");
+        assert!(calls.contains("feed_parsed:1"), "calls: {calls}");
+        Ok(())
     })
     .await
     .unwrap();
@@ -261,7 +258,7 @@ async fn test_feed_fetched_and_parsed_dispatched() {
 
 #[tokio::test]
 async fn test_enclosure_imported_rewrites() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let db: Db = common::make_db_from_url(&url).await.expect("test db");
     let pool = db.pool();
     let calls = Arc::new(Mutex::new(Vec::new()));
@@ -293,60 +290,58 @@ async fn test_enclosure_imported_rewrites() {
     let calls = calls.lock().unwrap().join("\n");
     assert!(calls.contains("enclosure_imported"), "calls: {calls}");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 #[tokio::test]
 async fn test_filter_triggered_and_mark_toggled() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db: Db = common::make_db_from_url(&url).await.expect("test db");
-            let pool = db.pool();
-            let calls = Arc::new(Mutex::new(Vec::new()));
-            let host = setup_host(calls.clone());
-            let cfg = pipe_config();
+    with_test_db(|url| async move {
+        let db: Db = common::make_db_from_url(&url).await.expect("test db");
+        let pool = db.pool();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let host = setup_host(calls.clone());
+        let cfg = pipe_config();
 
-            // A filter matching the article title, with the `mark` action.
-            insert_match_filter(pool, "Pipe Article", 3).await;
+        // A filter matching the article title, with the `mark` action.
+        insert_match_filter(pool, "Pipe Article", 3).await;
 
-            let result = ttrss::updates::process_feed(
-                pool,
-                &cfg,
-                host,
-                &pipe_feed_row(),
-                PIPE_FEED,
-                &FeedUpdateFlags::default(),
-                None,
-            )
-            .await
-            .unwrap();
-            assert_eq!(result.new_articles, 1);
+        let result = ttrss::updates::process_feed(
+            pool,
+            &cfg,
+            host,
+            &pipe_feed_row(),
+            PIPE_FEED,
+            &FeedUpdateFlags::default(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.new_articles, 1);
 
-            let ref_id: i32 =
-                sqlx::query_scalar("SELECT id FROM ttrss_entries WHERE title = 'Pipe Article'")
-                    .fetch_one(pool)
-                    .await
-                    .unwrap();
-            let marked: bool = sqlx::query_scalar(
-                "SELECT marked FROM ttrss_user_entries WHERE ref_id = $1 AND owner_uid = 1",
-            )
-            .bind(ref_id)
-            .fetch_one(pool)
-            .await
-            .unwrap();
-            assert!(marked, "the mark action created a marked entry");
+        let ref_id: i32 =
+            sqlx::query_scalar("SELECT id FROM ttrss_entries WHERE title = 'Pipe Article'")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        let marked: bool = sqlx::query_scalar(
+            "SELECT marked FROM ttrss_user_entries WHERE ref_id = $1 AND owner_uid = 1",
+        )
+        .bind(ref_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert!(marked, "the mark action created a marked entry");
 
-            let calls = calls.lock().unwrap().join("\n");
-            assert!(
-                calls.contains("filter_triggered:matched=1"),
-                "calls: {calls}"
-            );
-            assert!(
-                calls.contains(&format!("articles_mark_toggled:[{ref_id}]")),
-                "calls: {calls}"
-            );
-            Ok(())
-        })
+        let calls = calls.lock().unwrap().join("\n");
+        assert!(
+            calls.contains("filter_triggered:matched=1"),
+            "calls: {calls}"
+        );
+        assert!(
+            calls.contains(&format!("articles_mark_toggled:[{ref_id}]")),
+            "calls: {calls}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -354,50 +349,48 @@ async fn test_filter_triggered_and_mark_toggled() {
 
 #[tokio::test]
 async fn test_publish_toggled() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db: Db = common::make_db_from_url(&url).await.expect("test db");
-            let pool = db.pool();
-            let calls = Arc::new(Mutex::new(Vec::new()));
-            let host = setup_host(calls.clone());
-            let cfg = pipe_config();
+    with_test_db(|url| async move {
+        let db: Db = common::make_db_from_url(&url).await.expect("test db");
+        let pool = db.pool();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let host = setup_host(calls.clone());
+        let cfg = pipe_config();
 
-            insert_match_filter(pool, "Pipe Article", 5).await; // publish
+        insert_match_filter(pool, "Pipe Article", 5).await; // publish
 
-            let result = ttrss::updates::process_feed(
-                pool,
-                &cfg,
-                host,
-                &pipe_feed_row(),
-                PIPE_FEED,
-                &FeedUpdateFlags::default(),
-                None,
-            )
-            .await
-            .unwrap();
-            assert_eq!(result.new_articles, 1);
+        let result = ttrss::updates::process_feed(
+            pool,
+            &cfg,
+            host,
+            &pipe_feed_row(),
+            PIPE_FEED,
+            &FeedUpdateFlags::default(),
+            None,
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.new_articles, 1);
 
-            let ref_id: i32 =
-                sqlx::query_scalar("SELECT id FROM ttrss_entries WHERE title = 'Pipe Article'")
-                    .fetch_one(pool)
-                    .await
-                    .unwrap();
-            let published: bool = sqlx::query_scalar(
-                "SELECT published FROM ttrss_user_entries WHERE ref_id = $1 AND owner_uid = 1",
-            )
-            .bind(ref_id)
-            .fetch_one(pool)
-            .await
-            .unwrap();
-            assert!(published);
+        let ref_id: i32 =
+            sqlx::query_scalar("SELECT id FROM ttrss_entries WHERE title = 'Pipe Article'")
+                .fetch_one(pool)
+                .await
+                .unwrap();
+        let published: bool = sqlx::query_scalar(
+            "SELECT published FROM ttrss_user_entries WHERE ref_id = $1 AND owner_uid = 1",
+        )
+        .bind(ref_id)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        assert!(published);
 
-            let calls = calls.lock().unwrap().join("\n");
-            assert!(
-                calls.contains(&format!("articles_publish_toggled:[{ref_id}]")),
-                "calls: {calls}"
-            );
-            Ok(())
-        })
+        let calls = calls.lock().unwrap().join("\n");
+        assert!(
+            calls.contains(&format!("articles_publish_toggled:[{ref_id}]")),
+            "calls: {calls}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -405,24 +398,22 @@ async fn test_publish_toggled() {
 
 #[tokio::test]
 async fn test_house_keeping_dispatched() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db: Db = common::make_db_from_url(&url).await.expect("test db");
-            let pool = db.pool();
-            let calls = Arc::new(Mutex::new(Vec::new()));
-            let host = setup_host(calls.clone());
-            let cfg = pipe_config();
+    with_test_db(|url| async move {
+        let db: Db = common::make_db_from_url(&url).await.expect("test db");
+        let pool = db.pool();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let host = setup_host(calls.clone());
+        let cfg = pipe_config();
 
-            // Global daemon host (owner 0).
-            run_house_keeping_hook(pool, &cfg, &host, 0).await;
-            // Per-batch-owner host (owner 1 — the seed user).
-            run_house_keeping_hook(pool, &cfg, &host, 1).await;
+        // Global daemon host (owner 0).
+        run_house_keeping_hook(pool, &cfg, &host, 0).await;
+        // Per-batch-owner host (owner 1 — the seed user).
+        run_house_keeping_hook(pool, &cfg, &host, 1).await;
 
-            let calls = calls.lock().unwrap();
-            assert_eq!(calls.len(), 2);
-            assert!(calls.iter().all(|c| c == "house_keeping"));
-            Ok(())
-        })
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert!(calls.iter().all(|c| c == "house_keeping"));
+        Ok(())
     })
     .await
     .unwrap();
@@ -430,22 +421,20 @@ async fn test_house_keeping_dispatched() {
 
 #[tokio::test]
 async fn test_update_task_dispatched() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let db: Db = common::make_db_from_url(&url).await.expect("test db");
-            let pool = db.pool();
-            let calls = Arc::new(Mutex::new(Vec::new()));
-            let host = setup_host(calls.clone());
-            let cfg = pipe_config();
+    with_test_db(|url| async move {
+        let db: Db = common::make_db_from_url(&url).await.expect("test db");
+        let pool = db.pool();
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let host = setup_host(calls.clone());
+        let cfg = pipe_config();
 
-            ttrss::updates::run_update_task_hook(pool, &cfg, &host).await;
+        ttrss::updates::run_update_task_hook(pool, &cfg, &host).await;
 
-            assert_eq!(
-                calls.lock().unwrap().join("\n"),
-                "update_task:{\"daemon-loop\":true}"
-            );
-            Ok(())
-        })
+        assert_eq!(
+            calls.lock().unwrap().join("\n"),
+            "update_task:{\"daemon-loop\":true}"
+        );
+        Ok(())
     })
     .await
     .unwrap();

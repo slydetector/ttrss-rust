@@ -135,39 +135,37 @@ fn code(v: &Value) -> &str {
 // Dispatch: valid CSRF, existing method → invoked, request map as params.
 #[tokio::test]
 async fn test_protected_dispatch() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let plugin = DispatchPlugin {
-                public: true,
-                csrf_ignore: false,
-                methods: vec!["getnote", "setnote"],
-            };
-            let (state, sess) = setup(&url, plugin, "tok123").await;
+    with_test_db(|url| async move {
+        let plugin = DispatchPlugin {
+            public: true,
+            csrf_ignore: false,
+            methods: vec!["getnote", "setnote"],
+        };
+        let (state, sess) = setup(&url, plugin, "tok123").await;
 
-            let v = ttrss::pluginhost::dispatch::pluginhandler(
-                &state,
-                &sess,
-                "tok123",
-                "getnote",
-                &extra(&[("plugin", json!("dispatchtest")), ("id", json!(7))]),
-            )
-            .await
-            .expect("no plugin error");
-            let v = json_out(&v);
+        let v = ttrss::pluginhost::dispatch::pluginhandler(
+            &state,
+            &sess,
+            "tok123",
+            "getnote",
+            &extra(&[("plugin", json!("dispatchtest")), ("id", json!(7))]),
+        )
+        .await
+        .expect("no plugin error");
+        let v = json_out(&v);
 
-            assert_eq!(v["plugin"], "dispatchtest");
-            assert_eq!(v["method"], "getnote");
-            // The ctx carries the session owner (storage scoping).
-            assert_eq!(v["owner_uid"], 1);
-            // The method sees the `$_REQUEST`-equivalent: its own op/method, the
-            // token, and the extra params.
-            assert_eq!(v["params"]["op"], "PluginHandler");
-            assert_eq!(v["params"]["method"], "getnote");
-            assert_eq!(v["params"]["csrf_token"], "tok123");
-            assert_eq!(v["params"]["plugin"], "dispatchtest");
-            assert_eq!(v["params"]["id"], 7);
-            Ok(())
-        })
+        assert_eq!(v["plugin"], "dispatchtest");
+        assert_eq!(v["method"], "getnote");
+        // The ctx carries the session owner (storage scoping).
+        assert_eq!(v["owner_uid"], 1);
+        // The method sees the `$_REQUEST`-equivalent: its own op/method, the
+        // token, and the extra params.
+        assert_eq!(v["params"]["op"], "PluginHandler");
+        assert_eq!(v["params"]["method"], "getnote");
+        assert_eq!(v["params"]["csrf_token"], "tok123");
+        assert_eq!(v["params"]["plugin"], "dispatchtest");
+        assert_eq!(v["params"]["id"], 7);
+        Ok(())
     })
     .await
     .unwrap();
@@ -176,28 +174,26 @@ async fn test_protected_dispatch() {
 // Unknown plugin → `E_UNKNOWN_PLUGIN` (before any method/CSRF check).
 #[tokio::test]
 async fn test_protected_unknown_plugin() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let plugin = DispatchPlugin {
-                public: true,
-                csrf_ignore: false,
-                methods: vec!["getnote"],
-            };
-            let (state, sess) = setup(&url, plugin, "tok123").await;
+    with_test_db(|url| async move {
+        let plugin = DispatchPlugin {
+            public: true,
+            csrf_ignore: false,
+            methods: vec!["getnote"],
+        };
+        let (state, sess) = setup(&url, plugin, "tok123").await;
 
-            let v = ttrss::pluginhost::dispatch::pluginhandler(
-                &state,
-                &sess,
-                "tok123",
-                "getnote",
-                &extra(&[("plugin", json!("no_such_plugin"))]),
-            )
-            .await
-            .expect("no plugin error");
-            let v = json_out(&v);
-            assert_eq!(code(v), "E_UNKNOWN_PLUGIN");
-            Ok(())
-        })
+        let v = ttrss::pluginhost::dispatch::pluginhandler(
+            &state,
+            &sess,
+            "tok123",
+            "getnote",
+            &extra(&[("plugin", json!("no_such_plugin"))]),
+        )
+        .await
+        .expect("no plugin error");
+        let v = json_out(&v);
+        assert_eq!(code(v), "E_UNKNOWN_PLUGIN");
+        Ok(())
     })
     .await
     .unwrap();
@@ -207,29 +203,27 @@ async fn test_protected_unknown_plugin() {
 // CSRF gate (the PHP checks `method_exists` before `validate_csrf`).
 #[tokio::test]
 async fn test_protected_unknown_method_beats_csrf() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let plugin = DispatchPlugin {
-                public: true,
-                csrf_ignore: false,
-                methods: vec!["getnote"],
-            };
-            let (state, sess) = setup(&url, plugin, "tok123").await;
+    with_test_db(|url| async move {
+        let plugin = DispatchPlugin {
+            public: true,
+            csrf_ignore: false,
+            methods: vec!["getnote"],
+        };
+        let (state, sess) = setup(&url, plugin, "tok123").await;
 
-            // Bad token + unknown method → unknown method wins.
-            let v = ttrss::pluginhost::dispatch::pluginhandler(
-                &state,
-                &sess,
-                "WRONG",
-                "no_such_method",
-                &extra(&[("plugin", json!("dispatchtest"))]),
-            )
-            .await
-            .expect("no plugin error");
-            let v = json_out(&v);
-            assert_eq!(code(v), "E_UNKNOWN_METHOD");
-            Ok(())
-        })
+        // Bad token + unknown method → unknown method wins.
+        let v = ttrss::pluginhost::dispatch::pluginhandler(
+            &state,
+            &sess,
+            "WRONG",
+            "no_such_method",
+            &extra(&[("plugin", json!("dispatchtest"))]),
+        )
+        .await
+        .expect("no plugin error");
+        let v = json_out(&v);
+        assert_eq!(code(v), "E_UNKNOWN_METHOD");
+        Ok(())
     })
     .await
     .unwrap();
@@ -238,28 +232,26 @@ async fn test_protected_unknown_method_beats_csrf() {
 // CSRF fail: bad token, method exists, no `csrf_ignore` → `E_UNAUTHORIZED`.
 #[tokio::test]
 async fn test_protected_csrf_fail() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let plugin = DispatchPlugin {
-                public: true,
-                csrf_ignore: false,
-                methods: vec!["getnote"],
-            };
-            let (state, sess) = setup(&url, plugin, "tok123").await;
+    with_test_db(|url| async move {
+        let plugin = DispatchPlugin {
+            public: true,
+            csrf_ignore: false,
+            methods: vec!["getnote"],
+        };
+        let (state, sess) = setup(&url, plugin, "tok123").await;
 
-            let v = ttrss::pluginhost::dispatch::pluginhandler(
-                &state,
-                &sess,
-                "WRONG",
-                "getnote",
-                &extra(&[("plugin", json!("dispatchtest"))]),
-            )
-            .await
-            .expect("no plugin error");
-            let v = json_out(&v);
-            assert_eq!(code(v), "E_UNAUTHORIZED");
-            Ok(())
-        })
+        let v = ttrss::pluginhost::dispatch::pluginhandler(
+            &state,
+            &sess,
+            "WRONG",
+            "getnote",
+            &extra(&[("plugin", json!("dispatchtest"))]),
+        )
+        .await
+        .expect("no plugin error");
+        let v = json_out(&v);
+        assert_eq!(code(v), "E_UNAUTHORIZED");
+        Ok(())
     })
     .await
     .unwrap();
@@ -269,28 +261,26 @@ async fn test_protected_csrf_fail() {
 // invoked.
 #[tokio::test]
 async fn test_protected_csrf_ignore_bypass() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let plugin = DispatchPlugin {
-                public: true,
-                csrf_ignore: true,
-                methods: vec!["getnote"],
-            };
-            let (state, sess) = setup(&url, plugin, "tok123").await;
+    with_test_db(|url| async move {
+        let plugin = DispatchPlugin {
+            public: true,
+            csrf_ignore: true,
+            methods: vec!["getnote"],
+        };
+        let (state, sess) = setup(&url, plugin, "tok123").await;
 
-            let v = ttrss::pluginhost::dispatch::pluginhandler(
-                &state,
-                &sess,
-                "WRONG",
-                "getnote",
-                &extra(&[("plugin", json!("dispatchtest"))]),
-            )
-            .await
-            .expect("no plugin error");
-            let v = json_out(&v);
-            assert_eq!(v["method"], "getnote");
-            Ok(())
-        })
+        let v = ttrss::pluginhost::dispatch::pluginhandler(
+            &state,
+            &sess,
+            "WRONG",
+            "getnote",
+            &extra(&[("plugin", json!("dispatchtest"))]),
+        )
+        .await
+        .expect("no plugin error");
+        let v = json_out(&v);
+        assert_eq!(v["method"], "getnote");
+        Ok(())
     })
     .await
     .unwrap();
@@ -299,28 +289,26 @@ async fn test_protected_csrf_ignore_bypass() {
 // `clean()` on the plugin name: tags stripped + trimmed (PHP `clean()`).
 #[tokio::test]
 async fn test_protected_name_cleaned() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let plugin = DispatchPlugin {
-                public: true,
-                csrf_ignore: false,
-                methods: vec!["getnote"],
-            };
-            let (state, sess) = setup(&url, plugin, "tok123").await;
+    with_test_db(|url| async move {
+        let plugin = DispatchPlugin {
+            public: true,
+            csrf_ignore: false,
+            methods: vec!["getnote"],
+        };
+        let (state, sess) = setup(&url, plugin, "tok123").await;
 
-            let v = ttrss::pluginhost::dispatch::pluginhandler(
-                &state,
-                &sess,
-                "tok123",
-                "getnote",
-                &extra(&[("plugin", json!(" <b> dispatchtest </b> "))]),
-            )
-            .await
-            .expect("no plugin error");
-            let v = json_out(&v);
-            assert_eq!(v["plugin"], "dispatchtest");
-            Ok(())
-        })
+        let v = ttrss::pluginhost::dispatch::pluginhandler(
+            &state,
+            &sess,
+            "tok123",
+            "getnote",
+            &extra(&[("plugin", json!(" <b> dispatchtest </b> "))]),
+        )
+        .await
+        .expect("no plugin error");
+        let v = json_out(&v);
+        assert_eq!(v["plugin"], "dispatchtest");
+        Ok(())
     })
     .await
     .unwrap();
@@ -332,28 +320,26 @@ async fn test_protected_name_cleaned() {
 // non-public → `E_UNAUTHORIZED`.
 #[tokio::test]
 async fn test_public_private_method_rejected() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let plugin = DispatchPlugin {
-                public: false,
-                csrf_ignore: false,
-                methods: vec!["getnote"],
-            };
-            let (state, _sess) = setup(&url, plugin, "irrelevant").await;
+    with_test_db(|url| async move {
+        let plugin = DispatchPlugin {
+            public: false,
+            csrf_ignore: false,
+            methods: vec!["getnote"],
+        };
+        let (state, _sess) = setup(&url, plugin, "irrelevant").await;
 
-            let v = ttrss::pluginhost::dispatch::public_dispatch(
-                &state,
-                "dispatchtest",
-                "getnote",
-                &json!({}),
-                &state.config.self_url_rtrim(),
-            )
-            .await
-            .expect("no plugin error");
-            let v = json_out(&v);
-            assert_eq!(code(v), "E_UNAUTHORIZED");
-            Ok(())
-        })
+        let v = ttrss::pluginhost::dispatch::public_dispatch(
+            &state,
+            "dispatchtest",
+            "getnote",
+            &json!({}),
+            &state.config.self_url_rtrim(),
+        )
+        .await
+        .expect("no plugin error");
+        let v = json_out(&v);
+        assert_eq!(code(v), "E_UNAUTHORIZED");
+        Ok(())
     })
     .await
     .unwrap();
@@ -363,31 +349,29 @@ async fn test_public_private_method_rejected() {
 // `load($name, KIND_ALL, 0)` — no user context on this path).
 #[tokio::test]
 async fn test_public_dispatch() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let plugin = DispatchPlugin {
-                public: true,
-                csrf_ignore: false,
-                methods: vec!["showarticle"],
-            };
-            let (state, _sess) = setup(&url, plugin, "irrelevant").await;
+    with_test_db(|url| async move {
+        let plugin = DispatchPlugin {
+            public: true,
+            csrf_ignore: false,
+            methods: vec!["showarticle"],
+        };
+        let (state, _sess) = setup(&url, plugin, "irrelevant").await;
 
-            let v = ttrss::pluginhost::dispatch::public_dispatch(
-                &state,
-                "dispatchtest",
-                "showarticle",
-                &json!({ "key": "abc123" }),
-                &state.config.self_url_rtrim(),
-            )
-            .await
-            .expect("no plugin error");
-            let v = json_out(&v);
-            assert_eq!(v["plugin"], "dispatchtest");
-            assert_eq!(v["method"], "showarticle");
-            assert_eq!(v["owner_uid"], 0);
-            assert_eq!(v["params"]["key"], "abc123");
-            Ok(())
-        })
+        let v = ttrss::pluginhost::dispatch::public_dispatch(
+            &state,
+            "dispatchtest",
+            "showarticle",
+            &json!({ "key": "abc123" }),
+            &state.config.self_url_rtrim(),
+        )
+        .await
+        .expect("no plugin error");
+        let v = json_out(&v);
+        assert_eq!(v["plugin"], "dispatchtest");
+        assert_eq!(v["method"], "showarticle");
+        assert_eq!(v["owner_uid"], 0);
+        assert_eq!(v["params"]["key"], "abc123");
+        Ok(())
     })
     .await
     .unwrap();
@@ -397,29 +381,27 @@ async fn test_public_dispatch() {
 // (the public path passes `['plugin' => $name]`, the protected one does not).
 #[tokio::test]
 async fn test_public_unknown_plugin() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let plugin = DispatchPlugin {
-                public: true,
-                csrf_ignore: false,
-                methods: vec!["showarticle"],
-            };
-            let (state, _sess) = setup(&url, plugin, "irrelevant").await;
+    with_test_db(|url| async move {
+        let plugin = DispatchPlugin {
+            public: true,
+            csrf_ignore: false,
+            methods: vec!["showarticle"],
+        };
+        let (state, _sess) = setup(&url, plugin, "irrelevant").await;
 
-            let v = ttrss::pluginhost::dispatch::public_dispatch(
-                &state,
-                "no_such_plugin",
-                "showarticle",
-                &json!({}),
-                &state.config.self_url_rtrim(),
-            )
-            .await
-            .expect("no plugin error");
-            let v = json_out(&v);
-            assert_eq!(code(v), "E_UNKNOWN_PLUGIN");
-            assert_eq!(v["error"]["params"][0]["plugin"], "no_such_plugin");
-            Ok(())
-        })
+        let v = ttrss::pluginhost::dispatch::public_dispatch(
+            &state,
+            "no_such_plugin",
+            "showarticle",
+            &json!({}),
+            &state.config.self_url_rtrim(),
+        )
+        .await
+        .expect("no plugin error");
+        let v = json_out(&v);
+        assert_eq!(code(v), "E_UNKNOWN_PLUGIN");
+        assert_eq!(v["error"]["params"][0]["plugin"], "no_such_plugin");
+        Ok(())
     })
     .await
     .unwrap();
@@ -428,28 +410,26 @@ async fn test_public_unknown_plugin() {
 // Unknown method → `E_UNKNOWN_METHOD` (checked before `is_public_method`).
 #[tokio::test]
 async fn test_public_unknown_method() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let plugin = DispatchPlugin {
-                public: true,
-                csrf_ignore: false,
-                methods: vec!["showarticle"],
-            };
-            let (state, _sess) = setup(&url, plugin, "irrelevant").await;
+    with_test_db(|url| async move {
+        let plugin = DispatchPlugin {
+            public: true,
+            csrf_ignore: false,
+            methods: vec!["showarticle"],
+        };
+        let (state, _sess) = setup(&url, plugin, "irrelevant").await;
 
-            let v = ttrss::pluginhost::dispatch::public_dispatch(
-                &state,
-                "dispatchtest",
-                "no_such_method",
-                &json!({}),
-                &state.config.self_url_rtrim(),
-            )
-            .await
-            .expect("no plugin error");
-            let v = json_out(&v);
-            assert_eq!(code(v), "E_UNKNOWN_METHOD");
-            Ok(())
-        })
+        let v = ttrss::pluginhost::dispatch::public_dispatch(
+            &state,
+            "dispatchtest",
+            "no_such_method",
+            &json!({}),
+            &state.config.self_url_rtrim(),
+        )
+        .await
+        .expect("no plugin error");
+        let v = json_out(&v);
+        assert_eq!(code(v), "E_UNKNOWN_METHOD");
+        Ok(())
     })
     .await
     .unwrap();
@@ -459,28 +439,26 @@ async fn test_public_unknown_method() {
 // resolves to its last component (PHP `basename()`).
 #[tokio::test]
 async fn test_public_name_basename() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let plugin = DispatchPlugin {
-                public: true,
-                csrf_ignore: false,
-                methods: vec!["showarticle"],
-            };
-            let (state, _sess) = setup(&url, plugin, "irrelevant").await;
+    with_test_db(|url| async move {
+        let plugin = DispatchPlugin {
+            public: true,
+            csrf_ignore: false,
+            methods: vec!["showarticle"],
+        };
+        let (state, _sess) = setup(&url, plugin, "irrelevant").await;
 
-            let v = ttrss::pluginhost::dispatch::public_dispatch(
-                &state,
-                "plugins/dispatchtest",
-                "showarticle",
-                &json!({}),
-                &state.config.self_url_rtrim(),
-            )
-            .await
-            .expect("no plugin error");
-            let v = json_out(&v);
-            assert_eq!(v["plugin"], "dispatchtest");
-            Ok(())
-        })
+        let v = ttrss::pluginhost::dispatch::public_dispatch(
+            &state,
+            "plugins/dispatchtest",
+            "showarticle",
+            &json!({}),
+            &state.config.self_url_rtrim(),
+        )
+        .await
+        .expect("no plugin error");
+        let v = json_out(&v);
+        assert_eq!(v["plugin"], "dispatchtest");
+        Ok(())
     })
     .await
     .unwrap();
@@ -491,31 +469,29 @@ async fn test_public_name_basename() {
 // envelope.
 #[tokio::test]
 async fn test_protected_raw_output() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let plugin = DispatchPlugin {
-                public: true,
-                csrf_ignore: true,
-                methods: vec!["raw"],
-            };
-            let (state, sess) = setup(&url, plugin, "tok123").await;
+    with_test_db(|url| async move {
+        let plugin = DispatchPlugin {
+            public: true,
+            csrf_ignore: true,
+            methods: vec!["raw"],
+        };
+        let (state, sess) = setup(&url, plugin, "tok123").await;
 
-            let v = ttrss::pluginhost::dispatch::pluginhandler(
-                &state,
-                &sess,
-                "WRONG",
-                "raw",
-                &extra(&[("plugin", json!("dispatchtest"))]),
-            )
-            .await
-            .expect("no plugin error");
-            match v {
-                MethodOutput::Raw(s) => assert_eq!(s, "<b>hi</b>"),
-                MethodOutput::Json(j) => panic!("expected Raw, got JSON: {j}"),
-                MethodOutput::Response { .. } => panic!("expected Raw, got a response"),
-            }
-            Ok(())
-        })
+        let v = ttrss::pluginhost::dispatch::pluginhandler(
+            &state,
+            &sess,
+            "WRONG",
+            "raw",
+            &extra(&[("plugin", json!("dispatchtest"))]),
+        )
+        .await
+        .expect("no plugin error");
+        match v {
+            MethodOutput::Raw(s) => assert_eq!(s, "<b>hi</b>"),
+            MethodOutput::Json(j) => panic!("expected Raw, got JSON: {j}"),
+            MethodOutput::Response { .. } => panic!("expected Raw, got a response"),
+        }
+        Ok(())
     })
     .await
     .unwrap();

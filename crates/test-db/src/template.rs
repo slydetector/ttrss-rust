@@ -232,9 +232,10 @@ async fn drop_template_db(conn: &mut PgConnection) -> Result<()> {
 ///
 /// Set `TTRSS_KEEP_TEST_DB=1` to skip the DROP (for debugging); the DB name
 /// is printed on failure.
-pub async fn with_test_db<F, T>(test_fn: F) -> Result<T>
+pub async fn with_test_db<F, Fut, T>(test_fn: F) -> Result<T>
 where
-    F: FnOnce(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T>> + Send>>,
+    F: FnOnce(String) -> Fut,
+    Fut: std::future::Future<Output = Result<T>> + Send,
 {
     let url = master_url();
     let db_name = unique_db_name();

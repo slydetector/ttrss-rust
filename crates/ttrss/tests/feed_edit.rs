@@ -31,7 +31,7 @@ fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
 /// access level, and the text-search language list.
 #[tokio::test]
 async fn test_editfeed_basic() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let common::TestEnv { state, sess, .. } = setup(&url).await;
 
     let result = ttrss::feeds::editfeed(&state, &sess, &request(&[("id", json!(1))])).await;
@@ -147,20 +147,17 @@ async fn test_editfeed_basic() {
     // plugin_data
     assert_eq!(result["plugin_data"], "");
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 /// `editfeed` returns `null` for an unknown / non-owned feed.
 #[tokio::test]
 async fn test_editfeed_unknown_feed() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let result =
-                ttrss::feeds::editfeed(&state, &sess, &request(&[("id", json!(9999))])).await;
-            assert!(result.is_null(), "expected null, got {result}");
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let result = ttrss::feeds::editfeed(&state, &sess, &request(&[("id", json!(9999))])).await;
+        assert!(result.is_null(), "expected null, got {result}");
+        Ok(())
     })
     .await
     .unwrap();
@@ -169,7 +166,7 @@ async fn test_editfeed_unknown_feed() {
 /// Nested categories are indented by level in the category `<select>`.
 #[tokio::test]
 async fn test_editfeed_cats_nested() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let common::TestEnv { state, sess, .. } = setup(&url).await;
     let db = &state.db;
     // Add a child category under "Technology" (id 1).
@@ -190,7 +187,7 @@ async fn test_editfeed_cats_nested() {
     assert!(sub_pos > tech_pos, "child should follow parent: {select}");
     assert!(select.contains("Sub-Tech"));
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 /// `decrypt_feed_pass` reverses the `editSave` auth_pass envelope.
@@ -263,26 +260,24 @@ fn test_decrypt_feed_pass_undecryptable_envelope() {
 /// `get_icon` maps virtual feed ids to Material icon names.
 #[tokio::test]
 async fn test_get_icon_virtual() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, .. } = setup(&url).await;
-            use ttrss::feeds::get_icon;
-            let base = "http://127.0.0.1:9000/tt-rss";
-            assert_eq!(get_icon(&state, base, 0), "archive");
-            assert_eq!(get_icon(&state, base, -1), "star");
-            assert_eq!(get_icon(&state, base, -2), "rss_feed");
-            assert_eq!(get_icon(&state, base, -3), "whatshot");
-            assert_eq!(get_icon(&state, base, -4), "inbox");
-            assert_eq!(get_icon(&state, base, -6), "restore");
-            // Label ids (below LABEL_BASE_INDEX) map to the generic label icon.
-            assert_eq!(
-                get_icon(&state, base, ttrss::labels::LABEL_BASE_INDEX - 5),
-                "label"
-            );
-            // A real feed with no icon file maps to the empty string.
-            assert_eq!(get_icon(&state, base, 1), "");
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let common::TestEnv { state, .. } = setup(&url).await;
+        use ttrss::feeds::get_icon;
+        let base = "http://127.0.0.1:9000/tt-rss";
+        assert_eq!(get_icon(&state, base, 0), "archive");
+        assert_eq!(get_icon(&state, base, -1), "star");
+        assert_eq!(get_icon(&state, base, -2), "rss_feed");
+        assert_eq!(get_icon(&state, base, -3), "whatshot");
+        assert_eq!(get_icon(&state, base, -4), "inbox");
+        assert_eq!(get_icon(&state, base, -6), "restore");
+        // Label ids (below LABEL_BASE_INDEX) map to the generic label icon.
+        assert_eq!(
+            get_icon(&state, base, ttrss::labels::LABEL_BASE_INDEX - 5),
+            "label"
+        );
+        // A real feed with no icon file maps to the empty string.
+        assert_eq!(get_icon(&state, base, 1), "");
+        Ok(())
     })
     .await
     .unwrap();
@@ -302,47 +297,44 @@ fn parse_doc(html: &str) -> Html {
 
 #[tokio::test]
 async fn test_editfeeds_overview() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let html =
-                ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
-            let doc = parse_doc(&html);
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let html = ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
+        let doc = parse_doc(&html);
 
-            // The three hidden fields (the form's identity).
-            for (name, value) in [
-                ("ids", "1,2"),
-                ("op", "Pref_Feeds"),
-                ("method", "batchEditSave"),
-            ] {
-                let els = doc
-                    .select(&Selector::parse(&format!("input[name={name}]")).unwrap())
-                    .collect::<Vec<_>>();
-                assert_eq!(els.len(), 1, "exactly one hidden field {name}");
-                assert_eq!(els[0].attr("value"), Some(value), "value of {name}");
-            }
+        // The three hidden fields (the form's identity).
+        for (name, value) in [
+            ("ids", "1,2"),
+            ("op", "Pref_Feeds"),
+            ("method", "batchEditSave"),
+        ] {
+            let els = doc
+                .select(&Selector::parse(&format!("input[name={name}]")).unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(els.len(), 1, "exactly one hidden field {name}");
+            assert_eq!(els[0].attr("value"), Some(value), "value of {name}");
+        }
 
-            // The tab container and the three tabs in order.
-            assert_eq!(
-                doc.select(&Selector::parse("div[dojoType='dijit.layout.TabContainer']").unwrap())
-                    .count(),
-                1,
-                "one tab container"
-            );
-            let tabs: Vec<String> = doc
-                .select(&Selector::parse("div[dojoType='dijit.layout.ContentPane']").unwrap())
-                .map(|t| t.attr("title").unwrap_or("").to_string())
-                .collect();
-            assert_eq!(
-                tabs,
-                vec![
-                    "General".to_string(),
-                    "Authentication".to_string(),
-                    "Options".to_string(),
-                ]
-            );
-            Ok(())
-        })
+        // The tab container and the three tabs in order.
+        assert_eq!(
+            doc.select(&Selector::parse("div[dojoType='dijit.layout.TabContainer']").unwrap())
+                .count(),
+            1,
+            "one tab container"
+        );
+        let tabs: Vec<String> = doc
+            .select(&Selector::parse("div[dojoType='dijit.layout.ContentPane']").unwrap())
+            .map(|t| t.attr("title").unwrap_or("").to_string())
+            .collect();
+        assert_eq!(
+            tabs,
+            vec![
+                "General".to_string(),
+                "Authentication".to_string(),
+                "Options".to_string(),
+            ]
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -350,67 +342,64 @@ async fn test_editfeeds_overview() {
 
 #[tokio::test]
 async fn test_editfeeds_general_tab() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let html =
-                ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
-            let doc = parse_doc(&html);
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let html = ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
+        let doc = parse_doc(&html);
 
-            // The General tab's four selects, each paired with a "Check to enable
-            // field" toggle.
-            for name in [
-                "cat_id",
-                "feed_language",
-                "update_interval",
-                "purge_interval",
-            ] {
-                let sel = doc
-                    .select(&Selector::parse(&format!("select[name={name}]")).unwrap())
-                    .collect::<Vec<_>>();
-                assert_eq!(sel.len(), 1, "exactly one select {name}");
+        // The General tab's four selects, each paired with a "Check to enable
+        // field" toggle.
+        for name in [
+            "cat_id",
+            "feed_language",
+            "update_interval",
+            "purge_interval",
+        ] {
+            let sel = doc
+                .select(&Selector::parse(&format!("select[name={name}]")).unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(sel.len(), 1, "exactly one select {name}");
 
-                let toggle = doc
-                    .select(&Selector::parse(&format!("input[data-control-for={name}]")).unwrap())
-                    .collect::<Vec<_>>();
-                assert_eq!(toggle.len(), 1, "exactly one toggle for {name}");
-                let t0 = &toggle[0];
-                assert_eq!(
-                    t0.attr("onchange"),
-                    Some("App.dialogOf(this).toggleField(this)")
-                );
-                assert_eq!(t0.attr("title"), Some("Check to enable field"));
-            }
+            let toggle = doc
+                .select(&Selector::parse(&format!("input[data-control-for={name}]")).unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(toggle.len(), 1, "exactly one toggle for {name}");
+            let t0 = &toggle[0];
+            assert_eq!(
+                t0.attr("onchange"),
+                Some("App.dialogOf(this).toggleField(this)")
+            );
+            assert_eq!(t0.attr("title"), Some("Check to enable field"));
+        }
 
-            // The update-interval select carries the default-annotation on key 0.
-            let update_options: Vec<String> = doc
-                .select(&Selector::parse("select[name=update_interval] option").unwrap())
-                .map(|o| {
-                    let v = o.attr("value").unwrap_or("").to_string();
-                    format!("{v}={}", o.text().collect::<String>())
-                })
-                .collect();
-            assert!(
-                update_options.contains(&"0=Default interval (30 minutes)".to_string()),
-                "{update_options:?}"
-            );
-            assert!(
-                update_options.contains(&"-1=Disable updates".to_string()),
-                "{update_options:?}"
-            );
-            // "Disable updates" precedes "Default interval".
-            let pos_disable = update_options
-                .iter()
-                .position(|o| o == "-1=Disable updates");
-            let pos_default = update_options
-                .iter()
-                .position(|o| o.starts_with("0=Default interval"));
-            assert!(
-                pos_disable.is_some_and(|d| pos_default.is_some_and(|p| d < p)),
-                "order: {update_options:?}"
-            );
-            Ok(())
-        })
+        // The update-interval select carries the default-annotation on key 0.
+        let update_options: Vec<String> = doc
+            .select(&Selector::parse("select[name=update_interval] option").unwrap())
+            .map(|o| {
+                let v = o.attr("value").unwrap_or("").to_string();
+                format!("{v}={}", o.text().collect::<String>())
+            })
+            .collect();
+        assert!(
+            update_options.contains(&"0=Default interval (30 minutes)".to_string()),
+            "{update_options:?}"
+        );
+        assert!(
+            update_options.contains(&"-1=Disable updates".to_string()),
+            "{update_options:?}"
+        );
+        // "Disable updates" precedes "Default interval".
+        let pos_disable = update_options
+            .iter()
+            .position(|o| o == "-1=Disable updates");
+        let pos_default = update_options
+            .iter()
+            .position(|o| o.starts_with("0=Default interval"));
+        assert!(
+            pos_disable.is_some_and(|d| pos_default.is_some_and(|p| d < p)),
+            "order: {update_options:?}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -418,39 +407,36 @@ async fn test_editfeeds_general_tab() {
 
 #[tokio::test]
 async fn test_editfeeds_auth_tab() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let html =
-                ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
-            let doc = parse_doc(&html);
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let html = ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
+        let doc = parse_doc(&html);
 
-            // The Authentication tab's login + password inputs (disabled, autocomplete).
-            let login = doc
-                .select(&Selector::parse("input[name=auth_login]").unwrap())
-                .collect::<Vec<_>>();
-            assert_eq!(login.len(), 1);
-            let l0 = &login[0];
-            assert_eq!(l0.attr("disabled"), Some("1"));
-            assert_eq!(l0.attr("autocomplete"), Some("new-password"));
-            let pass = doc
-                .select(&Selector::parse("input[name=auth_pass]").unwrap())
-                .collect::<Vec<_>>();
-            assert_eq!(pass.len(), 1);
-            let p0 = &pass[0];
-            assert_eq!(p0.attr("type"), Some("password"));
-            assert_eq!(p0.attr("disabled"), Some("1"));
-            assert_eq!(p0.attr("autocomplete"), Some("new-password"));
+        // The Authentication tab's login + password inputs (disabled, autocomplete).
+        let login = doc
+            .select(&Selector::parse("input[name=auth_login]").unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(login.len(), 1);
+        let l0 = &login[0];
+        assert_eq!(l0.attr("disabled"), Some("1"));
+        assert_eq!(l0.attr("autocomplete"), Some("new-password"));
+        let pass = doc
+            .select(&Selector::parse("input[name=auth_pass]").unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(pass.len(), 1);
+        let p0 = &pass[0];
+        assert_eq!(p0.attr("type"), Some("password"));
+        assert_eq!(p0.attr("disabled"), Some("1"));
+        assert_eq!(p0.attr("autocomplete"), Some("new-password"));
 
-            // Each is paired with a toggle.
-            for name in ["auth_login", "auth_pass"] {
-                let toggle = doc
-                    .select(&Selector::parse(&format!("input[data-control-for={name}]")).unwrap())
-                    .collect::<Vec<_>>();
-                assert_eq!(toggle.len(), 1, "exactly one toggle for {name}");
-            }
-            Ok(())
-        })
+        // Each is paired with a toggle.
+        for name in ["auth_login", "auth_pass"] {
+            let toggle = doc
+                .select(&Selector::parse(&format!("input[data-control-for={name}]")).unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(toggle.len(), 1, "exactly one toggle for {name}");
+        }
+        Ok(())
     })
     .await
     .unwrap();
@@ -458,46 +444,43 @@ async fn test_editfeeds_auth_tab() {
 
 #[tokio::test]
 async fn test_editfeeds_options_tab() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let html =
-                ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
-            let doc = parse_doc(&html);
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let html = ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
+        let doc = parse_doc(&html);
 
-            // The five boolean options, each a disabled checkbox + caption + toggle.
-            let expected = [
-                ("include_in_digest", "Include in email digest"),
-                (
-                    "always_display_enclosures",
-                    "Always display image attachments",
-                ),
-                ("hide_images", "Do not embed media"),
-                ("cache_images", "Cache media"),
-                ("mark_unread_on_update", "Mark updated articles as unread"),
-            ];
-            for (name, caption) in expected {
-                let cb = doc
-                    .select(&Selector::parse(&format!("input[name={name}]")).unwrap())
-                    .collect::<Vec<_>>();
-                assert_eq!(cb.len(), 1, "exactly one checkbox {name}");
-                assert_eq!(cb[0].attr("disabled"), Some("1"));
-                assert!(html.contains(caption), "caption {caption} present");
-                let toggle = doc
-                    .select(&Selector::parse(&format!("input[data-control-for={name}]")).unwrap())
-                    .collect::<Vec<_>>();
-                assert_eq!(toggle.len(), 1, "exactly one toggle for {name}");
-            }
+        // The five boolean options, each a disabled checkbox + caption + toggle.
+        let expected = [
+            ("include_in_digest", "Include in email digest"),
+            (
+                "always_display_enclosures",
+                "Always display image attachments",
+            ),
+            ("hide_images", "Do not embed media"),
+            ("cache_images", "Cache media"),
+            ("mark_unread_on_update", "Mark updated articles as unread"),
+        ];
+        for (name, caption) in expected {
+            let cb = doc
+                .select(&Selector::parse(&format!("input[name={name}]")).unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(cb.len(), 1, "exactly one checkbox {name}");
+            assert_eq!(cb[0].attr("disabled"), Some("1"));
+            assert!(html.contains(caption), "caption {caption} present");
+            let toggle = doc
+                .select(&Selector::parse(&format!("input[data-control-for={name}]")).unwrap())
+                .collect::<Vec<_>>();
+            assert_eq!(toggle.len(), 1, "exactly one toggle for {name}");
+        }
 
-            // The footer has the Save (submit) button.
-            assert_eq!(
-                doc.select(&Selector::parse("button[type=submit]").unwrap())
-                    .count(),
-                1,
-                "one submit button"
-            );
-            Ok(())
-        })
+        // The footer has the Save (submit) button.
+        assert_eq!(
+            doc.select(&Selector::parse("button[type=submit]").unwrap())
+                .count(),
+            1,
+            "one submit button"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -505,41 +488,38 @@ async fn test_editfeeds_options_tab() {
 
 #[tokio::test]
 async fn test_editfeeds_category_options() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let html =
-                ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
-            let doc = parse_doc(&html);
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let html = ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
+        let doc = parse_doc(&html);
 
-            let options: Vec<(String, bool, bool)> = doc
-                .select(&Selector::parse("select[name=cat_id] option").unwrap())
-                .map(|o| {
-                    (
-                        o.text().collect::<String>(),
-                        o.attr("disabled").is_some(),
-                        o.attr("selected").is_some(),
-                    )
-                })
-                .collect();
+        let options: Vec<(String, bool, bool)> = doc
+            .select(&Selector::parse("select[name=cat_id] option").unwrap())
+            .map(|o| {
+                (
+                    o.text().collect::<String>(),
+                    o.attr("disabled").is_some(),
+                    o.attr("selected").is_some(),
+                )
+            })
+            .collect();
 
-            // The two fixture categories (top-level, no indent).
-            let texts: Vec<&str> = options.iter().map(|(t, _, _)| t.as_str()).collect();
-            assert!(texts.contains(&"Technology"), "{texts:?}");
-            assert!(texts.contains(&"Science & Nature"), "{texts:?}");
-            // The separator (15 U+2015) is a disabled option.
-            let sep = "\u{2015}".repeat(15);
-            assert!(
-                options.iter().any(|(t, d, _)| t == &sep && *d),
-                "separator disabled: {options:?}"
-            );
-            // "Uncategorized" is selected (default_id is None).
-            assert!(
-                options.iter().any(|(t, _, s)| t == "Uncategorized" && *s),
-                "Uncategorized selected: {options:?}"
-            );
-            Ok(())
-        })
+        // The two fixture categories (top-level, no indent).
+        let texts: Vec<&str> = options.iter().map(|(t, _, _)| t.as_str()).collect();
+        assert!(texts.contains(&"Technology"), "{texts:?}");
+        assert!(texts.contains(&"Science & Nature"), "{texts:?}");
+        // The separator (15 U+2015) is a disabled option.
+        let sep = "\u{2015}".repeat(15);
+        assert!(
+            options.iter().any(|(t, d, _)| t == &sep && *d),
+            "separator disabled: {options:?}"
+        );
+        // "Uncategorized" is selected (default_id is None).
+        assert!(
+            options.iter().any(|(t, _, s)| t == "Uncategorized" && *s),
+            "Uncategorized selected: {options:?}"
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -552,49 +532,47 @@ async fn test_editfeeds_category_options() {
 /// only the data (not the object key order) matters.
 #[tokio::test]
 async fn test_subscribe_to_feed() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
 
-            let result = ttrss::feeds::subscribe_to_feed(&state, &sess).await;
+        let result = ttrss::feeds::subscribe_to_feed(&state, &sess).await;
 
-            // The category `<select>` — named "cat", listing the user's categories and
-            // an "Uncategorized" option (selected, since default_id is None).
-            let cat_select = result["cat_select"]
-                .as_str()
-                .expect("cat_select is a string");
-            assert!(cat_select.contains("<select name=\"cat\""), "{cat_select}");
-            assert!(
-                cat_select.contains("value='1'>Technology</option>"),
-                "{cat_select}"
-            );
-            assert!(
-                cat_select.contains("value='2'>Science &amp; Nature</option>"),
-                "{cat_select}"
-            );
-            assert!(
-                cat_select.contains("value=\"0\">Uncategorized</option>"),
-                "{cat_select}"
-            );
+        // The category `<select>` — named "cat", listing the user's categories and
+        // an "Uncategorized" option (selected, since default_id is None).
+        let cat_select = result["cat_select"]
+            .as_str()
+            .expect("cat_select is a string");
+        assert!(cat_select.contains("<select name=\"cat\""), "{cat_select}");
+        assert!(
+            cat_select.contains("value='1'>Technology</option>"),
+            "{cat_select}"
+        );
+        assert!(
+            cat_select.contains("value='2'>Science &amp; Nature</option>"),
+            "{cat_select}"
+        );
+        assert!(
+            cat_select.contains("value=\"0\">Uncategorized</option>"),
+            "{cat_select}"
+        );
 
-            // The update-interval options — a JSON object (key => label), with the
-            // "Default interval" entry annotated with the DEFAULT_UPDATE_INTERVAL label
-            // (no pref set in the fixtures → the default 30 → "30 minutes").
-            let update = &result["intervals"]["update"];
-            assert!(
-                update.is_object(),
-                "intervals.update is an object: {update}"
-            );
-            assert_eq!(
-                update["0"].as_str().unwrap(),
-                "Default interval (30 minutes)"
-            );
-            assert_eq!(update["-1"].as_str().unwrap(), "Disable updates");
-            assert_eq!(update["15"].as_str().unwrap(), "15 minutes");
-            assert_eq!(update["60"].as_str().unwrap(), "Hourly");
-            assert_eq!(update["10080"].as_str().unwrap(), "Weekly");
-            Ok(())
-        })
+        // The update-interval options — a JSON object (key => label), with the
+        // "Default interval" entry annotated with the DEFAULT_UPDATE_INTERVAL label
+        // (no pref set in the fixtures → the default 30 → "30 minutes").
+        let update = &result["intervals"]["update"];
+        assert!(
+            update.is_object(),
+            "intervals.update is an object: {update}"
+        );
+        assert_eq!(
+            update["0"].as_str().unwrap(),
+            "Default interval (30 minutes)"
+        );
+        assert_eq!(update["-1"].as_str().unwrap(), "Disable updates");
+        assert_eq!(update["15"].as_str().unwrap(), "15 minutes");
+        assert_eq!(update["60"].as_str().unwrap(), "Hourly");
+        assert_eq!(update["10080"].as_str().unwrap(), "Weekly");
+        Ok(())
     })
     .await
     .unwrap();
@@ -605,7 +583,7 @@ async fn test_subscribe_to_feed() {
 /// URL. Not a JSON method: it returns a raw status + optional `Location` + body.
 #[tokio::test]
 async fn test_opensite() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     let common::TestEnv { state, sess, .. } = setup(&url).await;
     let db = state.db.pool();
 
@@ -669,7 +647,7 @@ async fn test_opensite() {
         "invalid site URL is not found"
     );
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 /// The `icon` field is built from the **per-request** self URL (PHP
@@ -679,27 +657,25 @@ async fn test_opensite() {
 /// because the port used the static config value.
 #[tokio::test]
 async fn test_editfeed_icon_uses_request_self_url() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv {
-                mut state, sess, ..
-            } = setup(&url).await;
-            let dir = std::env::temp_dir().join("ttrss-editfeed-icon-regression");
-            let _ = std::fs::remove_dir_all(&dir);
-            std::fs::create_dir_all(dir.join("feed-icons")).unwrap();
-            state.config.cache_dir = dir.clone();
-            // A self URL deliberately different from the static config value.
-            sess.set_self_url("https://example.com/tt-rss");
-            std::fs::write(dir.join("feed-icons").join("1"), b"png").unwrap();
+    with_test_db(|url| async move {
+        let common::TestEnv {
+            mut state, sess, ..
+        } = setup(&url).await;
+        let dir = std::env::temp_dir().join("ttrss-editfeed-icon-regression");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("feed-icons")).unwrap();
+        state.config.cache_dir = dir.clone();
+        // A self URL deliberately different from the static config value.
+        sess.set_self_url("https://example.com/tt-rss");
+        std::fs::write(dir.join("feed-icons").join("1"), b"png").unwrap();
 
-            let result = ttrss::feeds::editfeed(&state, &sess, &request(&[("id", json!(1))])).await;
-            assert_eq!(
-                result["feed"]["icon"].as_str().unwrap(),
-                "https://example.com/tt-rss/public.php?op=feed_icon&id=1",
-                "icon must use the per-request self URL, not the static SELF_URL_PATH"
-            );
-            Ok(())
-        })
+        let result = ttrss::feeds::editfeed(&state, &sess, &request(&[("id", json!(1))])).await;
+        assert_eq!(
+            result["feed"]["icon"].as_str().unwrap(),
+            "https://example.com/tt-rss/public.php?op=feed_icon&id=1",
+            "icon must use the per-request self URL, not the static SELF_URL_PATH"
+        );
+        Ok(())
     })
     .await
     .unwrap();

@@ -65,35 +65,33 @@ async fn seed_owner(pool: &sqlx::PgPool, login: &str) -> i32 {
 
 #[tokio::test]
 async fn test_set_and_get() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            // PHP: test_set_and_get
-            let pool = setup_pool(&url).await;
-            let uid = seed_owner(&pool, "alice").await;
-            let host = Arc::new(PluginHost::new());
-            let test_cfg = ttrss::core::config::Config::for_test();
-            let mut ctx = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                Some(uid),
-                None,
-                0,
-                &[],
-                &[],
-            );
-            let p = TestStoragePlugin;
+    with_test_db(|url| async move {
+        // PHP: test_set_and_get
+        let pool = setup_pool(&url).await;
+        let uid = seed_owner(&pool, "alice").await;
+        let host = Arc::new(PluginHost::new());
+        let test_cfg = ttrss::core::config::Config::for_test();
+        let mut ctx = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            Some(uid),
+            None,
+            0,
+            &[],
+            &[],
+        );
+        let p = TestStoragePlugin;
 
-            ctx.storage_set(&p, "key1", s(b"value1")).await.unwrap();
+        ctx.storage_set(&p, "key1", s(b"value1")).await.unwrap();
 
-            assert_eq!(
-                ctx.storage_get(&p, "key1", PValue::Bool(false))
-                    .await
-                    .unwrap(),
-                s(b"value1")
-            );
-            Ok(())
-        })
+        assert_eq!(
+            ctx.storage_get(&p, "key1", PValue::Bool(false))
+                .await
+                .unwrap(),
+            s(b"value1")
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -101,39 +99,37 @@ async fn test_set_and_get() {
 
 #[tokio::test]
 async fn test_get_returns_default_when_missing() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            // PHP: test_get_returns_default_when_missing
-            let pool = setup_pool(&url).await;
-            let uid = seed_owner(&pool, "alice").await;
-            let host = Arc::new(PluginHost::new());
-            let test_cfg = ttrss::core::config::Config::for_test();
-            let mut ctx = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                Some(uid),
-                None,
-                0,
-                &[],
-                &[],
-            );
-            let p = TestStoragePlugin;
+    with_test_db(|url| async move {
+        // PHP: test_get_returns_default_when_missing
+        let pool = setup_pool(&url).await;
+        let uid = seed_owner(&pool, "alice").await;
+        let host = Arc::new(PluginHost::new());
+        let test_cfg = ttrss::core::config::Config::for_test();
+        let mut ctx = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            Some(uid),
+            None,
+            0,
+            &[],
+            &[],
+        );
+        let p = TestStoragePlugin;
 
-            assert_eq!(
-                ctx.storage_get(&p, "missing_key", PValue::Bool(false))
-                    .await
-                    .unwrap(),
-                PValue::Bool(false)
-            );
-            assert_eq!(
-                ctx.storage_get(&p, "missing_key", s(b"default"))
-                    .await
-                    .unwrap(),
-                s(b"default")
-            );
-            Ok(())
-        })
+        assert_eq!(
+            ctx.storage_get(&p, "missing_key", PValue::Bool(false))
+                .await
+                .unwrap(),
+            PValue::Bool(false)
+        );
+        assert_eq!(
+            ctx.storage_get(&p, "missing_key", s(b"default"))
+                .await
+                .unwrap(),
+            s(b"default")
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -141,50 +137,48 @@ async fn test_get_returns_default_when_missing() {
 
 #[tokio::test]
 async fn test_set_array() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            // PHP: test_set_array
-            let pool = setup_pool(&url).await;
-            let uid = seed_owner(&pool, "alice").await;
-            let host = Arc::new(PluginHost::new());
-            let test_cfg = ttrss::core::config::Config::for_test();
-            let mut ctx = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                Some(uid),
-                None,
-                0,
-                &[],
-                &[],
-            );
-            let p = TestStoragePlugin;
+    with_test_db(|url| async move {
+        // PHP: test_set_array
+        let pool = setup_pool(&url).await;
+        let uid = seed_owner(&pool, "alice").await;
+        let host = Arc::new(PluginHost::new());
+        let test_cfg = ttrss::core::config::Config::for_test();
+        let mut ctx = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            Some(uid),
+            None,
+            0,
+            &[],
+            &[],
+        );
+        let p = TestStoragePlugin;
 
-            ctx.storage_set_array(
-                &p,
-                &[
-                    ("a".to_string(), PValue::Int(1)),
-                    ("b".to_string(), PValue::Int(2)),
-                    ("c".to_string(), PValue::Int(3)),
-                ],
-            )
-            .await
-            .unwrap();
+        ctx.storage_set_array(
+            &p,
+            &[
+                ("a".to_string(), PValue::Int(1)),
+                ("b".to_string(), PValue::Int(2)),
+                ("c".to_string(), PValue::Int(3)),
+            ],
+        )
+        .await
+        .unwrap();
 
-            assert_eq!(
-                ctx.storage_get(&p, "a", PValue::Bool(false)).await.unwrap(),
-                PValue::Int(1)
-            );
-            assert_eq!(
-                ctx.storage_get(&p, "b", PValue::Bool(false)).await.unwrap(),
-                PValue::Int(2)
-            );
-            assert_eq!(
-                ctx.storage_get(&p, "c", PValue::Bool(false)).await.unwrap(),
-                PValue::Int(3)
-            );
-            Ok(())
-        })
+        assert_eq!(
+            ctx.storage_get(&p, "a", PValue::Bool(false)).await.unwrap(),
+            PValue::Int(1)
+        );
+        assert_eq!(
+            ctx.storage_get(&p, "b", PValue::Bool(false)).await.unwrap(),
+            PValue::Int(2)
+        );
+        assert_eq!(
+            ctx.storage_get(&p, "c", PValue::Bool(false)).await.unwrap(),
+            PValue::Int(3)
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -192,60 +186,58 @@ async fn test_set_array() {
 
 #[tokio::test]
 async fn test_get_array() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            // PHP: test_get_array
-            let pool = setup_pool(&url).await;
-            let uid = seed_owner(&pool, "alice").await;
-            let host = Arc::new(PluginHost::new());
-            let test_cfg = ttrss::core::config::Config::for_test();
-            let mut ctx = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                Some(uid),
-                None,
-                0,
-                &[],
-                &[],
-            );
-            let p = TestStoragePlugin;
+    with_test_db(|url| async move {
+        // PHP: test_get_array
+        let pool = setup_pool(&url).await;
+        let uid = seed_owner(&pool, "alice").await;
+        let host = Arc::new(PluginHost::new());
+        let test_cfg = ttrss::core::config::Config::for_test();
+        let mut ctx = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            Some(uid),
+            None,
+            0,
+            &[],
+            &[],
+        );
+        let p = TestStoragePlugin;
 
-            ctx.storage_set(
-                &p,
-                "mylist",
-                PValue::Array(vec![
-                    bytes("x", PValue::Int(10)),
-                    bytes("y", PValue::Int(20)),
-                ]),
-            )
-            .await
-            .unwrap();
+        ctx.storage_set(
+            &p,
+            "mylist",
+            PValue::Array(vec![
+                bytes("x", PValue::Int(10)),
+                bytes("y", PValue::Int(20)),
+            ]),
+        )
+        .await
+        .unwrap();
 
-            assert_eq!(
-                ctx.storage_get_array(&p, "mylist", PValue::Array(Vec::new()))
-                    .await
-                    .unwrap(),
-                PValue::Array(vec![
-                    bytes("x", PValue::Int(10)),
-                    bytes("y", PValue::Int(20))
-                ])
-            );
-
-            // Non-array returns default.
-            ctx.storage_set(&p, "notarray", s(b"string")).await.unwrap();
-            assert_eq!(
-                ctx.storage_get_array(
-                    &p,
-                    "notarray",
-                    PValue::Array(vec![bytes("default", PValue::Int(0))])
-                )
+        assert_eq!(
+            ctx.storage_get_array(&p, "mylist", PValue::Array(Vec::new()))
                 .await
                 .unwrap(),
+            PValue::Array(vec![
+                bytes("x", PValue::Int(10)),
+                bytes("y", PValue::Int(20))
+            ])
+        );
+
+        // Non-array returns default.
+        ctx.storage_set(&p, "notarray", s(b"string")).await.unwrap();
+        assert_eq!(
+            ctx.storage_get_array(
+                &p,
+                "notarray",
                 PValue::Array(vec![bytes("default", PValue::Int(0))])
-            );
-            Ok(())
-        })
+            )
+            .await
+            .unwrap(),
+            PValue::Array(vec![bytes("default", PValue::Int(0))])
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -253,33 +245,31 @@ async fn test_get_array() {
 
 #[tokio::test]
 async fn test_get_all() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            // PHP: test_get_all
-            let pool = setup_pool(&url).await;
-            let uid = seed_owner(&pool, "alice").await;
-            let host = Arc::new(PluginHost::new());
-            let test_cfg = ttrss::core::config::Config::for_test();
-            let mut ctx = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                Some(uid),
-                None,
-                0,
-                &[],
-                &[],
-            );
-            let p = TestStoragePlugin;
+    with_test_db(|url| async move {
+        // PHP: test_get_all
+        let pool = setup_pool(&url).await;
+        let uid = seed_owner(&pool, "alice").await;
+        let host = Arc::new(PluginHost::new());
+        let test_cfg = ttrss::core::config::Config::for_test();
+        let mut ctx = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            Some(uid),
+            None,
+            0,
+            &[],
+            &[],
+        );
+        let p = TestStoragePlugin;
 
-            ctx.storage_set(&p, "k1", s(b"v1")).await.unwrap();
-            ctx.storage_set(&p, "k2", s(b"v2")).await.unwrap();
+        ctx.storage_set(&p, "k1", s(b"v1")).await.unwrap();
+        ctx.storage_set(&p, "k2", s(b"v2")).await.unwrap();
 
-            let all = ctx.storage_get_all(&p);
-            assert_eq!(all.get("k1"), Some(&s(b"v1")));
-            assert_eq!(all.get("k2"), Some(&s(b"v2")));
-            Ok(())
-        })
+        let all = ctx.storage_get_all(&p);
+        assert_eq!(all.get("k1"), Some(&s(b"v1")));
+        assert_eq!(all.get("k2"), Some(&s(b"v2")));
+        Ok(())
     })
     .await
     .unwrap();
@@ -287,47 +277,45 @@ async fn test_get_all() {
 
 #[tokio::test]
 async fn test_clear_data_removes_from_db() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            // PHP: test_clear_data_removes_from_db
-            let pool = setup_pool(&url).await;
-            let uid = seed_owner(&pool, "alice").await;
-            let host = Arc::new(PluginHost::new());
-            let test_cfg = ttrss::core::config::Config::for_test();
-            let mut ctx = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                Some(uid),
-                None,
-                0,
-                &[],
-                &[],
-            );
-            let p = TestStoragePlugin;
+    with_test_db(|url| async move {
+        // PHP: test_clear_data_removes_from_db
+        let pool = setup_pool(&url).await;
+        let uid = seed_owner(&pool, "alice").await;
+        let host = Arc::new(PluginHost::new());
+        let test_cfg = ttrss::core::config::Config::for_test();
+        let mut ctx = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            Some(uid),
+            None,
+            0,
+            &[],
+            &[],
+        );
+        let p = TestStoragePlugin;
 
-            ctx.storage_set(&p, "to_remove", s(b"value")).await.unwrap();
-            ctx.storage_clear(&p).await.unwrap();
+        ctx.storage_set(&p, "to_remove", s(b"value")).await.unwrap();
+        ctx.storage_clear(&p).await.unwrap();
 
-            assert_eq!(
-                ctx.storage_get(&p, "to_remove", PValue::Bool(false))
-                    .await
-                    .unwrap(),
-                PValue::Bool(false)
-            );
+        assert_eq!(
+            ctx.storage_get(&p, "to_remove", PValue::Bool(false))
+                .await
+                .unwrap(),
+            PValue::Bool(false)
+        );
 
-            // Gone from the DB, not just the in-memory map.
-            let count: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM ttrss_plugin_storage WHERE name = $1 AND owner_uid = $2",
-            )
-            .bind(TestStoragePlugin.class_name())
-            .bind(uid)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-            assert_eq!(count, 0);
-            Ok(())
-        })
+        // Gone from the DB, not just the in-memory map.
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM ttrss_plugin_storage WHERE name = $1 AND owner_uid = $2",
+        )
+        .bind(TestStoragePlugin.class_name())
+        .bind(uid)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(count, 0);
+        Ok(())
     })
     .await
     .unwrap();
@@ -337,76 +325,74 @@ async fn test_clear_data_removes_from_db() {
 
 #[tokio::test]
 async fn test_owner_isolation() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            // (uid, class-name) keying: two owners, same plugin class.
-            let pool = setup_pool(&url).await;
-            let uid1 = seed_owner(&pool, "alice").await;
-            let uid2 = seed_owner(&pool, "bob").await;
-            let host = Arc::new(PluginHost::new());
-            let test_cfg = ttrss::core::config::Config::for_test();
-            let p = TestStoragePlugin;
+    with_test_db(|url| async move {
+        // (uid, class-name) keying: two owners, same plugin class.
+        let pool = setup_pool(&url).await;
+        let uid1 = seed_owner(&pool, "alice").await;
+        let uid2 = seed_owner(&pool, "bob").await;
+        let host = Arc::new(PluginHost::new());
+        let test_cfg = ttrss::core::config::Config::for_test();
+        let p = TestStoragePlugin;
 
-            let mut ctx1 = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                Some(uid1),
-                None,
-                0,
-                &[],
-                &[],
-            );
-            ctx1.storage_set(&p, "shared_key", s(b"alice-value"))
+        let mut ctx1 = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            Some(uid1),
+            None,
+            0,
+            &[],
+            &[],
+        );
+        ctx1.storage_set(&p, "shared_key", s(b"alice-value"))
+            .await
+            .unwrap();
+
+        let mut ctx2 = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            Some(uid2),
+            None,
+            0,
+            &[],
+            &[],
+        );
+        assert_eq!(
+            ctx2.storage_get(&p, "shared_key", PValue::Bool(false))
                 .await
-                .unwrap();
-
-            let mut ctx2 = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                Some(uid2),
-                None,
-                0,
-                &[],
-                &[],
-            );
-            assert_eq!(
-                ctx2.storage_get(&p, "shared_key", PValue::Bool(false))
-                    .await
-                    .unwrap(),
-                PValue::Bool(false)
-            );
-            // Owner 1's value is intact.
-            assert_eq!(
-                ctx1.storage_get(&p, "shared_key", PValue::Bool(false))
-                    .await
-                    .unwrap(),
-                s(b"alice-value")
-            );
-
-            // A context with no owner never touches the DB (PHP's truthiness gate).
-            let mut ctx0 = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                None,
-                None,
-                0,
-                &[],
-                &[],
-            );
-            ctx0.storage_set(&p, "shared_key", s(b"orphan"))
+                .unwrap(),
+            PValue::Bool(false)
+        );
+        // Owner 1's value is intact.
+        assert_eq!(
+            ctx1.storage_get(&p, "shared_key", PValue::Bool(false))
                 .await
-                .unwrap(); // no-op
-            assert_eq!(
-                ctx1.storage_get(&p, "shared_key", PValue::Bool(false))
-                    .await
-                    .unwrap(),
-                s(b"alice-value")
-            );
-            Ok(())
-        })
+                .unwrap(),
+            s(b"alice-value")
+        );
+
+        // A context with no owner never touches the DB (PHP's truthiness gate).
+        let mut ctx0 = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            None,
+            None,
+            0,
+            &[],
+            &[],
+        );
+        ctx0.storage_set(&p, "shared_key", s(b"orphan"))
+            .await
+            .unwrap(); // no-op
+        assert_eq!(
+            ctx1.storage_get(&p, "shared_key", PValue::Bool(false))
+                .await
+                .unwrap(),
+            s(b"alice-value")
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -414,127 +400,125 @@ async fn test_owner_isolation() {
 
 #[tokio::test]
 async fn test_profile_scoping() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let pool = setup_pool(&url).await;
-            let uid = seed_owner(&pool, "alice").await;
-            let host = Arc::new(PluginHost::new());
-            let test_cfg = ttrss::core::config::Config::for_test();
-            let p = TestStoragePlugin;
+    with_test_db(|url| async move {
+        let pool = setup_pool(&url).await;
+        let uid = seed_owner(&pool, "alice").await;
+        let host = Arc::new(PluginHost::new());
+        let test_cfg = ttrss::core::config::Config::for_test();
+        let p = TestStoragePlugin;
 
-            // No profile: profile_set/profile_get delegate to the plain set/get.
-            let mut ctx_default = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                Some(uid),
-                None,
-                0,
-                &[],
-                &[],
-            );
+        // No profile: profile_set/profile_get delegate to the plain set/get.
+        let mut ctx_default = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            Some(uid),
+            None,
+            0,
+            &[],
+            &[],
+        );
+        ctx_default
+            .storage_profile_set(&p, "pref", s(b"plain"))
+            .await
+            .unwrap();
+        assert_eq!(
             ctx_default
-                .storage_profile_set(&p, "pref", s(b"plain"))
+                .storage_profile_get(&p, "pref", PValue::Bool(false))
                 .await
-                .unwrap();
-            assert_eq!(
-                ctx_default
-                    .storage_profile_get(&p, "pref", PValue::Bool(false))
-                    .await
-                    .unwrap(),
-                s(b"plain")
-            );
-            assert_eq!(
-                ctx_default
-                    .storage_get(&p, "pref", PValue::Bool(false))
-                    .await
-                    .unwrap(),
-                s(b"plain")
-            );
+                .unwrap(),
+            s(b"plain")
+        );
+        assert_eq!(
+            ctx_default
+                .storage_get(&p, "pref", PValue::Bool(false))
+                .await
+                .unwrap(),
+            s(b"plain")
+        );
 
-            // A profile request that *loads first* (a prior get in the same request)
-            // nests the profile value under its int-keyed slot, preserving the plain
-            // key.
-            let mut ctx_p1 = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                Some(uid),
-                Some(1),
-                0,
-                &[],
-                &[],
-            );
-            assert_eq!(
-                ctx_p1
-                    .storage_profile_get(&p, "other", PValue::Bool(false))
-                    .await
-                    .unwrap(),
-                PValue::Bool(false)
-            ); // (this load is what preserves the row below)
+        // A profile request that *loads first* (a prior get in the same request)
+        // nests the profile value under its int-keyed slot, preserving the plain
+        // key.
+        let mut ctx_p1 = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            Some(uid),
+            Some(1),
+            0,
+            &[],
+            &[],
+        );
+        assert_eq!(
             ctx_p1
-                .storage_profile_set(&p, "pref", s(b"profile-1"))
+                .storage_profile_get(&p, "other", PValue::Bool(false))
                 .await
-                .unwrap();
-            assert_eq!(
-                ctx_p1
-                    .storage_profile_get(&p, "pref", PValue::Bool(false))
-                    .await
-                    .unwrap(),
-                s(b"profile-1")
-            );
-            assert_eq!(
-                ctx_p1
-                    .storage_get(&p, "pref", PValue::Bool(false))
-                    .await
-                    .unwrap(),
-                s(b"plain")
-            );
+                .unwrap(),
+            PValue::Bool(false)
+        ); // (this load is what preserves the row below)
+        ctx_p1
+            .storage_profile_set(&p, "pref", s(b"profile-1"))
+            .await
+            .unwrap();
+        assert_eq!(
+            ctx_p1
+                .storage_profile_get(&p, "pref", PValue::Bool(false))
+                .await
+                .unwrap(),
+            s(b"profile-1")
+        );
+        assert_eq!(
+            ctx_p1
+                .storage_get(&p, "pref", PValue::Bool(false))
+                .await
+                .unwrap(),
+            s(b"plain")
+        );
 
-            // PHP's documented quirk: a context with **no prior get** replaces the
-            // whole row (profile_set does not call load_data) — the plain value is
-            // clobbered, matching the reference.
-            let mut ctx_p2 = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                Some(uid),
-                Some(2),
-                0,
-                &[],
-                &[],
-            );
-            ctx_p2
-                .storage_profile_set(&p, "only", s(b"v2"))
+        // PHP's documented quirk: a context with **no prior get** replaces the
+        // whole row (profile_set does not call load_data) — the plain value is
+        // clobbered, matching the reference.
+        let mut ctx_p2 = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            Some(uid),
+            Some(2),
+            0,
+            &[],
+            &[],
+        );
+        ctx_p2
+            .storage_profile_set(&p, "only", s(b"v2"))
+            .await
+            .unwrap();
+        let fresh = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            Some(uid),
+            Some(2),
+            0,
+            &[],
+            &[],
+        );
+        let mut fresh = fresh;
+        assert_eq!(
+            fresh
+                .storage_profile_get(&p, "only", PValue::Bool(false))
                 .await
-                .unwrap();
-            let fresh = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                Some(uid),
-                Some(2),
-                0,
-                &[],
-                &[],
-            );
-            let mut fresh = fresh;
-            assert_eq!(
-                fresh
-                    .storage_profile_get(&p, "only", PValue::Bool(false))
-                    .await
-                    .unwrap(),
-                s(b"v2")
-            );
-            assert_eq!(
-                fresh
-                    .storage_get(&p, "pref", PValue::Bool(false))
-                    .await
-                    .unwrap(),
-                PValue::Bool(false)
-            );
-            Ok(())
-        })
+                .unwrap(),
+            s(b"v2")
+        );
+        assert_eq!(
+            fresh
+                .storage_get(&p, "pref", PValue::Bool(false))
+                .await
+                .unwrap(),
+            PValue::Bool(false)
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -542,7 +526,7 @@ async fn test_profile_scoping() {
 
 #[tokio::test]
 async fn test_php_written_row_decode() {
-    with_test_db(|url| Box::pin(async move {
+    with_test_db(|url| async move {
     // Interop, read side: a row written with PHP's exact `serialize()` bytes
     // must decode through the storage API (byte-exact decode of PHP-written
     // fixture rows).
@@ -577,7 +561,7 @@ async fn test_php_written_row_decode() {
         PValue::Array(vec![int(0, s(b"rss")), int(1, s(b"xml"))])
     );
         Ok(())
-    })).await.unwrap();
+    }).await.unwrap();
 }
 
 struct PhpPlugin;
@@ -613,40 +597,38 @@ async fn test_encode_matches_php_bytes() {
 
 #[tokio::test]
 async fn test_get_all_without_load() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            // PHP's quirk: `get_all` returns the in-memory map without `load_data()` —
-            // a fresh context (no prior get) sees an empty map even with a row.
-            let pool = setup_pool(&url).await;
-            let uid = seed_owner(&pool, "alice").await;
+    with_test_db(|url| async move {
+        // PHP's quirk: `get_all` returns the in-memory map without `load_data()` —
+        // a fresh context (no prior get) sees an empty map even with a row.
+        let pool = setup_pool(&url).await;
+        let uid = seed_owner(&pool, "alice").await;
 
-            sqlx::query(
-                "INSERT INTO ttrss_plugin_storage (name, owner_uid, content) \
+        sqlx::query(
+            "INSERT INTO ttrss_plugin_storage (name, owner_uid, content) \
                  VALUES ($1, $2, $3)",
-            )
-            .bind("PhpPlugin")
-            .bind(uid)
-            .bind("a:1:{s:1:\"a\";s:1:\"b\";}")
-            .execute(&pool)
-            .await
-            .unwrap();
+        )
+        .bind("PhpPlugin")
+        .bind(uid)
+        .bind("a:1:{s:1:\"a\";s:1:\"b\";}")
+        .execute(&pool)
+        .await
+        .unwrap();
 
-            let host = Arc::new(PluginHost::new());
-            let test_cfg = ttrss::core::config::Config::for_test();
-            let p = PhpPlugin;
-            let ctx = HostCtx::for_user(
-                Arc::clone(&host),
-                pool.clone(),
-                test_cfg.clone(),
-                Some(uid),
-                None,
-                0,
-                &[],
-                &[],
-            );
-            assert_eq!(ctx.storage_get_all(&p), PValue::Array(Vec::new()));
-            Ok(())
-        })
+        let host = Arc::new(PluginHost::new());
+        let test_cfg = ttrss::core::config::Config::for_test();
+        let p = PhpPlugin;
+        let ctx = HostCtx::for_user(
+            Arc::clone(&host),
+            pool.clone(),
+            test_cfg.clone(),
+            Some(uid),
+            None,
+            0,
+            &[],
+            &[],
+        );
+        assert_eq!(ctx.storage_get_all(&p), PValue::Array(Vec::new()));
+        Ok(())
     })
     .await
     .unwrap();

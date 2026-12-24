@@ -106,32 +106,30 @@ async fn insert_user(db: &Pool, id: i32, login: &str) {
 
 #[tokio::test]
 async fn test_add_profile() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = state.db.pool();
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = state.db.pool();
 
-            assert_eq!(profile_count(db).await, 0);
+        assert_eq!(profile_count(db).await, 0);
 
-            // Create a profile.
-            ttrss::settings::add_profile(&state, &sess, &request(&[("title", json!("Work"))]))
-                .await
-                .unwrap();
-            assert_eq!(profile_count(db).await, 1);
+        // Create a profile.
+        ttrss::settings::add_profile(&state, &sess, &request(&[("title", json!("Work"))]))
+            .await
+            .unwrap();
+        assert_eq!(profile_count(db).await, 1);
 
-            // Idempotent: adding the same title again does not create a duplicate.
-            ttrss::settings::add_profile(&state, &sess, &request(&[("title", json!("Work"))]))
-                .await
-                .unwrap();
-            assert_eq!(profile_count(db).await, 1);
+        // Idempotent: adding the same title again does not create a duplicate.
+        ttrss::settings::add_profile(&state, &sess, &request(&[("title", json!("Work"))]))
+            .await
+            .unwrap();
+        assert_eq!(profile_count(db).await, 1);
 
-            // A distinct title creates a second profile.
-            ttrss::settings::add_profile(&state, &sess, &request(&[("title", json!("Home"))]))
-                .await
-                .unwrap();
-            assert_eq!(profile_count(db).await, 2);
-            Ok(())
-        })
+        // A distinct title creates a second profile.
+        ttrss::settings::add_profile(&state, &sess, &request(&[("title", json!("Home"))]))
+            .await
+            .unwrap();
+        assert_eq!(profile_count(db).await, 2);
+        Ok(())
     })
     .await
     .unwrap();
@@ -139,17 +137,15 @@ async fn test_add_profile() {
 
 #[tokio::test]
 async fn test_add_profile_empty_title() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = state.db.pool();
-            // A whitespace-only (cleaned-to-empty) title is a no-op.
-            ttrss::settings::add_profile(&state, &sess, &request(&[("title", json!("   "))]))
-                .await
-                .unwrap();
-            assert_eq!(profile_count(db).await, 0);
-            Ok(())
-        })
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = state.db.pool();
+        // A whitespace-only (cleaned-to-empty) title is a no-op.
+        ttrss::settings::add_profile(&state, &sess, &request(&[("title", json!("   "))]))
+            .await
+            .unwrap();
+        assert_eq!(profile_count(db).await, 0);
+        Ok(())
     })
     .await
     .unwrap();
@@ -157,43 +153,41 @@ async fn test_add_profile_empty_title() {
 
 #[tokio::test]
 async fn test_save_profile() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = state.db.pool();
-            let id = insert_profile(db, "Old").await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = state.db.pool();
+        let id = insert_profile(db, "Old").await;
 
-            // Rename the owned profile.
-            ttrss::settings::save_profile(
-                &state,
-                &sess,
-                &request(&[("id", json!(id)), ("value", json!("New"))]),
-            )
+        // Rename the owned profile.
+        ttrss::settings::save_profile(
+            &state,
+            &sess,
+            &request(&[("id", json!(id)), ("value", json!("New"))]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(profile_title(db, id).await.as_deref(), Some("New"));
+
+        // A non-owned id is a no-op (the foreign profile keeps its title).
+        let foreign_id = insert_profile(db, "Foreign").await;
+        insert_user(db, 2, "user2").await;
+        sqlx::query("UPDATE ttrss_settings_profiles SET owner_uid = 2 WHERE id = $1")
+            .bind(foreign_id)
+            .execute(db)
             .await
             .unwrap();
-            assert_eq!(profile_title(db, id).await.as_deref(), Some("New"));
-
-            // A non-owned id is a no-op (the foreign profile keeps its title).
-            let foreign_id = insert_profile(db, "Foreign").await;
-            insert_user(db, 2, "user2").await;
-            sqlx::query("UPDATE ttrss_settings_profiles SET owner_uid = 2 WHERE id = $1")
-                .bind(foreign_id)
-                .execute(db)
-                .await
-                .unwrap();
-            ttrss::settings::save_profile(
-                &state,
-                &sess,
-                &request(&[("id", json!(foreign_id)), ("value", json!("Hacked"))]),
-            )
-            .await
-            .unwrap();
-            assert_eq!(
-                profile_title(db, foreign_id).await.as_deref(),
-                Some("Foreign")
-            );
-            Ok(())
-        })
+        ttrss::settings::save_profile(
+            &state,
+            &sess,
+            &request(&[("id", json!(foreign_id)), ("value", json!("Hacked"))]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            profile_title(db, foreign_id).await.as_deref(),
+            Some("Foreign")
+        );
+        Ok(())
     })
     .await
     .unwrap();
@@ -201,23 +195,21 @@ async fn test_save_profile() {
 
 #[tokio::test]
 async fn test_remove_profiles() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = state.db.pool();
-            let a = insert_profile(db, "A").await;
-            let b = insert_profile(db, "B").await;
-            // A pref row that must cascade-delete with profile A.
-            insert_pref(db, "SHOW_DESCRIPTIONS", "0", Some(a)).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = state.db.pool();
+        let a = insert_profile(db, "A").await;
+        let b = insert_profile(db, "B").await;
+        // A pref row that must cascade-delete with profile A.
+        insert_pref(db, "SHOW_DESCRIPTIONS", "0", Some(a)).await;
 
-            ttrss::settings::remove_profiles(&state, &sess, &request(&[("ids", json!([a, b]))]))
-                .await
-                .unwrap();
-            assert_eq!(profile_count(db).await, 0);
-            // The pref override cascade-deleted with its profile.
-            assert!(pref_value(db, a, "SHOW_DESCRIPTIONS").await.is_none());
-            Ok(())
-        })
+        ttrss::settings::remove_profiles(&state, &sess, &request(&[("ids", json!([a, b]))]))
+            .await
+            .unwrap();
+        assert_eq!(profile_count(db).await, 0);
+        // The pref override cascade-deleted with its profile.
+        assert!(pref_value(db, a, "SHOW_DESCRIPTIONS").await.is_none());
+        Ok(())
     })
     .await
     .unwrap();
@@ -225,23 +217,21 @@ async fn test_remove_profiles() {
 
 #[tokio::test]
 async fn test_remove_profiles_keeps_active() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = state.db.pool();
-            let a = insert_profile(db, "A").await;
-            let b = insert_profile(db, "B").await;
-            // Make A the active profile (the session's profile).
-            sess.with_mut(|s| s.set("profile", PValue::Int(a as i64)));
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = state.db.pool();
+        let a = insert_profile(db, "A").await;
+        let b = insert_profile(db, "B").await;
+        // Make A the active profile (the session's profile).
+        sess.with_mut(|s| s.set("profile", PValue::Int(a as i64)));
 
-            // Request to remove both; A (active) must survive, B must go.
-            ttrss::settings::remove_profiles(&state, &sess, &request(&[("ids", json!([a, b]))]))
-                .await
-                .unwrap();
-            assert_eq!(profile_count(db).await, 1);
-            assert_eq!(profile_title(db, a).await.as_deref(), Some("A"));
-            Ok(())
-        })
+        // Request to remove both; A (active) must survive, B must go.
+        ttrss::settings::remove_profiles(&state, &sess, &request(&[("ids", json!([a, b]))]))
+            .await
+            .unwrap();
+        assert_eq!(profile_count(db).await, 1);
+        assert_eq!(profile_title(db, a).await.as_deref(), Some("A"));
+        Ok(())
     })
     .await
     .unwrap();
@@ -249,34 +239,30 @@ async fn test_remove_profiles_keeps_active() {
 
 #[tokio::test]
 async fn test_activate_profile() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = state.db.pool();
-            let id = insert_profile(db, "Work").await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = state.db.pool();
+        let id = insert_profile(db, "Work").await;
 
-            // Activate an owned profile → session profile set.
-            ttrss::settings::activate_profile(&state, &sess, &request(&[("id", json!(id))])).await;
-            assert_eq!(sess.data().profile(), Some(id as i64));
+        // Activate an owned profile → session profile set.
+        ttrss::settings::activate_profile(&state, &sess, &request(&[("id", json!(id))])).await;
+        assert_eq!(sess.data().profile(), Some(id as i64));
 
-            // Activate a non-existent id → cleared (default).
-            ttrss::settings::activate_profile(&state, &sess, &request(&[("id", json!(999999))]))
-                .await;
-            assert_eq!(sess.data().profile(), None);
+        // Activate a non-existent id → cleared (default).
+        ttrss::settings::activate_profile(&state, &sess, &request(&[("id", json!(999999))])).await;
+        assert_eq!(sess.data().profile(), None);
 
-            // Activate a non-owned profile → cleared (default).
-            let foreign = insert_profile(db, "Foreign").await;
-            insert_user(db, 2, "user2").await;
-            sqlx::query("UPDATE ttrss_settings_profiles SET owner_uid = 2 WHERE id = $1")
-                .bind(foreign)
-                .execute(db)
-                .await
-                .unwrap();
-            ttrss::settings::activate_profile(&state, &sess, &request(&[("id", json!(foreign))]))
-                .await;
-            assert_eq!(sess.data().profile(), None);
-            Ok(())
-        })
+        // Activate a non-owned profile → cleared (default).
+        let foreign = insert_profile(db, "Foreign").await;
+        insert_user(db, 2, "user2").await;
+        sqlx::query("UPDATE ttrss_settings_profiles SET owner_uid = 2 WHERE id = $1")
+            .bind(foreign)
+            .execute(db)
+            .await
+            .unwrap();
+        ttrss::settings::activate_profile(&state, &sess, &request(&[("id", json!(foreign))])).await;
+        assert_eq!(sess.data().profile(), None);
+        Ok(())
     })
     .await
     .unwrap();
@@ -284,41 +270,38 @@ async fn test_activate_profile() {
 
 #[tokio::test]
 async fn test_clone_profile_from_default() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = state.db.pool();
-            // Default-profile (profile = NULL) overrides: one normal, one blacklisted.
-            insert_pref(db, "HEADLINES_PER_PAGE", "50", None).await;
-            insert_pref(db, "PURGE_OLD_DAYS", "30", None).await; // blacklisted
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = state.db.pool();
+        // Default-profile (profile = NULL) overrides: one normal, one blacklisted.
+        insert_pref(db, "HEADLINES_PER_PAGE", "50", None).await;
+        insert_pref(db, "PURGE_OLD_DAYS", "30", None).await; // blacklisted
 
-            let before = profile_count(db).await;
-            ttrss::settings::clone_profile(
-                &state,
-                &sess,
-                &request(&[("old_profile", json!("0")), ("new_title", json!("Clone"))]),
-            )
-            .await
-            .unwrap();
+        let before = profile_count(db).await;
+        ttrss::settings::clone_profile(
+            &state,
+            &sess,
+            &request(&[("old_profile", json!("0")), ("new_title", json!("Clone"))]),
+        )
+        .await
+        .unwrap();
 
-            let new_id: i32 = sqlx::query_scalar(
-                "SELECT max(id) FROM ttrss_settings_profiles WHERE owner_uid = 1",
-            )
-            .fetch_one(db)
-            .await
-            .unwrap();
-            assert_eq!(profile_count(db).await, before + 1);
-            // The non-blacklisted pref copied; the blacklisted one did not.
-            assert_eq!(
-                pref_value(db, new_id, "HEADLINES_PER_PAGE")
-                    .await
-                    .as_deref(),
-                Some("50")
-            );
-            assert_eq!(pref_value(db, new_id, "PURGE_OLD_DAYS").await, None);
-            assert_eq!(pref_count(db, new_id).await, 1);
-            Ok(())
-        })
+        let new_id: i32 =
+            sqlx::query_scalar("SELECT max(id) FROM ttrss_settings_profiles WHERE owner_uid = 1")
+                .fetch_one(db)
+                .await
+                .unwrap();
+        assert_eq!(profile_count(db).await, before + 1);
+        // The non-blacklisted pref copied; the blacklisted one did not.
+        assert_eq!(
+            pref_value(db, new_id, "HEADLINES_PER_PAGE")
+                .await
+                .as_deref(),
+            Some("50")
+        );
+        assert_eq!(pref_value(db, new_id, "PURGE_OLD_DAYS").await, None);
+        assert_eq!(pref_count(db, new_id).await, 1);
+        Ok(())
     })
     .await
     .unwrap();
@@ -326,48 +309,46 @@ async fn test_clone_profile_from_default() {
 
 #[tokio::test]
 async fn test_clone_profile_from_named() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = state.db.pool();
-            let src = insert_profile(db, "Source").await;
-            // A named profile's overrides (including a blacklisted name — copied
-            // verbatim when cloning from a named profile).
-            insert_pref(db, "HEADLINES_PER_PAGE", "25", Some(src)).await;
-            insert_pref(db, "PURGE_OLD_DAYS", "14", Some(src)).await;
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = state.db.pool();
+        let src = insert_profile(db, "Source").await;
+        // A named profile's overrides (including a blacklisted name — copied
+        // verbatim when cloning from a named profile).
+        insert_pref(db, "HEADLINES_PER_PAGE", "25", Some(src)).await;
+        insert_pref(db, "PURGE_OLD_DAYS", "14", Some(src)).await;
 
-            ttrss::settings::clone_profile(
-                &state,
-                &sess,
-                &request(&[
-                    ("old_profile", json!(src.to_string())),
-                    ("new_title", json!("Copy")),
-                ]),
-            )
-            .await
-            .unwrap();
+        ttrss::settings::clone_profile(
+            &state,
+            &sess,
+            &request(&[
+                ("old_profile", json!(src.to_string())),
+                ("new_title", json!("Copy")),
+            ]),
+        )
+        .await
+        .unwrap();
 
-            let new_id: i32 = sqlx::query_scalar(
-                "SELECT max(id) FROM ttrss_settings_profiles WHERE owner_uid = 1 AND id <> $1",
-            )
-            .bind(src)
-            .fetch_one(db)
-            .await
-            .unwrap();
-            // Both prefs copied (no blacklist applied when cloning from a named profile).
-            assert_eq!(
-                pref_value(db, new_id, "HEADLINES_PER_PAGE")
-                    .await
-                    .as_deref(),
-                Some("25")
-            );
-            assert_eq!(
-                pref_value(db, new_id, "PURGE_OLD_DAYS").await.as_deref(),
-                Some("14")
-            );
-            assert_eq!(pref_count(db, new_id).await, 2);
-            Ok(())
-        })
+        let new_id: i32 = sqlx::query_scalar(
+            "SELECT max(id) FROM ttrss_settings_profiles WHERE owner_uid = 1 AND id <> $1",
+        )
+        .bind(src)
+        .fetch_one(db)
+        .await
+        .unwrap();
+        // Both prefs copied (no blacklist applied when cloning from a named profile).
+        assert_eq!(
+            pref_value(db, new_id, "HEADLINES_PER_PAGE")
+                .await
+                .as_deref(),
+            Some("25")
+        );
+        assert_eq!(
+            pref_value(db, new_id, "PURGE_OLD_DAYS").await.as_deref(),
+            Some("14")
+        );
+        assert_eq!(pref_count(db, new_id).await, 2);
+        Ok(())
     })
     .await
     .unwrap();
@@ -375,42 +356,40 @@ async fn test_clone_profile_from_named() {
 
 #[tokio::test]
 async fn test_clone_profile_bad_input() {
-    with_test_db(|url| {
-        Box::pin(async move {
-            let common::TestEnv { state, sess, .. } = setup(&url).await;
-            let db = state.db.pool();
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = state.db.pool();
 
-            // Non-digit old_profile → no-op (no new profile).
-            ttrss::settings::clone_profile(
-                &state,
-                &sess,
-                &request(&[("old_profile", json!("abc")), ("new_title", json!("X"))]),
-            )
-            .await
-            .unwrap();
-            assert_eq!(profile_count(db).await, 0);
+        // Non-digit old_profile → no-op (no new profile).
+        ttrss::settings::clone_profile(
+            &state,
+            &sess,
+            &request(&[("old_profile", json!("abc")), ("new_title", json!("X"))]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(profile_count(db).await, 0);
 
-            // Negative old_profile (ctype_digit false) → no-op.
-            ttrss::settings::clone_profile(
-                &state,
-                &sess,
-                &request(&[("old_profile", json!("-1")), ("new_title", json!("X"))]),
-            )
-            .await
-            .unwrap();
-            assert_eq!(profile_count(db).await, 0);
+        // Negative old_profile (ctype_digit false) → no-op.
+        ttrss::settings::clone_profile(
+            &state,
+            &sess,
+            &request(&[("old_profile", json!("-1")), ("new_title", json!("X"))]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(profile_count(db).await, 0);
 
-            // Empty new_title → no-op.
-            ttrss::settings::clone_profile(
-                &state,
-                &sess,
-                &request(&[("old_profile", json!("0")), ("new_title", json!("  "))]),
-            )
-            .await
-            .unwrap();
-            assert_eq!(profile_count(db).await, 0);
-            Ok(())
-        })
+        // Empty new_title → no-op.
+        ttrss::settings::clone_profile(
+            &state,
+            &sess,
+            &request(&[("old_profile", json!("0")), ("new_title", json!("  "))]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(profile_count(db).await, 0);
+        Ok(())
     })
     .await
     .unwrap();
