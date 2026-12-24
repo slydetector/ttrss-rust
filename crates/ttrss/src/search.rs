@@ -236,7 +236,7 @@ pub async fn search_to_sql_cached(
                     query_keywords.push("( will generate an error )".to_string());
                     search_words.push(t_sprintf(
                         "The date keyword \"%s\" was not recognized.",
-                        &[php_htmlspecialchars(&query_date).as_str()],
+                        &[query_date.as_str()],
                     ));
                 }
             }
@@ -327,7 +327,14 @@ pub async fn dry_run(pool: &sqlx::PgPool, query_part: &str, words: &[String]) ->
         Ok(_) => (query_part.to_string(), String::new()),
         Err(_) => (
             "false".to_string(),
-            t_sprintf("Incorrect search syntax: %s.", &[&words.join(" ")]),
+            t_sprintf(
+                "Incorrect search syntax: %s.",
+                &[&words
+                    .iter()
+                    .map(|w| php_htmlspecialchars(w))
+                    .collect::<Vec<_>>()
+                    .join(" ")],
+            ),
         ),
     }
 }

@@ -202,14 +202,57 @@ async fn headline_dry_run_errors() {
             assert!(q.article_rows.is_empty());
             assert_eq!(
                 q.query_error_override,
-                // (double period: the word carries its own, the template adds one)
-                "Incorrect search syntax: The date keyword \"bogus-word\" was not recognized.."
+                // (double period: the word carries its own, the template adds one;
+                // the quotes are escaped once at the message level, #537)
+                "Incorrect search syntax: The date keyword &quot;bogus-word&quot; was not recognized.."
             );
 
             // A valid search leaves the override empty.
             let q = get_headlines_query(&db, &params("1", "task", "english")).await;
             assert!(q.query_error_override.is_empty());
             assert_eq!(q.search_words, vec!["task".to_string()]);
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn headline_dry_run_escapes_search_words() {
+    with_test_db(|url| {
+        Box::pin(async move {
+            let (_state, _sess, db) = setup(&url).await;
+
+            // #537: search words are echoed into the error message as HTML;
+            // they must be escaped once, server-side.
+            let q = get_headlines_query(&db, &params("1", "<script>", "")).await;
+            assert!(q.article_rows.is_empty());
+            assert_eq!(
+                q.query_error_override,
+                "Incorrect search syntax: &lt;script&gt;."
+            );
+            Ok(())
+        })
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn headline_dry_run_date_keyword_escaped_once() {
+    with_test_db(|url| {
+        Box::pin(async move {
+            let (_state, _sess, db) = setup(&url).await;
+
+            // The date-keyword diagnostic is a search word, so it is escaped
+            // at the message level; the value must not be double-escaped.
+            let q = get_headlines_query(&db, &params("1", "@a<b", "")).await;
+            assert!(q.article_rows.is_empty());
+            assert_eq!(
+                q.query_error_override,
+                "Incorrect search syntax: The date keyword &quot;a&lt;b&quot; was not recognized.."
+            );
             Ok(())
         })
     })
