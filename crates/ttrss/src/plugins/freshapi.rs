@@ -824,20 +824,6 @@ enum Scope {
     Starred,
 }
 
-/// `Feeds::feedIdByUrl` (freshapi.php:515): the owner's feed with that
-/// `feed_url`, 0 when absent.
-async fn feed_id_by_url(host: &HostCtx, authed: &Authed, url: &str) -> i32 {
-    sqlx::query("SELECT id FROM ttrss_feeds WHERE feed_url = $1 AND owner_uid = $2")
-        .bind(url)
-        .bind(authed.uid)
-        .fetch_optional(host.pool())
-        .await
-        .ok()
-        .flatten()
-        .and_then(|r| r.try_get::<i32, _>("id").ok())
-        .unwrap_or(0)
-}
-
 /// `categoriesResponse` (freshapi.php:311): the owner's DB categories,
 /// then the special `Labels` / `Special` / `Uncategorized` entries (in
 /// that order — the reference's literal).
@@ -928,7 +914,9 @@ async fn stream_scope(
         let feed_id = if feed.chars().all(|c| c.is_ascii_digit()) {
             feed.parse::<i32>().unwrap_or(0)
         } else {
-            feed_id_by_url(host, authed, feed).await
+            crate::feeds::feed_id_by_url(host.pool(), authed.uid, feed)
+                .await
+                .unwrap_or(0)
         };
         return if feed_id > 0 {
             Some(("a.feed_id = $1".to_string(), vec![feed_id]))
@@ -1106,7 +1094,9 @@ async fn stream_contents(
             let feed_id: i64 = if t.chars().all(|c| c.is_ascii_digit()) {
                 t.parse().unwrap_or(0)
             } else {
-                feed_id_by_url(host, authed, t).await as i64
+                crate::feeds::feed_id_by_url(host.pool(), authed.uid, t)
+                    .await
+                    .unwrap_or(0) as i64
             };
             if feed_id <= 0 {
                 // unknown feed: an empty stream rather than every article
@@ -2012,7 +2002,9 @@ async fn subscription_edit(
         let feed_id = if !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
             rest.parse::<i32>().unwrap_or(0)
         } else {
-            feed_id_by_url(host, authed, rest).await
+            crate::feeds::feed_id_by_url(host.pool(), authed.uid, rest)
+                .await
+                .unwrap_or(0)
         };
         let title = titles.get(i).cloned().unwrap_or_default();
 

@@ -363,10 +363,7 @@ pub async fn view(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> 
     if let Some(last_login_update) = data.get_int("last_login_update") {
         let now = chrono::Utc::now().timestamp();
         if now - last_login_update > 3600 {
-            let _ = sqlx::query("UPDATE ttrss_users SET last_login = NOW() WHERE id = $1")
-                .bind(uid)
-                .execute(pool)
-                .await;
+            crate::users::touch_last_login(pool, uid).await;
             sess.with_mut(|s| {
                 s.set("last_login_update", crate::core::phpser::Value::Int(now));
             });

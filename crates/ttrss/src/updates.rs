@@ -1276,21 +1276,14 @@ pub(crate) async fn load_filters(
 /// normalized set (the PHP default for the pref is the empty string, i.e. no
 /// blacklist).
 async fn blacklisted_tags(pool: &PgPool, owner_uid: i32) -> std::collections::BTreeSet<String> {
-    let raw: Option<String> = sqlx::query_scalar(
-        "SELECT value FROM ttrss_user_prefs2 \
-         WHERE owner_uid = $1 AND pref_name = $2 AND profile IS NULL",
+    let raw = crate::prefs::resolve(
+        crate::prefs::BLACKLISTED_TAGS,
+        &crate::prefs::load_rows_pool(pool, owner_uid, None).await,
+        None,
     )
-    .bind(owner_uid)
-    .bind(crate::prefs::BLACKLISTED_TAGS)
-    .fetch_optional(pool)
-    .await
-    .ok()
-    .flatten();
-    let items: Vec<String> = raw
-        .unwrap_or_default()
-        .split(',')
-        .map(|s| s.to_string())
-        .collect();
+    .as_str()
+    .to_string();
+    let items: Vec<String> = raw.split(',').map(|s| s.to_string()).collect();
     normalize_categories(&items).into_iter().collect()
 }
 
@@ -2274,14 +2267,7 @@ async fn upsert_article(
                 .await;
             }
         }
-        let _ = sqlx::query(
-            "UPDATE ttrss_user_entries SET tag_cache = $1 WHERE ref_id = $2 AND owner_uid = $3",
-        )
-        .bind(final_tags.join(","))
-        .bind(ref_id)
-        .bind(owner)
-        .execute(pool)
-        .await;
+        crate::article::set_tag_cache(pool, &final_tags.join(","), ref_id, owner).await;
     }
     dlog(
         log.as_deref_mut(),

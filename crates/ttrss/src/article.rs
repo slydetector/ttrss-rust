@@ -189,6 +189,23 @@ async fn publish_articles_by_id(
     .await;
 }
 
+/// Rebuild the `tag_cache` denormalization for one entry (fire-and-forget).
+pub async fn set_tag_cache<'e, E: sqlx::PgExecutor<'e>>(
+    executor: E,
+    tags: &str,
+    ref_id: i32,
+    owner_uid: i32,
+) {
+    let _ = sqlx::query(
+        "UPDATE ttrss_user_entries SET tag_cache = $1 WHERE ref_id = $2 AND owner_uid = $3",
+    )
+    .bind(tags)
+    .bind(ref_id)
+    .bind(owner_uid)
+    .execute(executor)
+    .await;
+}
+
 /// `Article::_get_tags`: the tags of article `id` for `owner_uid` (the
 /// session uid when `None`/0). With a non-empty `tag_cache` it is simply
 /// split on commas; otherwise the tags come from `ttrss_tags` (hard path)
@@ -239,14 +256,7 @@ pub async fn get_tags(
     .unwrap_or_default();
 
     // Update the cache.
-    let _ = sqlx::query(
-        "UPDATE ttrss_user_entries SET tag_cache = $1 WHERE ref_id = $2 AND owner_uid = $3",
-    )
-    .bind(rows.join(","))
-    .bind(id)
-    .bind(owner)
-    .execute(pool)
-    .await;
+    set_tag_cache(pool, &rows.join(","), id, owner).await;
 
     rows
 }
@@ -1071,14 +1081,7 @@ pub async fn set_article_tags(state: &AppState, sess: &Sess, extra: &Map<String,
             tags_to_cache.push(tag.clone());
         }
         // update the tag cache
-        let _ = sqlx::query(
-            "UPDATE ttrss_user_entries SET tag_cache = $1 WHERE ref_id = $2 AND owner_uid = $3",
-        )
-        .bind(tags_to_cache.join(","))
-        .bind(id)
-        .bind(uid)
-        .execute(&mut *tx)
-        .await;
+        set_tag_cache(&mut *tx, &tags_to_cache.join(","), id, uid).await;
         let _ = tx.commit().await;
     }
 

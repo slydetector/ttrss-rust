@@ -556,6 +556,21 @@ fn special_title(feed_id: i32) -> String {
     }
 }
 
+/// The owner's feed id for `url` (`Feeds::feedIdByUrl`), `None` when absent.
+pub async fn feed_id_by_url<'e, E: sqlx::PgExecutor<'e>>(
+    executor: E,
+    owner_uid: i32,
+    url: &str,
+) -> Option<i32> {
+    sqlx::query_scalar("SELECT id FROM ttrss_feeds WHERE feed_url = $1 AND owner_uid = $2")
+        .bind(url)
+        .bind(owner_uid)
+        .fetch_optional(executor)
+        .await
+        .ok()
+        .flatten()
+}
+
 /// `Feeds::_get_title($id, $owner_uid)` (the non-cat branch): virtual feeds,
 /// labels (with the `Unknown label (n)` fallback) and real feeds.
 pub async fn feed_title(pool: &sqlx::PgPool, id: i32, owner_uid: i32) -> String {
@@ -611,20 +626,12 @@ async fn feed_purge_interval(pool: &sqlx::PgPool, feed_id: i32) -> i32 {
         return feed_purge;
     }
     // `Prefs::get(Prefs::PURGE_OLD_DAYS, owner_uid)` (the default profile).
-    let value: Option<String> = sqlx::query_scalar(
-        "SELECT value FROM ttrss_user_prefs2 WHERE owner_uid = $1 AND profile IS NULL \
-         AND pref_name = 'PURGE_OLD_DAYS'",
+    prefs::resolve(
+        prefs::PURGE_OLD_DAYS,
+        &prefs::load_rows_pool(pool, owner_uid, None).await,
+        None,
     )
-    .bind(owner_uid)
-    .fetch_optional(pool)
-    .await
-    .ok()
-    .flatten();
-    let rows: Vec<(String, Option<i32>, String)> = match value {
-        Some(v) => vec![(prefs::PURGE_OLD_DAYS.to_string(), None, v)],
-        None => Vec::new(),
-    };
-    prefs::resolve(prefs::PURGE_OLD_DAYS, &rows, None).as_int() as i32
+    .as_int() as i32
 }
 
 /// `Feeds::_purge($feed_id, $purge_interval)` — delete the feed's old entries
@@ -660,21 +667,13 @@ pub async fn purge_feed(
     let (purge_unread, purge_interval) = if cfg.force_article_purge != 0 {
         (true, cfg.force_article_purge)
     } else {
-        let value: Option<String> = sqlx::query_scalar(
-            "SELECT value FROM ttrss_user_prefs2 WHERE owner_uid = $1 AND profile IS NULL \
-             AND pref_name = 'PURGE_UNREAD_ARTICLES'",
-        )
-        .bind(owner_uid)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten();
-        let rows: Vec<(String, Option<i32>, String)> = match value {
-            Some(v) => vec![(prefs::PURGE_UNREAD_ARTICLES.to_string(), None, v)],
-            None => Vec::new(),
-        };
         (
-            prefs::resolve(prefs::PURGE_UNREAD_ARTICLES, &rows, None).as_bool(),
+            prefs::resolve(
+                prefs::PURGE_UNREAD_ARTICLES,
+                &prefs::load_rows_pool(pool, owner_uid, None).await,
+                None,
+            )
+            .as_bool(),
             purge_interval,
         )
     };
@@ -1030,15 +1029,7 @@ pub async fn batch_add_feeds(state: &AppState, sess: &Sess, extra: &Map<String, 
         };
         if let Ok(mut tx) = pool.begin().await {
             // Skip feeds this user already has (matched on the validated URL).
-            let existing: Option<i32> = sqlx::query_scalar(
-                "SELECT id FROM ttrss_feeds WHERE feed_url = $1 AND owner_uid = $2",
-            )
-            .bind(&valid)
-            .bind(uid)
-            .fetch_optional(&mut *tx)
-            .await
-            .ok()
-            .flatten();
+            let existing = feed_id_by_url(&mut *tx, uid, &valid).await;
             if existing.is_none() {
                 let _ = sqlx::query(
                     "INSERT INTO ttrss_feeds
@@ -1332,14 +1323,7 @@ pub async fn subscribe(
     }
 
     // The feed already exists (matched on the validated URL + owner)?
-    let existing: Option<i32> =
-        sqlx::query_scalar("SELECT id FROM ttrss_feeds WHERE feed_url = $1 AND owner_uid = $2")
-            .bind(&url)
-            .bind(uid)
-            .fetch_optional(pool)
-            .await
-            .ok()
-            .flatten();
+    let existing = feed_id_by_url(pool, uid, &url).await;
     if let Some(id) = existing {
         return json!({ "code": 0, "feed_id": id });
     }

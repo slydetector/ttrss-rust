@@ -467,16 +467,9 @@ impl Bookmarklets {
 
             // The "Edit subscription options" link (code 0 or 1).
             if code <= 2 {
-                let feed_id: i32 = sqlx::query_scalar(
-                    "SELECT id FROM ttrss_feeds WHERE feed_url = $1 AND owner_uid = $2",
-                )
-                .bind(&feed_url)
-                .bind(uid)
-                .fetch_optional(pool)
-                .await
-                .ok()
-                .flatten()
-                .unwrap_or(0);
+                let feed_id = crate::feeds::feed_id_by_url(pool, uid, &feed_url)
+                    .await
+                    .unwrap_or(0);
 
                 if feed_id > 0 {
                     let self_url = &host.self_url;

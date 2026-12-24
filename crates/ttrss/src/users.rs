@@ -510,6 +510,17 @@ pub async fn user_exists(pool: &sqlx::PgPool, login: &str) -> sqlx::Result<bool>
     Ok(find_user_by_login(pool, login).await.is_some())
 }
 
+/// The stored `pwd_hash`/`salt` for `uid` (`None` when the user is gone).
+pub async fn load_pwd_hash_salt(pool: &sqlx::PgPool, uid: i32) -> Option<(String, String)> {
+    let row = sqlx::query("SELECT pwd_hash, salt FROM ttrss_users WHERE id = $1")
+        .bind(uid)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()?;
+    Some((row.get(0), row.get(1)))
+}
+
 /// `update.php` `user-check-password` — is `$password` `$login`'s?
 pub async fn user_check_password(
     pool: &sqlx::PgPool,
@@ -549,6 +560,15 @@ pub async fn user_set_access_level(
         Some(uid) => user_modify(pool, uid, None, access_level).await,
         None => Ok(false),
     }
+}
+
+/// Stamp `last_login` on a successful authentication (fire-and-forget,
+/// as in the PHP login paths).
+pub async fn touch_last_login(pool: &sqlx::PgPool, uid: i32) {
+    let _ = sqlx::query("UPDATE ttrss_users SET last_login = NOW() WHERE id = $1")
+        .bind(uid)
+        .execute(pool)
+        .await;
 }
 
 /// `update.php` `user-add` — `user_add` (the env-driven bootstrap parses the

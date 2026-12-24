@@ -335,10 +335,7 @@ pub(crate) async fn login(
 
     // `UserHelper::authenticate` success side-effects: stamp last_login, build a
     // fresh session (`session_regenerate_id(true)`).
-    let _ = sqlx::query("UPDATE ttrss_users SET last_login = NOW() WHERE id = $1")
-        .bind(uid)
-        .execute(pool)
-        .await;
+    crate::users::touch_last_login(pool, uid).await;
     // PHP re-reads the user row *after* the password check: `check_password`
     // upgrades a pre-SSHA-512 hash in place, and the session must carry the
     // new hash (session validation compares against the DB row).

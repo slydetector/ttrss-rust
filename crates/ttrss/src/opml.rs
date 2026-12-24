@@ -737,16 +737,9 @@ async fn opml_import_feed(
     let site_url = attr(node, "htmlUrl")
         .map(|t| mb_truncate(t, 250).to_string())
         .unwrap_or_default();
-    let exists = sqlx::query_scalar::<_, i32>(
-        "SELECT id FROM ttrss_feeds WHERE feed_url = $1 AND owner_uid = $2",
-    )
-    .bind(&feed_url)
-    .bind(uid)
-    .fetch_optional(pool)
-    .await
-    .ok()
-    .flatten()
-    .is_some();
+    let exists = crate::feeds::feed_id_by_url(pool, uid, &feed_url)
+        .await
+        .is_some();
     // PHP notices the feed by title, or the URL when the title is missing.
     let display = if feed_title.is_empty() {
         feed_url.as_str()

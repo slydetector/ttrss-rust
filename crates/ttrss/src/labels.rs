@@ -195,15 +195,7 @@ pub async fn update_cache(
     } else {
         Value::Array(labels.to_vec()).to_string()
     };
-    let _ = sqlx::query(
-        "UPDATE ttrss_user_entries SET label_cache = $1
-         WHERE ref_id = $2 AND owner_uid = $3",
-    )
-    .bind(&cached)
-    .bind(id)
-    .bind(owner_uid)
-    .execute(pool)
-    .await;
+    set_label_cache(pool, &cached, id, owner_uid).await;
 }
 
 /// PHP `empty()` on a decoded JSON value (the `empty($tmp)` in
@@ -284,14 +276,7 @@ pub async fn get_labels_json(pool: &sqlx::PgPool, owner_uid: i32, id: i32) -> St
     } else {
         Value::Array(rv.clone())
     };
-    let _ = sqlx::query(
-        "UPDATE ttrss_user_entries SET label_cache = $1 WHERE ref_id = $2 AND owner_uid = $3",
-    )
-    .bind(write.to_string())
-    .bind(id)
-    .bind(owner_uid)
-    .execute(pool)
-    .await;
+    set_label_cache(pool, &write.to_string(), id, owner_uid).await;
 
     // The value `Article::_get_labels` returns (its `json_encode` form).
     Value::Array(rv).to_string()
@@ -302,6 +287,31 @@ pub async fn clear_cache(pool: &sqlx::PgPool, id: i32) {
     let _ = sqlx::query("UPDATE ttrss_user_entries SET label_cache = '' WHERE ref_id = $1")
         .bind(id)
         .execute(pool)
+        .await;
+}
+
+/// Write the `label_cache` denormalization for one entry (fire-and-forget).
+pub async fn set_label_cache<'e, E: sqlx::PgExecutor<'e>>(
+    executor: E,
+    value: &str,
+    ref_id: i32,
+    owner_uid: i32,
+) {
+    let _ = sqlx::query(
+        "UPDATE ttrss_user_entries SET label_cache = $1 WHERE ref_id = $2 AND owner_uid = $3",
+    )
+    .bind(value)
+    .bind(ref_id)
+    .bind(owner_uid)
+    .execute(executor)
+    .await;
+}
+
+/// Blank every `label_cache` for an owner (fire-and-forget).
+pub async fn clear_label_cache_for_owner<'e, E: sqlx::PgExecutor<'e>>(executor: E, owner_uid: i32) {
+    let _ = sqlx::query("UPDATE ttrss_user_entries SET label_cache = '' WHERE owner_uid = $1")
+        .bind(owner_uid)
+        .execute(executor)
         .await;
 }
 
@@ -394,10 +404,7 @@ pub async fn remove(
             .bind(owner)
             .execute(&mut *tx)
             .await?;
-        sqlx::query("UPDATE ttrss_user_entries SET label_cache = '' WHERE owner_uid = $1")
-            .bind(owner)
-            .execute(&mut *tx)
-            .await?;
+        clear_label_cache_for_owner(&mut *tx, owner).await;
     }
 
     tx.commit().await?;
@@ -609,10 +616,7 @@ pub async fn colorset(
                 .execute(pool)
                 .await?;
         }
-        sqlx::query("UPDATE ttrss_user_entries SET label_cache = '' WHERE owner_uid = $1")
-            .bind(uid)
-            .execute(pool)
-            .await?;
+        clear_label_cache_for_owner(pool, uid).await;
     }
     Ok(())
 }
@@ -633,10 +637,7 @@ pub async fn colorreset(
             .bind(uid)
             .execute(pool)
             .await?;
-        sqlx::query("UPDATE ttrss_user_entries SET label_cache = '' WHERE owner_uid = $1")
-            .bind(uid)
-            .execute(pool)
-            .await?;
+        clear_label_cache_for_owner(pool, uid).await;
     }
     Ok(())
 }

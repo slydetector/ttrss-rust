@@ -43,13 +43,17 @@ pub fn otp_qrcode_data_uri(otpurl: &str) -> Option<String> {
     ))
 }
 
-/// `UserHelper::is_otp_enabled`.
-pub async fn is_otp_enabled(db: &PgPool, uid: i32) -> Result<bool, sqlx::Error> {
-    let row: Option<(bool,)> = sqlx::query_as("SELECT otp_enabled FROM ttrss_users WHERE id = $1")
+/// The stored `otp_enabled` for `uid` (`None` when the user is gone).
+pub async fn otp_enabled_of(db: &PgPool, uid: i32) -> Result<Option<bool>, sqlx::Error> {
+    sqlx::query_scalar("SELECT otp_enabled FROM ttrss_users WHERE id = $1")
         .bind(uid)
         .fetch_optional(db)
-        .await?;
-    Ok(row.map(|r| r.0).unwrap_or(false))
+        .await
+}
+
+/// `UserHelper::is_otp_enabled`.
+pub async fn is_otp_enabled(db: &PgPool, uid: i32) -> Result<bool, sqlx::Error> {
+    Ok(otp_enabled_of(db, uid).await?.unwrap_or(false))
 }
 
 /// The raw (hex) OTP secret for a user, generating + persisting a fresh one
@@ -131,11 +135,7 @@ pub async fn enable_otp(
 /// (schema >= 143) so a fresh one is generated on the next enable. Returns
 /// false when the user does not exist.
 pub async fn disable_otp(db: &PgPool, uid: i32) -> Result<bool, sqlx::Error> {
-    let exists: Option<bool> =
-        sqlx::query_scalar("SELECT otp_enabled FROM ttrss_users WHERE id = $1")
-            .bind(uid)
-            .fetch_optional(db)
-            .await?;
+    let exists = otp_enabled_of(db, uid).await?;
     if exists.is_none() {
         return Ok(false);
     }

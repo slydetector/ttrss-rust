@@ -1139,16 +1139,10 @@ async fn feed_counts(pool: &sqlx::PgPool, uid: i32) -> (i64, i64) {
 /// `UserHelper::is_default_password` — does the user's password equal the
 /// literal string "password"?
 async fn is_default_password(pool: &sqlx::PgPool, uid: i32) -> bool {
-    let row = sqlx::query("SELECT pwd_hash, salt FROM ttrss_users WHERE id = $1")
-        .bind(uid)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten();
-    let Some(r) = row else {
+    let Some((pwd_hash, salt)) = crate::users::load_pwd_hash_salt(pool, uid).await else {
         return false;
     };
-    user::verify_password(&r.get::<String, _>(0), "password", &r.get::<String, _>(1))
+    user::verify_password(&pwd_hash, "password", &salt)
 }
 
 /// `theme_exists`: a bare `themes/<name>` file/dir in the docroot (or a

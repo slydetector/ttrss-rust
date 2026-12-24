@@ -198,10 +198,7 @@ async fn success(pool: &sqlx::PgPool, user: &UserRow, password: &str) -> AuthOut
         }
     }
 
-    let _ = sqlx::query("UPDATE ttrss_users SET last_login = NOW() WHERE id = $1")
-        .bind(user.id)
-        .execute(pool)
-        .await;
+    crate::users::touch_last_login(pool, user.id).await;
 
     AuthOutcome::Success {
         id: user.id,
@@ -225,17 +222,9 @@ async fn stamp_last_attempt(pool: &sqlx::PgPool, id: i32) -> Result<(), sqlx::Er
 /// a match. Assumes `auth_internal` (the only auth module loaded out of the
 /// gate).
 pub async fn check_password(pool: &sqlx::PgPool, uid: i32, password: &str) -> bool {
-    let row = sqlx::query("SELECT pwd_hash, salt FROM ttrss_users WHERE id = $1")
-        .bind(uid)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten();
-    let Some(row) = row else {
+    let Some((pwd_hash, salt)) = crate::users::load_pwd_hash_salt(pool, uid).await else {
         return false;
     };
-    let pwd_hash: String = row.get(0);
-    let salt: String = row.get(1);
     if !crate::core::user::verify_password(&pwd_hash, password, &salt) {
         return false;
     }
