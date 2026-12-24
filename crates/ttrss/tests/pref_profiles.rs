@@ -8,7 +8,7 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use test_db::template::with_test_db;
 use ttrss::core::phpser::Value as PValue;
 
@@ -20,10 +20,6 @@ async fn setup(url: &str) -> common::TestEnv {
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// Insert a settings profile owned by uid 1; return its id.
 async fn insert_profile(db: &Pool, title: &str) -> i32 {
     sqlx::query_scalar(
@@ -113,19 +109,19 @@ async fn test_add_profile() {
         assert_eq!(profile_count(db).await, 0);
 
         // Create a profile.
-        ttrss::settings::add_profile(&state, &sess, &request(&[("title", json!("Work"))]))
+        ttrss::settings::add_profile(&state, &sess, &common::params![("title", json!("Work"))])
             .await
             .unwrap();
         assert_eq!(profile_count(db).await, 1);
 
         // Idempotent: adding the same title again does not create a duplicate.
-        ttrss::settings::add_profile(&state, &sess, &request(&[("title", json!("Work"))]))
+        ttrss::settings::add_profile(&state, &sess, &common::params![("title", json!("Work"))])
             .await
             .unwrap();
         assert_eq!(profile_count(db).await, 1);
 
         // A distinct title creates a second profile.
-        ttrss::settings::add_profile(&state, &sess, &request(&[("title", json!("Home"))]))
+        ttrss::settings::add_profile(&state, &sess, &common::params![("title", json!("Home"))])
             .await
             .unwrap();
         assert_eq!(profile_count(db).await, 2);
@@ -141,7 +137,7 @@ async fn test_add_profile_empty_title() {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         let db = state.db.pool();
         // A whitespace-only (cleaned-to-empty) title is a no-op.
-        ttrss::settings::add_profile(&state, &sess, &request(&[("title", json!("   "))]))
+        ttrss::settings::add_profile(&state, &sess, &common::params![("title", json!("   "))])
             .await
             .unwrap();
         assert_eq!(profile_count(db).await, 0);
@@ -162,7 +158,7 @@ async fn test_save_profile() {
         ttrss::settings::save_profile(
             &state,
             &sess,
-            &request(&[("id", json!(id)), ("value", json!("New"))]),
+            &common::params![("id", json!(id)), ("value", json!("New"))],
         )
         .await
         .unwrap();
@@ -179,7 +175,7 @@ async fn test_save_profile() {
         ttrss::settings::save_profile(
             &state,
             &sess,
-            &request(&[("id", json!(foreign_id)), ("value", json!("Hacked"))]),
+            &common::params![("id", json!(foreign_id)), ("value", json!("Hacked"))],
         )
         .await
         .unwrap();
@@ -203,7 +199,7 @@ async fn test_remove_profiles() {
         // A pref row that must cascade-delete with profile A.
         insert_pref(db, "SHOW_DESCRIPTIONS", "0", Some(a)).await;
 
-        ttrss::settings::remove_profiles(&state, &sess, &request(&[("ids", json!([a, b]))]))
+        ttrss::settings::remove_profiles(&state, &sess, &common::params![("ids", json!([a, b]))])
             .await
             .unwrap();
         assert_eq!(profile_count(db).await, 0);
@@ -226,7 +222,7 @@ async fn test_remove_profiles_keeps_active() {
         sess.with_mut(|s| s.set("profile", PValue::Int(a as i64)));
 
         // Request to remove both; A (active) must survive, B must go.
-        ttrss::settings::remove_profiles(&state, &sess, &request(&[("ids", json!([a, b]))]))
+        ttrss::settings::remove_profiles(&state, &sess, &common::params![("ids", json!([a, b]))])
             .await
             .unwrap();
         assert_eq!(profile_count(db).await, 1);
@@ -245,11 +241,12 @@ async fn test_activate_profile() {
         let id = insert_profile(db, "Work").await;
 
         // Activate an owned profile → session profile set.
-        ttrss::settings::activate_profile(&state, &sess, &request(&[("id", json!(id))])).await;
+        ttrss::settings::activate_profile(&state, &sess, &common::params![("id", json!(id))]).await;
         assert_eq!(sess.data().profile(), Some(id as i64));
 
         // Activate a non-existent id → cleared (default).
-        ttrss::settings::activate_profile(&state, &sess, &request(&[("id", json!(999999))])).await;
+        ttrss::settings::activate_profile(&state, &sess, &common::params![("id", json!(999999))])
+            .await;
         assert_eq!(sess.data().profile(), None);
 
         // Activate a non-owned profile → cleared (default).
@@ -260,7 +257,8 @@ async fn test_activate_profile() {
             .execute(db)
             .await
             .unwrap();
-        ttrss::settings::activate_profile(&state, &sess, &request(&[("id", json!(foreign))])).await;
+        ttrss::settings::activate_profile(&state, &sess, &common::params![("id", json!(foreign))])
+            .await;
         assert_eq!(sess.data().profile(), None);
         Ok(())
     })
@@ -281,7 +279,7 @@ async fn test_clone_profile_from_default() {
         ttrss::settings::clone_profile(
             &state,
             &sess,
-            &request(&[("old_profile", json!("0")), ("new_title", json!("Clone"))]),
+            &common::params![("old_profile", json!("0")), ("new_title", json!("Clone"))],
         )
         .await
         .unwrap();
@@ -321,10 +319,10 @@ async fn test_clone_profile_from_named() {
         ttrss::settings::clone_profile(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("old_profile", json!(src.to_string())),
                 ("new_title", json!("Copy")),
-            ]),
+            ],
         )
         .await
         .unwrap();
@@ -364,7 +362,7 @@ async fn test_clone_profile_bad_input() {
         ttrss::settings::clone_profile(
             &state,
             &sess,
-            &request(&[("old_profile", json!("abc")), ("new_title", json!("X"))]),
+            &common::params![("old_profile", json!("abc")), ("new_title", json!("X"))],
         )
         .await
         .unwrap();
@@ -374,7 +372,7 @@ async fn test_clone_profile_bad_input() {
         ttrss::settings::clone_profile(
             &state,
             &sess,
-            &request(&[("old_profile", json!("-1")), ("new_title", json!("X"))]),
+            &common::params![("old_profile", json!("-1")), ("new_title", json!("X"))],
         )
         .await
         .unwrap();
@@ -384,7 +382,7 @@ async fn test_clone_profile_bad_input() {
         ttrss::settings::clone_profile(
             &state,
             &sess,
-            &request(&[("old_profile", json!("0")), ("new_title", json!("  "))]),
+            &common::params![("old_profile", json!("0")), ("new_title", json!("  "))],
         )
         .await
         .unwrap();

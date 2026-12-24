@@ -10,7 +10,7 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use test_db::template::with_test_db;
 use ttrss::AppState;
 use ttrss::api;
@@ -27,10 +27,6 @@ async fn setup(url: &str) -> common::TestEnv {
 }
 
 /// `$_REQUEST` payload as the handler's body map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// Enable the per-user API gate (the `before_and_dispatch` auth check).
 async fn enable_api(db: &Db) {
     sqlx::query(
@@ -44,7 +40,7 @@ async fn enable_api(db: &Db) {
 
 async fn getconfig(state: &AppState, sess: &Sess) -> Value {
     let (status, content) =
-        api::before_and_dispatch(state, sess, "getconfig", &request(&[]), None, false).await;
+        api::before_and_dispatch(state, sess, "getconfig", &common::params![], None, false).await;
     assert_eq!(status, 0, "getconfig must succeed: {content}");
     content
 }
@@ -90,12 +86,14 @@ async fn test_browser_origin_block() {
 
         // Non-browser (no `Sec-Fetch-Mode`): passes.
         let (status, _) =
-            api::before_and_dispatch(&state, &sess, "getconfig", &request(&[]), None, false).await;
+            api::before_and_dispatch(&state, &sess, "getconfig", &common::params![], None, false)
+                .await;
         assert_eq!(status, 0);
 
         // Browser origin, no opt-in: `API_DISABLED`.
         let (status, content) =
-            api::before_and_dispatch(&state, &sess, "getconfig", &request(&[]), None, true).await;
+            api::before_and_dispatch(&state, &sess, "getconfig", &common::params![], None, true)
+                .await;
         assert_eq!(status, 1);
         assert_eq!(content, json!({ "error": "API_DISABLED" }));
 
@@ -108,7 +106,8 @@ async fn test_browser_origin_block() {
         .await
         .expect("set ENABLE_API_ACCESS_BROWSER");
         let (status, _) =
-            api::before_and_dispatch(&state, &sess, "getconfig", &request(&[]), None, true).await;
+            api::before_and_dispatch(&state, &sess, "getconfig", &common::params![], None, true)
+                .await;
         assert_eq!(status, 0);
         Ok(())
     })

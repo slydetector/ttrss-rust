@@ -12,7 +12,7 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use test_db::template::with_test_db;
 use ttrss::api;
 
@@ -23,10 +23,6 @@ async fn setup(url: &str) -> common::TestEnv {
         .with_pref("ENABLE_API_ACCESS", "true")
         .build()
         .await
-}
-
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
 }
 
 /// The nested fixture the cases build on: cat 3 "Hardware" under cat 1, feed
@@ -76,9 +72,15 @@ async fn test_flat_lists_nested_cat_and_omits_descendant_unread() {
 
         // No `enable_nested`: every category (roots and nested) is its own entry,
         // and each counter covers only its direct feeds.
-        let (status, content) =
-            api::before_and_dispatch(&state, &sess, "getcategories", &request(&[]), None, false)
-                .await;
+        let (status, content) = api::before_and_dispatch(
+            &state,
+            &sess,
+            "getcategories",
+            &common::params![],
+            None,
+            false,
+        )
+        .await;
         assert_eq!(status, 0);
         let cats = real_cats(&content);
         assert_eq!(cats.get(&1), Some(&6), "cat 1 direct unread; got {cats:?}");
@@ -102,7 +104,7 @@ async fn test_enable_nested_lists_roots_only_and_folds_descendants() {
             &state,
             &sess,
             "getcategories",
-            &request(&[("enable_nested", json!("true"))]),
+            &common::params![("enable_nested", json!("true"))],
             None,
             false,
         )
@@ -140,10 +142,10 @@ async fn test_enable_nested_unread_only_drops_zero_unread_roots() {
             &state,
             &sess,
             "getcategories",
-            &request(&[
+            &common::params![
                 ("enable_nested", json!("true")),
                 ("unread_only", json!("true")),
-            ]),
+            ],
             None,
             false,
         )
@@ -171,9 +173,15 @@ async fn test_special_cats_without_include_empty() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
 
-        let (status, content) =
-            api::before_and_dispatch(&state, &sess, "getcategories", &request(&[]), None, false)
-                .await;
+        let (status, content) = api::before_and_dispatch(
+            &state,
+            &sess,
+            "getcategories",
+            &common::params![],
+            None,
+            false,
+        )
+        .await;
         assert_eq!(status, 0);
 
         let ids: Vec<i64> = content

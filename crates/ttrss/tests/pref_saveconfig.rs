@@ -7,7 +7,7 @@
 //! fixtures. Owner 1 (the admin user in `schema.sql`) is the session uid.
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use test_db::template::with_test_db;
 use ttrss::AppState;
 use ttrss::session::Sess;
@@ -21,10 +21,6 @@ async fn setup(url: &str) -> common::TestEnv {
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// The default-profile (profile IS NULL) override value for a pref (None if
 /// the override row is absent).
 async fn pref_value(db: &Pool, pref_name: &str) -> Option<String> {
@@ -66,10 +62,10 @@ async fn test_saveconfig_sets_prefs() {
         let msg = ttrss::settings::saveconfig(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("COMBINED_DISPLAY_MODE", json!("false")),
                 ("USER_STYLESHEET", json!("body { color: red; }")),
-            ]),
+            ],
         )
         .await;
 
@@ -101,13 +97,13 @@ async fn test_saveconfig_boolean_default() {
         let _ = ttrss::settings::saveconfig(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 (
                     "boolean_prefs",
                     json!("SHOW_CONTENT_PREVIEW,HIDE_READ_FEEDS"),
                 ),
                 ("USER_STYLESHEET", json!("x")),
-            ]),
+            ],
         )
         .await;
 
@@ -134,10 +130,10 @@ async fn test_saveconfig_ignores_invalid_pref() {
         let _ = ttrss::settings::saveconfig(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("NOT_A_PREF", json!("value")),
                 ("USER_STYLESHEET", json!("a")),
-            ]),
+            ],
         )
         .await;
 
@@ -163,7 +159,7 @@ async fn test_saveconfig_blacklisted_tags_normalized() {
         let _ = ttrss::settings::saveconfig(
             &state,
             &sess,
-            &request(&[("BLACKLISTED_TAGS", json!("News, news, MAIN, 5, main"))]),
+            &common::params![("BLACKLISTED_TAGS", json!("News, news, MAIN, 5, main"))],
         )
         .await;
 
@@ -187,7 +183,7 @@ async fn test_saveconfig_need_reload_on_theme_change() {
         let msg = ttrss::settings::saveconfig(
             &state,
             &sess,
-            &request(&[("USER_CSS_THEME", json!("dark"))]),
+            &common::params![("USER_CSS_THEME", json!("dark"))],
         )
         .await;
 
@@ -209,9 +205,12 @@ async fn test_saveconfig_no_reload_unchanged() {
 
         // Saving an unchanged `USER_CSS_THEME` (still the default "") does not
         // trigger a reload.
-        let msg =
-            ttrss::settings::saveconfig(&state, &sess, &request(&[("USER_CSS_THEME", json!(""))]))
-                .await;
+        let msg = ttrss::settings::saveconfig(
+            &state,
+            &sess,
+            &common::params![("USER_CSS_THEME", json!(""))],
+        )
+        .await;
 
         assert_eq!(msg, "The configuration was saved.");
         Ok(())
@@ -237,7 +236,7 @@ async fn test_saveconfig_digest_time_resets() {
         let _ = ttrss::settings::saveconfig(
             &state,
             &sess,
-            &request(&[("DIGEST_PREFERRED_TIME", json!("05:00"))]),
+            &common::params![("DIGEST_PREFERRED_TIME", json!("05:00"))],
         )
         .await;
 
@@ -262,10 +261,10 @@ async fn test_resetconfig_discards_overrides() {
         let _ = ttrss::settings::saveconfig(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("SHOW_CONTENT_PREVIEW", json!("false")),
                 ("USER_STYLESHEET", json!("x")),
-            ]),
+            ],
         )
         .await;
         sqlx::query(
@@ -327,7 +326,7 @@ async fn test_set_pref_refreshes_prefs_cache() {
         let _ = ttrss::settings::set_pref(
             &state,
             &sess,
-            &request(&[("key", json!("USER_LANGUAGE")), ("value", json!("de_DE"))]),
+            &common::params![("key", json!("USER_LANGUAGE")), ("value", json!("de_DE"))],
         )
         .await;
 

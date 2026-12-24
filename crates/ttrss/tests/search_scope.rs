@@ -21,7 +21,7 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use sqlx::Row;
 use test_db::template::with_test_db;
 use ttrss::AppState;
@@ -37,10 +37,6 @@ async fn setup(url: &str) -> (AppState, Sess, Db) {
     let sess = Sess::new("test-sid".to_string());
     sess.replace("test-sid".to_string(), data);
     (state, sess, db)
-}
-
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
 }
 
 fn params(feed: &str, search: &str, search_language: &str) -> HeadlinesParams {
@@ -257,11 +253,11 @@ async fn catchup_scoped_to_search() {
         let result = ttrss::feeds::catchup_feed(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("feed_id", json!("1")),
                 ("search_query", json!("task")),
                 ("search_lang", json!("english")),
-            ]),
+            ],
         )
         .await;
         assert!(result.get("counters").is_some(), "got {result}");
@@ -311,12 +307,12 @@ async fn catchup_search_with_mode_window() {
         ttrss::feeds::catchup_feed(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("feed_id", json!("1")),
                 ("mode", json!("1day")),
                 ("search_query", json!("task")),
                 ("search_lang", json!("english")),
-            ]),
+            ],
         )
         .await;
 

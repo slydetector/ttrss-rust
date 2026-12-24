@@ -23,10 +23,6 @@ async fn setup(url: &str) -> common::TestEnv {
         .await
 }
 
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 const IFRAME_HTML: &str = "<p>Watch this:</p><iframe src=\"http://example.com/embed\" width=\"560\" height=\"315\"></iframe>";
 
 /// Feed 5 (in fixture cat 1) with one unread entry whose content carries a
@@ -62,10 +58,10 @@ async fn add_iframe_entry(pool: &sqlx::PgPool) {
 async fn headline_content(
     state: &AppState,
     sess: &Sess,
-    pairs: &[(&str, Value)],
+    params: Map<String, Value>,
 ) -> Option<String> {
     let (status, content) =
-        api::before_and_dispatch(state, sess, "getheadlines", &request(pairs), None, false).await;
+        api::before_and_dispatch(state, sess, "getheadlines", &params, None, false).await;
     assert_eq!(status, 0);
     content
         .as_array()
@@ -82,7 +78,7 @@ async fn article_content(state: &AppState, sess: &Sess) -> Option<String> {
         state,
         sess,
         "getarticle",
-        &request(&[("article_id", json!([50]))]),
+        &common::params![("article_id", json!([50]))],
         None,
         false,
     )
@@ -106,7 +102,7 @@ async fn test_headlines_strips_iframe_without_flag() {
         let content = headline_content(
             &state,
             &sess,
-            &[("feed_id", json!("5")), ("show_content", json!(true))],
+            common::params![("feed_id", json!("5")), ("show_content", json!(true))],
         )
         .await
         .expect("article 50 in headlines");
@@ -133,7 +129,7 @@ async fn test_headlines_keeps_hardened_iframe_with_flag() {
         let content = headline_content(
             &state,
             &sess,
-            &[
+            common::params![
                 ("feed_id", json!("5")),
                 ("show_content", json!(true)),
                 ("has_sandbox", json!("true")),
@@ -174,7 +170,7 @@ async fn test_getarticle_reads_the_session_flag() {
         let content = headline_content(
             &state,
             &sess,
-            &[
+            common::params![
                 ("feed_id", json!("5")),
                 ("show_content", json!(true)),
                 ("has_sandbox", json!("true")),
@@ -218,7 +214,7 @@ async fn test_headlines_score_is_json_string() {
             &state,
             &sess,
             "getheadlines",
-            &request(&[("feed_id", json!("5"))]),
+            &common::params![("feed_id", json!("5"))],
             None,
             false,
         )

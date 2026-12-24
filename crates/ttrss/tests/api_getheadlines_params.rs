@@ -43,14 +43,10 @@ async fn setup(url: &str) -> common::TestEnv {
         .await
 }
 
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// `getheadlines` → the response item ids (in order).
-async fn ids(state: &AppState, sess: &Sess, pairs: &[(&str, Value)]) -> Vec<i32> {
+async fn ids(state: &AppState, sess: &Sess, params: Map<String, Value>) -> Vec<i32> {
     let (status, content) =
-        api::before_and_dispatch(state, sess, "getheadlines", &request(pairs), None, false).await;
+        api::before_and_dispatch(state, sess, "getheadlines", &params, None, false).await;
     assert_eq!(status, 0);
     content
         .as_array()
@@ -116,7 +112,7 @@ async fn test_search_filters_headlines() {
 
         // No search → both articles (newest first).
         assert_eq!(
-            ids(&state, &sess, &[("feed_id", json!(5))]).await,
+            ids(&state, &sess, common::params![("feed_id", json!(5))]).await,
             vec![51, 50]
         );
         // `search=zebra` → only the zebra article (the port once ignored it).
@@ -124,7 +120,7 @@ async fn test_search_filters_headlines() {
             ids(
                 &state,
                 &sess,
-                &[("feed_id", json!(5)), ("search", json!("zebra"))]
+                common::params![("feed_id", json!(5)), ("search", json!("zebra"))]
             )
             .await,
             vec![50],
@@ -135,7 +131,7 @@ async fn test_search_filters_headlines() {
             ids(
                 &state,
                 &sess,
-                &[("feed_id", json!(5)), ("search", json!("quokka"))]
+                common::params![("feed_id", json!(5)), ("search", json!("quokka"))]
             )
             .await,
             vec![51],
@@ -190,7 +186,7 @@ async fn test_start_ts_filters_headlines() {
 
         // No `start_ts` → both articles (newest first).
         assert_eq!(
-            ids(&state, &sess, &[("feed_id", json!(6))]).await,
+            ids(&state, &sess, common::params![("feed_id", json!(6))]).await,
             vec![61, 60]
         );
 
@@ -203,7 +199,7 @@ async fn test_start_ts_filters_headlines() {
             ids(
                 &state,
                 &sess,
-                &[("feed_id", json!(6)), ("start_ts", json!(ts))]
+                common::params![("feed_id", json!(6)), ("start_ts", json!(ts))]
             )
             .await,
             vec![61],
@@ -218,7 +214,7 @@ async fn test_start_ts_filters_headlines() {
             ids(
                 &state,
                 &sess,
-                &[("feed_id", json!(6)), ("start_ts", json!(future))]
+                common::params![("feed_id", json!(6)), ("start_ts", json!(future))]
             )
             .await,
             Vec::<i32>::new()
@@ -248,7 +244,7 @@ async fn test_headline_row_archived_article() {
             &state,
             &sess,
             "getheadlines",
-            &request(&[("feed_id", json!("-4"))]),
+            &common::params![("feed_id", json!("-4"))],
             None,
             false,
         )
@@ -289,7 +285,7 @@ async fn test_check_first_id_changed_result_set() {
             ids(
                 &state,
                 &sess,
-                &[
+                common::params![
                     ("feed_id", json!(5)),
                     ("skip", json!(1)),
                     ("check_first_id", json!(51))
@@ -304,7 +300,7 @@ async fn test_check_first_id_changed_result_set() {
             ids(
                 &state,
                 &sess,
-                &[
+                common::params![
                     ("feed_id", json!(5)),
                     ("skip", json!(1)),
                     ("check_first_id", json!(50))
@@ -319,7 +315,7 @@ async fn test_check_first_id_changed_result_set() {
             ids(
                 &state,
                 &sess,
-                &[("feed_id", json!(5)), ("check_first_id", json!(50))]
+                common::params![("feed_id", json!(5)), ("check_first_id", json!(50))]
             )
             .await,
             vec![51, 50],
@@ -386,7 +382,7 @@ async fn test_force_update_stale_feed_fetches() {
         let mock = feed_mock(200);
         add_force_feed(pool, &mock.url("/feed"), "2020-01-01 00:00:00", false).await;
 
-        ids(&state, &sess, &[("feed_id", json!(5)), ("force_update", json!(true))]).await;
+        ids(&state, &sess, common::params![("feed_id", json!(5)), ("force_update", json!(true))]).await;
 
         // The synchronous fetch imported the mock feed's single article.
         let n: i64 = sqlx::query_scalar(
@@ -425,7 +421,7 @@ async fn test_force_update_recent_feed_resets_stamps() {
         ids(
             &state,
             &sess,
-            &[("feed_id", json!(5)), ("force_update", json!(true))],
+            common::params![("feed_id", json!(5)), ("force_update", json!(true))],
         )
         .await;
 
@@ -458,7 +454,7 @@ async fn test_force_update_cache_images_feed_resets_stamps() {
         ids(
             &state,
             &sess,
-            &[("feed_id", json!(5)), ("force_update", json!(true))],
+            common::params![("feed_id", json!(5)), ("force_update", json!(true))],
         )
         .await;
 
@@ -622,7 +618,7 @@ async fn test_force_update_other_users_feed_untouched() {
         ids(
             &state,
             &sess,
-            &[("feed_id", json!(5)), ("force_update", json!(true))],
+            common::params![("feed_id", json!(5)), ("force_update", json!(true))],
         )
         .await;
 

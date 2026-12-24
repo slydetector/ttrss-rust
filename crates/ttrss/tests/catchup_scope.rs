@@ -13,7 +13,7 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use sqlx::AssertSqlSafe;
 use test_db::template::with_test_db;
 use ttrss::core::db::Db;
@@ -25,10 +25,6 @@ async fn setup(url: &str) -> common::TestEnv {
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// One owner-1 entry row: the columns `_catchup` reads or writes.
 struct Row {
     ref_id: i32,
@@ -100,7 +96,8 @@ async fn test_catchup_single_feed() {
         // `RPC::catchupFeed` with `feed_id = 1`: the single-feed arm of
         // `Feeds::_catchup` — only that feed's UNREAD entries are marked read.
         let result =
-            ttrss::feeds::catchup_feed(&state, &sess, &request(&[("feed_id", json!("1"))])).await;
+            ttrss::feeds::catchup_feed(&state, &sess, &common::params![("feed_id", json!("1"))])
+                .await;
         assert!(
             result.get("counters").is_some(),
             "expected a counters reply, got {result}"
@@ -126,7 +123,7 @@ async fn test_catchup_category() {
         let result = ttrss::feeds::catchup_feed(
             &state,
             &sess,
-            &request(&[("feed_id", json!("1")), ("is_cat", json!("1"))]),
+            &common::params![("feed_id", json!("1")), ("is_cat", json!("1"))],
         )
         .await;
         assert!(result.get("counters").is_some(), "got {result}");
@@ -148,7 +145,8 @@ async fn test_catchup_all() {
 
         // `feed_id = -4` (FEED_ALL): every owner-1 entry is in scope.
         let result =
-            ttrss::feeds::catchup_feed(&state, &sess, &request(&[("feed_id", json!("-4"))])).await;
+            ttrss::feeds::catchup_feed(&state, &sess, &common::params![("feed_id", json!("-4"))])
+                .await;
         assert!(result.get("counters").is_some(), "got {result}");
 
         let after = entry_rows(db).await;
@@ -177,7 +175,8 @@ async fn test_catchup_starred() {
         // `feed_id = -1` (FEED_STARRED): the Starred view — only starred entries
         // are marked read.
         let result =
-            ttrss::feeds::catchup_feed(&state, &sess, &request(&[("feed_id", json!("-1"))])).await;
+            ttrss::feeds::catchup_feed(&state, &sess, &common::params![("feed_id", json!("-1"))])
+                .await;
         assert!(result.get("counters").is_some(), "got {result}");
 
         let after = entry_rows(db).await;
@@ -205,7 +204,8 @@ async fn test_catchup_published() {
 
         // `feed_id = -2` (FEED_PUBLISHED): the Published view.
         let result =
-            ttrss::feeds::catchup_feed(&state, &sess, &request(&[("feed_id", json!("-2"))])).await;
+            ttrss::feeds::catchup_feed(&state, &sess, &common::params![("feed_id", json!("-2"))])
+                .await;
         assert!(result.get("counters").is_some(), "got {result}");
 
         let after = entry_rows(db).await;
@@ -239,9 +239,12 @@ async fn test_catchup_label() {
         let before = entry_rows(db).await;
 
         // `feed_id = -1026` = `LABEL_BASE_INDEX - 1 - 1`: label 1's virtual feed.
-        let result =
-            ttrss::feeds::catchup_feed(&state, &sess, &request(&[("feed_id", json!("-1026"))]))
-                .await;
+        let result = ttrss::feeds::catchup_feed(
+            &state,
+            &sess,
+            &common::params![("feed_id", json!("-1026"))],
+        )
+        .await;
         assert!(result.get("counters").is_some(), "got {result}");
 
         let after = entry_rows(db).await;
@@ -275,7 +278,7 @@ async fn test_catchup_cat_labels() {
         let result = ttrss::feeds::catchup_feed(
             &state,
             &sess,
-            &request(&[("feed_id", json!("-2")), ("is_cat", json!("1"))]),
+            &common::params![("feed_id", json!("-2")), ("is_cat", json!("1"))],
         )
         .await;
         assert!(result.get("counters").is_some(), "got {result}");
@@ -328,7 +331,7 @@ async fn test_catchup_tag() {
 
         // Non-numeric `feed_id`: the tag arm.
         let result =
-            ttrss::feeds::catchup_feed(&state, &sess, &request(&[("feed_id", json!("rust"))]))
+            ttrss::feeds::catchup_feed(&state, &sess, &common::params![("feed_id", json!("rust"))])
                 .await;
         assert!(result.get("counters").is_some(), "got {result}");
 
@@ -379,7 +382,7 @@ async fn test_catchup_uncategorized() {
         let result = ttrss::feeds::catchup_feed(
             &state,
             &sess,
-            &request(&[("feed_id", json!("0")), ("is_cat", json!("1"))]),
+            &common::params![("feed_id", json!("0")), ("is_cat", json!("1"))],
         )
         .await;
         assert!(result.get("counters").is_some(), "got {result}");
@@ -474,7 +477,8 @@ async fn test_catchup_fresh() {
         // `feed_id = -3` (FEED_FRESH): the Fresh view — entries entered within
         // the last `FRESH_ARTICLE_MAX_AGE` hours (default 24) with score >= 0.
         let result =
-            ttrss::feeds::catchup_feed(&state, &sess, &request(&[("feed_id", json!("-3"))])).await;
+            ttrss::feeds::catchup_feed(&state, &sess, &common::params![("feed_id", json!("-3"))])
+                .await;
         assert!(result.get("counters").is_some(), "got {result}");
 
         let after = entry_rows(db).await;
@@ -518,7 +522,7 @@ async fn test_catchup_mode_1day() {
         let result = ttrss::feeds::catchup_feed(
             &state,
             &sess,
-            &request(&[("feed_id", json!("-4")), ("mode", json!("1day"))]),
+            &common::params![("feed_id", json!("-4")), ("mode", json!("1day"))],
         )
         .await;
         assert!(result.get("counters").is_some(), "got {result}");
@@ -563,7 +567,7 @@ async fn test_catchup_mode_1week() {
         let result = ttrss::feeds::catchup_feed(
             &state,
             &sess,
-            &request(&[("feed_id", json!("-4")), ("mode", json!("1week"))]),
+            &common::params![("feed_id", json!("-4")), ("mode", json!("1week"))],
         )
         .await;
         assert!(result.get("counters").is_some(), "got {result}");

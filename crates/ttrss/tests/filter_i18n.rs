@@ -9,7 +9,7 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use test_db::template::with_test_db;
 use ttrss::AppState;
 use ttrss::session::Sess;
@@ -24,10 +24,6 @@ async fn setup(url: &str) -> common::TestEnv {
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// Build the per-request `I18nCtx` for a locale (`None` = English).
 fn ctx(state: &AppState, locale: Option<&str>) -> ttrss::i18n::I18nCtx {
     ttrss::i18n::I18nCtx {
@@ -43,7 +39,7 @@ async fn rule_name(state: &AppState, sess: &Sess, locale: Option<&str>) -> Strin
     let rule_str = json!(rule.to_string());
     ttrss::i18n::I18N
         .scope(ctx(state, locale), async {
-            ttrss::filters::print_rule_name(state, sess, &request(&[("rule", rule_str)])).await
+            ttrss::filters::print_rule_name(state, sess, &common::params![("rule", rule_str)]).await
         })
         .await
 }

@@ -12,7 +12,7 @@ use crate::common;
 use axum::http::StatusCode;
 use base64::Engine as _;
 use scraper::{Html, Selector};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, json};
 use test_db::template::with_test_db;
 use ttrss::core::session;
 
@@ -22,10 +22,6 @@ async fn setup(url: &str) -> common::TestEnv {
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// `editfeed` returns the feed row (with a computed `icon` + decrypted
 /// `auth_pass`), the category `<select>`, the update/purge intervals, the user
 /// access level, and the text-search language list.
@@ -34,7 +30,7 @@ async fn test_editfeed_basic() {
     with_test_db(|url| async move {
     let common::TestEnv { state, sess, .. } = setup(&url).await;
 
-    let result = ttrss::feeds::editfeed(&state, &sess, &request(&[("id", json!(1))])).await;
+    let result = ttrss::feeds::editfeed(&state, &sess, &common::params![("id", json!(1))]).await;
     assert!(result.is_object(), "expected object, got {result}");
 
     let feed = &result["feed"];
@@ -155,7 +151,8 @@ async fn test_editfeed_basic() {
 async fn test_editfeed_unknown_feed() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
-        let result = ttrss::feeds::editfeed(&state, &sess, &request(&[("id", json!(9999))])).await;
+        let result =
+            ttrss::feeds::editfeed(&state, &sess, &common::params![("id", json!(9999))]).await;
         assert!(result.is_null(), "expected null, got {result}");
         Ok(())
     })
@@ -177,7 +174,7 @@ async fn test_editfeed_cats_nested() {
     .await
     .unwrap();
 
-    let result = ttrss::feeds::editfeed(&state, &sess, &request(&[("id", json!(1))])).await;
+    let result = ttrss::feeds::editfeed(&state, &sess, &common::params![("id", json!(1))]).await;
     let select = result["cats"]["select"].as_str().unwrap();
     // "Technology" (top) comes before its child "\u{2003}Sub-Tech" (indented by an em space).
     let tech_pos = select.find("Technology").expect("Technology");
@@ -299,7 +296,8 @@ fn parse_doc(html: &str) -> Html {
 async fn test_editfeeds_overview() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
-        let html = ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
+        let html =
+            ttrss::feeds::editfeeds(&state, &sess, &common::params![("ids", json!("1,2"))]).await;
         let doc = parse_doc(&html);
 
         // The three hidden fields (the form's identity).
@@ -344,7 +342,8 @@ async fn test_editfeeds_overview() {
 async fn test_editfeeds_general_tab() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
-        let html = ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
+        let html =
+            ttrss::feeds::editfeeds(&state, &sess, &common::params![("ids", json!("1,2"))]).await;
         let doc = parse_doc(&html);
 
         // The General tab's four selects, each paired with a "Check to enable
@@ -409,7 +408,8 @@ async fn test_editfeeds_general_tab() {
 async fn test_editfeeds_auth_tab() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
-        let html = ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
+        let html =
+            ttrss::feeds::editfeeds(&state, &sess, &common::params![("ids", json!("1,2"))]).await;
         let doc = parse_doc(&html);
 
         // The Authentication tab's login + password inputs (disabled, autocomplete).
@@ -446,7 +446,8 @@ async fn test_editfeeds_auth_tab() {
 async fn test_editfeeds_options_tab() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
-        let html = ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
+        let html =
+            ttrss::feeds::editfeeds(&state, &sess, &common::params![("ids", json!("1,2"))]).await;
         let doc = parse_doc(&html);
 
         // The five boolean options, each a disabled checkbox + caption + toggle.
@@ -490,7 +491,8 @@ async fn test_editfeeds_options_tab() {
 async fn test_editfeeds_category_options() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
-        let html = ttrss::feeds::editfeeds(&state, &sess, &request(&[("ids", json!("1,2"))])).await;
+        let html =
+            ttrss::feeds::editfeeds(&state, &sess, &common::params![("ids", json!("1,2"))]).await;
         let doc = parse_doc(&html);
 
         let options: Vec<(String, bool, bool)> = doc
@@ -669,7 +671,8 @@ async fn test_editfeed_icon_uses_request_self_url() {
         sess.set_self_url("https://example.com/tt-rss");
         std::fs::write(dir.join("feed-icons").join("1"), b"png").unwrap();
 
-        let result = ttrss::feeds::editfeed(&state, &sess, &request(&[("id", json!(1))])).await;
+        let result =
+            ttrss::feeds::editfeed(&state, &sess, &common::params![("id", json!(1))]).await;
         assert_eq!(
             result["feed"]["icon"].as_str().unwrap(),
             "https://example.com/tt-rss/public.php?op=feed_icon&id=1",

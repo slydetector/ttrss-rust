@@ -183,6 +183,20 @@ pub fn sess_auth_module(uid: i32) -> ttrss::session::Sess {
     sess
 }
 
+/// Build a `serde_json::Map` from `("key", value)` pairs, e.g.
+/// `params![("cat_id", json!(1)), ("search", json!("rust"))]`.
+macro_rules! params {
+    () => {
+        serde_json::Map::new()
+    };
+    // `tt` (not `expr`) so commas inside nested macro invocations
+    // (`json!({...})`) don't end the value early.
+    ($(($k:literal, $($v:tt)*)),* $(,)?) => {
+        serde_json::Map::from_iter([$(($k.to_string(), $($v)*),)*].into_iter())
+    };
+}
+pub(crate) use params;
+
 /// Standard test state: [`AppState`] + admin [`Sess`] (the most common pattern).
 pub async fn make_state(url: &str) -> (ttrss::AppState, ttrss::session::Sess) {
     let db = make_db_from_url(url).await.expect("test db");

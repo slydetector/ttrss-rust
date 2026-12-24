@@ -8,7 +8,7 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use test_db::template::with_test_db;
 
 const EM: char = '\u{2003}';
@@ -89,10 +89,6 @@ async fn setup(url: &str) -> common::TestEnv {
     common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// `editrule` with no selection: the full category tree (title order, each
 /// category then its whole subtree then its feeds), the "Uncategorized"
 /// section, and the `<select multiple=<TAB>rue"` opening — byte-for-byte the PHP.
@@ -102,7 +98,8 @@ async fn test_editrule_nested() {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         insert_nested_dataset(state.db.pool()).await;
 
-        let result = ttrss::filters::editrule(&state, &sess, &request(&[("ids", json!(""))])).await;
+        let result =
+            ttrss::filters::editrule(&state, &sess, &common::params![("ids", json!(""))]).await;
         let got = result["multiselect"].as_str().unwrap();
         let want = expected_nested(&[]);
         assert_eq!(got, &want, "nested multi-select mismatch");
@@ -120,9 +117,12 @@ async fn test_editrule_selected() {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         insert_nested_dataset(state.db.pool()).await;
 
-        let result =
-            ttrss::filters::editrule(&state, &sess, &request(&[("ids", json!("0,9011,CAT:903"))]))
-                .await;
+        let result = ttrss::filters::editrule(
+            &state,
+            &sess,
+            &common::params![("ids", json!("0,9011,CAT:903"))],
+        )
+        .await;
         let got = result["multiselect"].as_str().unwrap();
         let want = expected_nested(&["0", "9011", "CAT:903"]);
         assert_eq!(got, &want, "selected multi-select mismatch");
@@ -142,7 +142,7 @@ async fn test_editrule_cat_selected() {
         let result = ttrss::filters::editrule(
             &state,
             &sess,
-            &request(&[("ids", json!("CAT:902,CAT:904,9010"))]),
+            &common::params![("ids", json!("CAT:902,CAT:904,9010"))],
         )
         .await;
         let got = result["multiselect"].as_str().unwrap();
@@ -172,7 +172,7 @@ async fn test_editrule_flat() {
         .unwrap();
 
         let result =
-            ttrss::filters::editrule(&state, &sess, &request(&[("ids", json!("9011"))])).await;
+            ttrss::filters::editrule(&state, &sess, &common::params![("ids", json!("9011"))]).await;
         let got = result["multiselect"].as_str().unwrap();
 
         // Flat list, title order: All feeds (include_all_feeds), then the seed and

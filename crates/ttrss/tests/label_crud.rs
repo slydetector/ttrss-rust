@@ -22,10 +22,6 @@ async fn setup(url: &str) -> common::TestEnv {
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// The label row (or `None`): `{id, owner_uid, fg_color, bg_color, caption}`.
 async fn label_row(db: &Db, id: i32) -> Option<Map<String, Value>> {
     let row = sqlx::query(
@@ -77,7 +73,7 @@ async fn test_edit() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
 
-        let v = ttrss::labels::edit(&state, &sess, &request(&[("id", json!(1))])).await;
+        let v = ttrss::labels::edit(&state, &sess, &common::params![("id", json!(1))]).await;
         let v = v.expect("label found");
         assert_eq!(v["caption"], "test-label-1");
         assert_eq!(v["id"], 1);
@@ -91,7 +87,7 @@ async fn test_edit() {
         let sess2 = Sess::new("other-sid".to_string());
         sess2.replace("other-sid".to_string(), data);
         assert!(
-            ttrss::labels::edit(&state, &sess2, &request(&[("id", json!(1))]))
+            ttrss::labels::edit(&state, &sess2, &common::params![("id", json!(1))])
                 .await
                 .is_none()
         );
@@ -107,7 +103,7 @@ async fn test_edit_not_found() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         assert!(
-            ttrss::labels::edit(&state, &sess, &request(&[("id", json!(9999))]))
+            ttrss::labels::edit(&state, &sess, &common::params![("id", json!(9999))])
                 .await
                 .is_none()
         );
@@ -125,23 +121,29 @@ async fn test_add_label() {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         let db = &state.db;
 
-        let out =
-            ttrss::labels::add_label(&state, &sess, &request(&[("caption", json!("My Label"))]))
-                .await
-                .expect("add");
+        let out = ttrss::labels::add_label(
+            &state,
+            &sess,
+            &common::params![("caption", json!("My Label"))],
+        )
+        .await
+        .expect("add");
         assert_eq!(out, "Created label <b>My Label</b>");
         assert_eq!(ttrss::labels::find_id(db.pool(), "My Label", 1).await, 3);
 
         // A duplicate caption is not created (case-insensitive) and returns empty.
-        let out =
-            ttrss::labels::add_label(&state, &sess, &request(&[("caption", json!("my label"))]))
-                .await
-                .expect("add dup");
+        let out = ttrss::labels::add_label(
+            &state,
+            &sess,
+            &common::params![("caption", json!("my label"))],
+        )
+        .await
+        .expect("add dup");
         assert_eq!(out, "");
         assert_eq!(ttrss::labels::find_id(db.pool(), "my label", 1).await, 3);
 
         // An empty caption creates nothing.
-        let out = ttrss::labels::add_label(&state, &sess, &request(&[("caption", json!(""))]))
+        let out = ttrss::labels::add_label(&state, &sess, &common::params![("caption", json!(""))])
             .await
             .expect("add empty");
         assert_eq!(out, "");
@@ -162,7 +164,7 @@ async fn test_add_label_output_suppress() {
         let out = ttrss::labels::add_label(
             &state,
             &sess,
-            &request(&[("caption", json!("Quiet Label")), ("output", json!("1"))]),
+            &common::params![("caption", json!("Quiet Label")), ("output", json!("1"))],
         )
         .await
         .expect("add");
@@ -201,7 +203,7 @@ async fn test_remove_labels() {
         .await
         .expect("set cache");
 
-    ttrss::labels::remove_labels(&state, &sess, &request(&[("ids", json!("1"))]))
+    ttrss::labels::remove_labels(&state, &sess, &common::params![("ids", json!("1"))])
         .await
         .expect("remove");
 
@@ -249,7 +251,7 @@ async fn test_save_rename() {
     let out = ttrss::labels::save(
         &state,
         &sess,
-        &request(&[("id", json!(1)), ("caption", json!("Renamed Label"))]),
+        &common::params![("id", json!(1)), ("caption", json!("Renamed Label"))],
     )
     .await
     .expect("save");
@@ -278,7 +280,7 @@ async fn test_save_collision() {
         let out = ttrss::labels::save(
             &state,
             &sess,
-            &request(&[("id", json!(1)), ("caption", json!("test-label-2"))]),
+            &common::params![("id", json!(1)), ("caption", json!("test-label-2"))],
         )
         .await
         .expect("save");
@@ -301,7 +303,7 @@ async fn test_save_not_found() {
         let out = ttrss::labels::save(
             &state,
             &sess,
-            &request(&[("id", json!(9999)), ("caption", json!("X"))]),
+            &common::params![("id", json!(9999)), ("caption", json!("X"))],
         )
         .await
         .expect("save");
@@ -330,12 +332,12 @@ async fn test_colorset_both() {
         ttrss::labels::colorset(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("kind", json!("both")),
                 ("ids", json!(1)),
                 ("fg", json!("#111111")),
                 ("bg", json!("#222222")),
-            ]),
+            ],
         )
         .await
         .expect("colorset");
@@ -366,11 +368,11 @@ async fn test_colorset_single() {
         ttrss::labels::colorset(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("kind", json!("fg")),
                 ("ids", json!(1)),
                 ("color", json!("#abcdef")),
-            ]),
+            ],
         )
         .await
         .expect("colorset");
@@ -397,7 +399,7 @@ async fn test_colorreset() {
             .await
             .expect("set colors");
 
-        ttrss::labels::colorreset(&state, &sess, &request(&[("ids", json!(1))]))
+        ttrss::labels::colorreset(&state, &sess, &common::params![("ids", json!(1))])
             .await
             .expect("colorreset");
 

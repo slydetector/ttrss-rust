@@ -18,11 +18,6 @@ async fn setup(url: &str) -> common::TestEnv {
     common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
-/// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// Wrap a JSON object into the array-of-JSON-strings shape the front-end posts
 /// for `rule`/`action` params.
 fn rule_param(rules: &[Value]) -> Value {
@@ -177,7 +172,7 @@ async fn test_savefilterorder() {
         ttrss::filters::savefilterorder(
             &state,
             &sess,
-            &request(&[("payload", json!(payload.to_string()))]),
+            &common::params![("payload", json!(payload.to_string()))],
         )
         .await
         .expect("save order");
@@ -212,7 +207,7 @@ async fn test_remove_filters() {
     .unwrap();
     sqlx::query("INSERT INTO ttrss_filters2_actions (filter_id, action_id, action_param) VALUES ($1, 1, '')").bind(id).execute(db.pool()).await.unwrap();
 
-    ttrss::filters::remove_filters(&state, &sess, &request(&[("ids", json!(id.to_string()))]))
+    ttrss::filters::remove_filters(&state, &sess, &common::params![("ids", json!(id.to_string()))])
         .await
         .expect("remove");
 
@@ -223,7 +218,7 @@ async fn test_remove_filters() {
 
     // An empty `ids` list is a no-op.
     let keep = insert_filter(db, "Keep").await;
-    ttrss::filters::remove_filters(&state, &sess, &request(&[]))
+    ttrss::filters::remove_filters(&state, &sess, &common::params![])
         .await
         .expect("noop");
     assert!(filter_row(db, keep).await.is_some());
@@ -255,14 +250,14 @@ async fn test_edit_save() {
 
         let rule_payload =
             rule_param(&[json!({"reg_exp": "  new  ", "filter_type": 1, "inverse": true})]);
-        let req = request(&[
+        let req = common::params![
             ("id", json!(id.to_string())),
             ("title", json!(" New <b>Title</b> ")),
             ("enabled", json!("off")),
             ("match_any_rule", json!("on")),
             ("inverse", json!("on")),
             ("rule", rule_payload),
-        ]);
+        ];
         ttrss::filters::edit_save(&state, &sess, &req)
             .await
             .expect("save");
@@ -296,7 +291,7 @@ async fn test_edit_save() {
         ttrss::filters::edit_save(
             &state,
             &sess,
-            &request(&[("id", json!(other.to_string())), ("title", json!("Hacked"))]),
+            &common::params![("id", json!(other.to_string())), ("title", json!("Hacked"))],
         )
         .await
         .expect("save other");
@@ -320,7 +315,7 @@ async fn test_add_filter() {
         let db = &state.db;
         let before = filter_count(db).await;
 
-        let req = request(&[
+        let req = common::params![
             ("title", json!("My Filter")),
             ("enabled", json!("on")),
             ("match_any_rule", json!("on")),
@@ -333,7 +328,7 @@ async fn test_add_filter() {
                 "action",
                 rule_param(&[json!({"action_id": 2, "action_param": ""})]),
             ),
-        ]);
+        ];
         ttrss::filters::add_filter(&state, &sess, &req)
             .await
             .expect("add");
@@ -366,13 +361,13 @@ async fn test_add_filter_score_action() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         let db = &state.db;
-        let req = request(&[
+        let req = common::params![
             ("title", json!("Score")),
             (
                 "action",
                 rule_param(&[json!({"action_id": 6, "action_param": "+5"})]),
             ),
-        ]);
+        ];
         ttrss::filters::add_filter(&state, &sess, &req)
             .await
             .expect("add");
@@ -397,13 +392,13 @@ async fn test_add_filter_tag_action() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         let db = &state.db;
-        let req = request(&[
+        let req = common::params![
             ("title", json!("Tags")),
             (
                 "action",
                 rule_param(&[json!({"action_id": 4, "action_param": "World, Hello, world"})]),
             ),
-        ]);
+        ];
         ttrss::filters::add_filter(&state, &sess, &req)
             .await
             .expect("add");
@@ -437,7 +432,7 @@ async fn test_clone_filters() {
     sqlx::query("INSERT INTO ttrss_filters2_rules (filter_id, reg_exp, filter_type) VALUES ($1, 'rule1', 1)").bind(src).execute(db.pool()).await.unwrap();
     sqlx::query("INSERT INTO ttrss_filters2_actions (filter_id, action_id, action_param) VALUES ($1, 2, '')").bind(src).execute(db.pool()).await.unwrap();
 
-    ttrss::filters::clone_filters(&state, &sess, &request(&[("ids", json!(src.to_string()))]))
+    ttrss::filters::clone_filters(&state, &sess, &common::params![("ids", json!(src.to_string()))])
         .await
         .expect("clone");
 
@@ -462,10 +457,10 @@ async fn test_clone_filters() {
     ttrss::filters::clone_filters(
         &state,
         &sess,
-        &request(&[
+        &common::params![
             ("ids", json!(src2.to_string())),
             ("new_filter_title", json!(" My Clone ")),
-        ]),
+        ],
     )
     .await
     .expect("clone2");
@@ -502,7 +497,7 @@ async fn test_join_filters() {
     ttrss::filters::join_filters(
         &state,
         &sess,
-        &request(&[("ids", json!(format!("{base},{other}")))]),
+        &common::params![("ids", json!(format!("{base},{other}")))],
     )
     .await
     .expect("join");

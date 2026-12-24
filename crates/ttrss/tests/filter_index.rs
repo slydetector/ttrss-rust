@@ -9,7 +9,7 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use test_db::template::with_test_db;
 use ttrss::core::phpser::Value as PValue;
 
@@ -19,10 +19,6 @@ async fn setup(url: &str) -> common::TestEnv {
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// `index` renders the filters tab page: the Dojo tree / store widgets and the
 /// toolbar button labels (`__()` is the identity) are present, and the search
 /// box is empty when there is no search.
@@ -30,7 +26,7 @@ fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
 async fn test_index_structure() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
-        let html = ttrss::filters::index(&state, &sess, &request(&[])).await;
+        let html = ttrss::filters::index(&state, &sess, &common::params![]).await;
 
         // The Dojo widgets the front-end relies on (structure, not whitespace).
         assert!(html.contains("<div dojoType='dijit.layout.BorderContainer' gutters='false'>"));
@@ -75,7 +71,7 @@ async fn test_index_search_param() {
         let html = ttrss::filters::index(
             &state,
             &sess,
-            &request(&[("search", json!("rust & \"dev\""))]),
+            &common::params![("search", json!("rust & \"dev\""))],
         )
         .await;
 
@@ -103,7 +99,7 @@ async fn test_index_search_from_session() {
                 PValue::Bytes(b"prior search".to_vec()),
             )
         });
-        let html = ttrss::filters::index(&state, &sess, &request(&[])).await;
+        let html = ttrss::filters::index(&state, &sess, &common::params![]).await;
         assert!(html.contains("value=\"prior search\""));
         Ok(())
     })

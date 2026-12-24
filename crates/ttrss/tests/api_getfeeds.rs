@@ -30,14 +30,10 @@ async fn setup(url: &str) -> common::TestEnv {
         .await
 }
 
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// Dispatch `getfeeds` and return the content array.
-async fn get_feeds(state: &AppState, sess: &Sess, pairs: &[(&str, Value)]) -> Value {
+async fn get_feeds(state: &AppState, sess: &Sess, params: Map<String, Value>) -> Value {
     let (status, content) =
-        api::before_and_dispatch(state, sess, "getfeeds", &request(pairs), None, false).await;
+        api::before_and_dispatch(state, sess, "getfeeds", &params, None, false).await;
     assert_eq!(status, 0, "getfeeds should succeed: {content}");
     content
 }
@@ -68,7 +64,7 @@ async fn special_feeds_cat_minus_1() {
         let c = get_feeds(
             &state,
             &sess,
-            &[("cat_id", json!(ttrss::cats::CAT_SPECIAL))],
+            common::params![("cat_id", json!(ttrss::cats::CAT_SPECIAL))],
         )
         .await;
         // Six special feeds, PHP's fixed order: Starred, Published, Fresh, All,
@@ -107,7 +103,12 @@ async fn special_feeds_cat_minus_1() {
 async fn labels_cat_minus_2() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
-        let c = get_feeds(&state, &sess, &[("cat_id", json!(ttrss::cats::CAT_LABELS))]).await;
+        let c = get_feeds(
+            &state,
+            &sess,
+            common::params![("cat_id", json!(ttrss::cats::CAT_LABELS))],
+        )
+        .await;
         // Both labels (0 unread each, but unread_only=false so they appear).
         let titles: std::collections::BTreeSet<String> = c
             .as_array()
@@ -138,7 +139,7 @@ async fn all_except_virtual_cat_minus_3_full_shape() {
         let c = get_feeds(
             &state,
             &sess,
-            &[("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL))],
+            common::params![("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL))],
         )
         .await;
         // All 4 real feeds, ordered by title (all order_id 0): Ars(3), HN(1),
@@ -185,7 +186,7 @@ async fn real_cat_lists_only_that_cats_feeds() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         // Cat 1 (Technology) has feeds 1,2,3 and no children.
-        let c = get_feeds(&state, &sess, &[("cat_id", json!(1))]).await;
+        let c = get_feeds(&state, &sess, common::params![("cat_id", json!(1))]).await;
         let mut got = ids(&c);
         got.sort();
         assert_eq!(got, vec![1, 2, 3]);
@@ -200,7 +201,7 @@ async fn uncategorized_cat_0_is_empty() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         // No uncategorized (cat_id NULL/0) feeds in the fixture → empty.
-        let c = get_feeds(&state, &sess, &[("cat_id", json!(0))]).await;
+        let c = get_feeds(&state, &sess, common::params![("cat_id", json!(0))]).await;
         assert_eq!(c.as_array().unwrap().len(), 0);
         Ok(())
     })
@@ -222,10 +223,10 @@ async fn unread_only_drops_zero_unread_feeds() {
     .unwrap();
 
     // Without unread_only: 5 feeds (the empty one included).
-    let all = get_feeds(&state, &sess, &[("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL))]).await;
+    let all = get_feeds(&state, &sess, common::params![("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL))]).await;
     assert_eq!(all.as_array().unwrap().len(), 5);
     // With unread_only: the 0-unread feed is dropped → 4.
-    let only = get_feeds(&state, &sess, &[("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL)), ("unread_only", json!(true))]).await;
+    let only = get_feeds(&state, &sess, common::params![("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL)), ("unread_only", json!(true))]).await;
     assert_eq!(only.as_array().unwrap().len(), 4);
     assert!(!ids(&only).contains(&5));
         Ok(())
@@ -240,7 +241,7 @@ async fn limit_and_offset_paginate() {
         let first = get_feeds(
             &state,
             &sess,
-            &[
+            common::params![
                 ("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL)),
                 ("limit", json!(2)),
             ],
@@ -250,7 +251,7 @@ async fn limit_and_offset_paginate() {
         let second = get_feeds(
             &state,
             &sess,
-            &[
+            common::params![
                 ("cat_id", json!(ttrss::cats::CAT_ALL_EXCEPT_VIRTUAL)),
                 ("limit", json!(2)),
                 ("offset", json!(2)),
@@ -299,7 +300,7 @@ async fn include_nested_folds_child_cat_unread() {
     let c = get_feeds(
         &state,
         &sess,
-        &[("cat_id", json!(1)), ("include_nested", json!(true))],
+        common::params![("cat_id", json!(1)), ("include_nested", json!(true))],
     )
     .await;
     let child = c

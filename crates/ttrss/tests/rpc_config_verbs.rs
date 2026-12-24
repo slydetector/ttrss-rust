@@ -7,7 +7,7 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use test_db::template::with_test_db;
 
 type Pool = sqlx::PgPool;
@@ -19,10 +19,6 @@ async fn setup(url: &str) -> common::TestEnv {
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// The default-profile (profile IS NULL) override value for a pref (None if
 /// the override row is absent).
 async fn pref_value(db: &Pool, pref_name: &str) -> Option<String> {
@@ -47,10 +43,10 @@ async fn test_set_pref_sets_bool() {
         let rv = ttrss::settings::set_pref(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("key", json!("COMBINED_DISPLAY_MODE")),
                 ("value", json!("false")),
-            ]),
+            ],
         )
         .await;
         assert_eq!(
@@ -79,7 +75,7 @@ async fn test_set_pref_stylesheet_keeps_tags() {
         let rv = ttrss::settings::set_pref(
             &state,
             &sess,
-            &request(&[("key", json!("USER_STYLESHEET")), ("value", json!(posted))]),
+            &common::params![("key", json!("USER_STYLESHEET")), ("value", json!(posted))],
         )
         .await;
         assert_eq!(
@@ -104,10 +100,10 @@ async fn test_set_pref_strips_tags_other() {
         let rv = ttrss::settings::set_pref(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("key", json!("SHORT_DATE_FORMAT")),
                 ("value", json!("<b>M d</b>")),
-            ]),
+            ],
         )
         .await;
         assert_eq!(
@@ -135,7 +131,7 @@ async fn test_toggle_pref_flips_bool() {
         let rv1 = ttrss::settings::toggle_pref(
             &state,
             &sess,
-            &request(&[("key", json!("HIDE_READ_FEEDS"))]),
+            &common::params![("key", json!("HIDE_READ_FEEDS"))],
         )
         .await;
         assert_eq!(
@@ -148,7 +144,7 @@ async fn test_toggle_pref_flips_bool() {
         let rv2 = ttrss::settings::toggle_pref(
             &state,
             &sess,
-            &request(&[("key", json!("HIDE_READ_FEEDS"))]),
+            &common::params![("key", json!("HIDE_READ_FEEDS"))],
         )
         .await;
         assert_eq!(pref_value(db, "HIDE_READ_FEEDS").await.as_deref(), Some(""));
@@ -166,7 +162,8 @@ async fn test_set_widescreen() {
         let db = state.db.pool();
 
         let rv1 =
-            ttrss::settings::set_widescreen(&state, &sess, &request(&[("wide", json!("1"))])).await;
+            ttrss::settings::set_widescreen(&state, &sess, &common::params![("wide", json!("1"))])
+                .await;
         assert_eq!(
             pref_value(db, "WIDESCREEN_MODE").await.as_deref(),
             Some("1")
@@ -174,7 +171,8 @@ async fn test_set_widescreen() {
         assert_eq!(rv1, json!({ "wide": 1 }));
 
         let rv2 =
-            ttrss::settings::set_widescreen(&state, &sess, &request(&[("wide", json!("0"))])).await;
+            ttrss::settings::set_widescreen(&state, &sess, &common::params![("wide", json!("0"))])
+                .await;
         assert_eq!(pref_value(db, "WIDESCREEN_MODE").await.as_deref(), Some(""));
         assert_eq!(rv2, json!({ "wide": 0 }));
         Ok(())
@@ -191,12 +189,12 @@ async fn test_client_log_acks() {
         let rv = ttrss::settings::client_log(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("msg", json!("some client error")),
                 ("file", json!("js/foo.js")),
                 ("line", json!("42")),
                 ("context", json!("ctx")),
-            ]),
+            ],
         )
         .await;
         assert_eq!(rv, json!({ "message": "HOST_ERROR_LOGGED" }));
@@ -212,7 +210,8 @@ async fn test_client_log_empty_noop() {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
 
         // An empty `msg` logs nothing and echoes nothing (JSON `null`).
-        let rv = ttrss::settings::client_log(&state, &sess, &request(&[("msg", json!(""))])).await;
+        let rv =
+            ttrss::settings::client_log(&state, &sess, &common::params![("msg", json!(""))]).await;
         assert_eq!(rv, Value::Null);
         Ok(())
     })

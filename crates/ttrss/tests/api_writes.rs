@@ -12,7 +12,7 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use test_db::template::with_test_db;
 use ttrss::api;
 use ttrss::core::db::Db;
@@ -26,10 +26,6 @@ async fn setup(url: &str) -> common::TestEnv {
 }
 
 /// `$_REQUEST` payload as the handler's body map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// Enable the per-user API gate (the `before_and_dispatch` auth check).
 async fn enable_api(db: &Db) {
     sqlx::query(
@@ -47,7 +43,8 @@ async fn test_get_version() {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         enable_api(&state.db).await;
         let (status, content) =
-            api::before_and_dispatch(&state, &sess, "getversion", &request(&[]), None, false).await;
+            api::before_and_dispatch(&state, &sess, "getversion", &common::params![], None, false)
+                .await;
         assert_eq!(status, 0);
         assert_eq!(content["version"], "26.11-f79ed36");
         Ok(())
@@ -61,9 +58,15 @@ async fn test_get_api_level() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         enable_api(&state.db).await;
-        let (status, content) =
-            api::before_and_dispatch(&state, &sess, "getapilevel", &request(&[]), None, false)
-                .await;
+        let (status, content) = api::before_and_dispatch(
+            &state,
+            &sess,
+            "getapilevel",
+            &common::params![],
+            None,
+            false,
+        )
+        .await;
         assert_eq!(status, 0);
         assert_eq!(content["level"], 25);
         Ok(())
@@ -78,7 +81,8 @@ async fn test_api_disabled() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         let (status, content) =
-            api::before_and_dispatch(&state, &sess, "getversion", &request(&[]), None, false).await;
+            api::before_and_dispatch(&state, &sess, "getversion", &common::params![], None, false)
+                .await;
         assert_eq!(status, 1);
         assert_eq!(content["error"], "API_DISABLED");
         Ok(())
@@ -97,7 +101,8 @@ async fn test_logout() {
         assert_eq!(sess.data().uid(), Some(1));
 
         let (status, content) =
-            api::before_and_dispatch(&state, &sess, "logout", &request(&[]), None, false).await;
+            api::before_and_dispatch(&state, &sess, "logout", &common::params![], None, false)
+                .await;
         assert_eq!(status, 0);
         assert_eq!(content["status"], "OK");
         assert_eq!(sess.data().uid(), None, "session should be destroyed");
@@ -116,7 +121,8 @@ async fn test_logout_not_logged_in() {
         let anon = Sess::new("anon-sid".to_string()); // no `uid`
 
         let (status, content) =
-            api::before_and_dispatch(&state, &anon, "logout", &request(&[]), None, false).await;
+            api::before_and_dispatch(&state, &anon, "logout", &common::params![], None, false)
+                .await;
         assert_eq!(status, 0);
         assert_eq!(content["status"], "OK");
         Ok(())
@@ -132,7 +138,7 @@ async fn test_catchup_feed_ok() {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         // refs 1,2 are feed 1 and unread; ref 3 is feed 1 and already read.
         let (status, content) =
-            api::catchup_feed(&state, &sess, &request(&[("feed_id", json!("1"))])).await;
+            api::catchup_feed(&state, &sess, &common::params![("feed_id", json!("1"))]).await;
         assert_eq!(status, 0);
         assert_eq!(content["status"], "OK");
         let unread: i64 = sqlx::query_scalar(
@@ -156,11 +162,11 @@ async fn test_update_marked() {
         let (status, content) = api::update_article(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("article_ids", json!([1, 2])),
                 ("mode", json!(1)),
                 ("field", json!(0)),
-            ]),
+            ],
         )
         .await;
         assert_eq!(status, 0);
@@ -189,11 +195,11 @@ async fn test_update_unread_mode0() {
         let (status, content) = api::update_article(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("article_ids", json!([1, 4])),
                 ("mode", json!(0)),
                 ("field", json!(2)),
-            ]),
+            ],
         )
         .await;
         assert_eq!(status, 0);
@@ -228,11 +234,11 @@ async fn test_update_toggle() {
         let (status, content) = api::update_article(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("article_ids", json!([1, 4])),
                 ("mode", json!(2)),
                 ("field", json!(0)),
-            ]),
+            ],
         )
         .await;
         assert_eq!(status, 0);
@@ -265,11 +271,11 @@ async fn test_update_note() {
         let (status, content) = api::update_article(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("article_ids", json!([1])),
                 ("field", json!(3)),
                 ("data", json!("hello & goodbye")), // `clean()` strips tags; no tags here
-            ]),
+            ],
         )
         .await;
         assert_eq!(status, 0);
@@ -295,11 +301,11 @@ async fn test_update_score() {
         let (status, content) = api::update_article(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("article_ids", json!([1, 2])),
                 ("field", json!(4)),
                 ("data", json!("5")),
-            ]),
+            ],
         )
         .await;
         assert_eq!(status, 0);
@@ -318,11 +324,11 @@ async fn test_update_score() {
         let (status, content) = api::update_article(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("article_ids", json!([1])),
                 ("field", json!(4)),
                 ("data", json!("0")),
-            ]),
+            ],
         )
         .await;
         assert_eq!(status, 1);
@@ -341,7 +347,7 @@ async fn test_update_incorrect_usage_empty() {
         let (status, content) = api::update_article(
             &state,
             &sess,
-            &request(&[("field", json!(0)), ("mode", json!(1))]),
+            &common::params![("field", json!(0)), ("mode", json!(1))],
         )
         .await;
         assert_eq!(status, 1);
@@ -360,11 +366,11 @@ async fn test_update_incorrect_usage_badmode() {
         let (status, content) = api::update_article(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("article_ids", json!([1])),
                 ("field", json!(0)),
                 ("mode", json!(3)),
-            ]),
+            ],
         )
         .await;
         assert_eq!(status, 1);
@@ -381,7 +387,7 @@ async fn test_unsubscribe_ok() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         let (status, content) =
-            api::unsubscribe_feed(&state, &sess, &request(&[("feed_id", json!(1))])).await;
+            api::unsubscribe_feed(&state, &sess, &common::params![("feed_id", json!(1))]).await;
         assert_eq!(status, 0);
         assert_eq!(content["status"], "OK");
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ttrss_feeds WHERE id = 1")
@@ -391,7 +397,7 @@ async fn test_unsubscribe_ok() {
         assert_eq!(count, 0, "feed 1 not removed");
         // Missing feed → `E_OPERATION_FAILED`.
         let (status, content) =
-            api::unsubscribe_feed(&state, &sess, &request(&[("feed_id", json!(999))])).await;
+            api::unsubscribe_feed(&state, &sess, &common::params![("feed_id", json!(999))]).await;
         assert_eq!(status, 1);
         assert_eq!(content["error"], "E_OPERATION_FAILED");
         Ok(())
@@ -422,10 +428,10 @@ async fn test_subscribe_to_feed_with_update_interval() {
             &state,
             &sess,
             "subscribetofeed",
-            &request(&[
+            &common::params![
                 ("feed_url", json!(feed_url)),
                 ("update_interval", json!(60)),
-            ]),
+            ],
             None,
             false,
         )
@@ -459,10 +465,10 @@ async fn test_subscribe_to_feed_bad_update_interval() {
                 &state,
                 &sess,
                 "subscribetofeed",
-                &request(&[
+                &common::params![
                     ("feed_url", json!("http://127.0.0.1:1/feed.xml")),
                     ("update_interval", bad),
-                ]),
+                ],
                 None,
                 false,
             )
@@ -585,7 +591,7 @@ async fn test_get_feed_update_intervals() {
             &state,
             &sess,
             "getfeedupdateintervals",
-            &request(&[]),
+            &common::params![],
             None,
             false,
         )
@@ -610,11 +616,11 @@ async fn test_set_label_assign() {
         let (status, content) = api::set_article_label(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("article_ids", json!([1, 2])),
                 ("label_id", json!(1026)),
                 ("assign", json!(true)),
-            ]),
+            ],
         )
         .await;
         assert_eq!(status, 0);
@@ -645,11 +651,11 @@ async fn test_set_label_remove() {
         let (status, content) = api::set_article_label(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("article_ids", json!([1])),
                 ("label_id", json!(1026)),
                 ("assign", json!(false)),
-            ]),
+            ],
         )
         .await;
         assert_eq!(status, 0);
@@ -675,11 +681,11 @@ async fn test_set_label_missing() {
         let (status, content) = api::set_article_label(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("article_ids", json!([1])),
                 ("label_id", json!(99999)),
                 ("assign", json!(true)),
-            ]),
+            ],
         )
         .await;
         assert_eq!(status, 0);
@@ -698,11 +704,11 @@ async fn test_share_to_published_ok() {
         let (status, content) = api::share_to_published(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("title", json!("My shared post")),
                 ("url", json!("https://example.com/article-1")),
                 ("content", json!("<p>Hello <b>world</b></p>")),
-            ]),
+            ],
         )
         .await;
         assert_eq!(status, 0);
@@ -745,11 +751,11 @@ async fn test_share_to_published_invalid_url() {
         let (status, content) = api::share_to_published(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("title", json!("Nope")),
                 ("url", json!("not a url")),
                 ("content", json!("body")),
-            ]),
+            ],
         )
         .await;
         assert_eq!(status, 1);
@@ -767,11 +773,11 @@ async fn test_share_to_published_no_title_or_url() {
         let (status, content) = api::share_to_published(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("title", json!("")),
                 ("url", json!("")),
                 ("content", json!("body")),
-            ]),
+            ],
         )
         .await;
         assert_eq!(status, 1);
@@ -793,11 +799,11 @@ async fn test_share_to_published_updates_existing() {
             let (status, _) = api::share_to_published(
                 &state,
                 &sess,
-                &request(&[
+                &common::params![
                     ("title", json!("Post")),
                     ("url", json!("https://example.com/same")),
                     ("content", json!(content)),
-                ]),
+                ],
             )
             .await;
             assert_eq!(status, 0);
@@ -872,7 +878,7 @@ async fn test_get_feed_icon_not_logged_in() {
         let common::TestEnv { state, .. } = setup(&url).await;
         let sess = Sess::new("anon".to_string());
         sess.replace("anon".to_string(), Session::new());
-        let body = request(&[("id", json!(55))]);
+        let body = common::params![("id", json!(55))];
         let res = api::get_feed_icon(
             &state,
             &sess,
@@ -897,7 +903,7 @@ async fn test_get_feed_icon_not_found() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
         enable_api(&state.db).await;
-        let body = request(&[("id", json!(55))]);
+        let body = common::params![("id", json!(55))];
         let res = api::get_feed_icon(
             &state,
             &sess,
@@ -925,7 +931,7 @@ async fn test_get_feed_icon_found_png() {
         std::fs::write(dir.join("feed-icons").join("55"), &png).expect("write icon");
         let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
         enable_api(&state.db).await;
-        let body = request(&[("id", json!(55))]);
+        let body = common::params![("id", json!(55))];
         let res = api::get_feed_icon(
             &state,
             &sess,
@@ -956,7 +962,7 @@ async fn test_get_feed_icon_found_jpeg() {
         std::fs::write(dir.join("feed-icons").join("7"), &jpeg).expect("write icon");
         let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
         enable_api(&state.db).await;
-        let body = request(&[("id", json!(7))]);
+        let body = common::params![("id", json!(7))];
         let res = api::get_feed_icon(
             &state,
             &sess,
@@ -1005,7 +1011,7 @@ async fn test_get_feed_icon_headers() {
         write_icon(&dir, 55, &png);
         let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
         enable_api(&state.db).await;
-        let body = request(&[("id", json!(55))]);
+        let body = common::params![("id", json!(55))];
         let res = api::get_feed_icon(
             &state,
             &sess,
@@ -1084,7 +1090,7 @@ async fn test_get_feed_icon_304_if_modified_since() {
         .expect("marker");
         let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
         enable_api(&state.db).await;
-        let body = request(&[("id", json!(9))]);
+        let body = common::params![("id", json!(9))];
         // First request: 200 with the stamps the client echoes back.
         let res = api::get_feed_icon(
             &state,
@@ -1157,7 +1163,7 @@ async fn test_get_feed_icon_304_if_none_match() {
         .expect("marker");
         let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
         enable_api(&state.db).await;
-        let body = request(&[("id", json!(9))]);
+        let body = common::params![("id", json!(9))];
         let res = api::get_feed_icon(
             &state,
             &sess,
@@ -1199,7 +1205,7 @@ async fn test_get_feed_icon_bom_svg() {
             write_icon(&dir, 9, &svg);
             let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
-            let body = request(&[("id", json!(9))]);
+            let body = common::params![("id", json!(9))];
             let res = api::get_feed_icon(&state, &sess, &body, 1, &axum::http::HeaderMap::new(), false)
                     .await;
             assert_eq!(res.status(), 200);
@@ -1230,7 +1236,7 @@ async fn test_get_feed_icon_svg_served() {
             write_icon(&dir, 3, b"<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>");
             let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
             enable_api(&state.db).await;
-            let body = request(&[("id", json!(3))]);
+            let body = common::params![("id", json!(3))];
             let res = api::get_feed_icon(&state, &sess, &body, 1, &axum::http::HeaderMap::new(), false)
                     .await;
             assert_eq!(res.status(), 200);
@@ -1264,7 +1270,7 @@ async fn test_get_feed_icon_html_rejected() {
         );
         let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
         enable_api(&state.db).await;
-        let body = request(&[("id", json!(4))]);
+        let body = common::params![("id", json!(4))];
         let res = api::get_feed_icon(
             &state,
             &sess,
@@ -1304,7 +1310,7 @@ async fn test_get_feed_icon_ico() {
         write_icon(&dir, 8, &ico);
         let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
         enable_api(&state.db).await;
-        let body = request(&[("id", json!(8))]);
+        let body = common::params![("id", json!(8))];
         let res = api::get_feed_icon(
             &state,
             &sess,
@@ -1348,7 +1354,7 @@ async fn test_get_feed_icon_unknown_binary_served_mp4() {
         write_icon(&dir, 6, bin);
         let common::TestEnv { state, sess, .. } = setup_icon(&url, dir).await;
         enable_api(&state.db).await;
-        let body = request(&[("id", json!(6))]);
+        let body = common::params![("id", json!(6))];
         let res = api::get_feed_icon(
             &state,
             &sess,

@@ -12,7 +12,7 @@ use crate::common;
 use axum::body::to_bytes;
 use axum::extract::{Extension, State};
 use axum::http::{Method, header};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use test_db::template::with_test_db;
 use ttrss::AppState;
 use ttrss::core::db::Db;
@@ -32,10 +32,6 @@ async fn setup_from_url(url: &str) -> (AppState, Sess) {
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// One feed row: the columns `editsaveops` reads/writes.
 struct Feed {
     id: i32,
@@ -124,7 +120,7 @@ async fn test_edit_save_single() {
         let result = ttrss::feeds::edit_save(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("id", json!("1")),
                 ("title", json!("HN Renamed")),
                 ("feed_url", json!("https://hnrss.org/frontpage")),
@@ -136,7 +132,7 @@ async fn test_edit_save_single() {
                 ("cache_images", json!("on")),
                 ("feed_language", json!("en")),
                 ("cat_id", json!("2")),
-            ]),
+            ],
         )
         .await;
         assert!(
@@ -175,7 +171,7 @@ async fn test_edit_save_cat_id_null() {
         let _ = ttrss::feeds::edit_save(
             &state,
             &sess,
-            &request(&[("id", json!("1")), ("cat_id", json!("0"))]),
+            &common::params![("id", json!("1")), ("cat_id", json!("0"))],
         )
         .await;
 
@@ -198,7 +194,7 @@ async fn test_edit_save_nonexistent() {
         let _ = ttrss::feeds::edit_save(
             &state,
             &sess,
-            &request(&[("id", json!("999")), ("title", json!("Ghost"))]),
+            &common::params![("id", json!("999")), ("title", json!("Ghost"))],
         )
         .await;
         assert!(feed_row(db, 999).await.is_none());
@@ -221,13 +217,13 @@ async fn test_batch_edit_save() {
         let _ = ttrss::feeds::batch_edit_save(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("ids", json!([1, 2, 3])),
                 ("update_interval", json!("66")),
                 ("purge_interval", json!("2")),
                 ("private", json!("on")),
                 ("hide_images", json!("on")),
-            ]),
+            ],
         )
         .await;
 
@@ -259,7 +255,7 @@ async fn test_batch_edit_save_empty_ids() {
         let _ = ttrss::feeds::batch_edit_save(
             &state,
             &sess,
-            &request(&[("ids", json!([])), ("update_interval", json!("66"))]),
+            &common::params![("ids", json!([])), ("update_interval", json!("66"))],
         )
         .await;
 
@@ -288,7 +284,7 @@ async fn test_batch_edit_save_cat_respects_pref() {
         let _ = ttrss::feeds::batch_edit_save(
             &state,
             &sess,
-            &request(&[("ids", json!([1])), ("cat_id", json!("2"))]),
+            &common::params![("ids", json!([1])), ("cat_id", json!("2"))],
         )
         .await;
         assert_eq!(feed_row(db, 1).await.expect("feed 1").cat_id, Some(2));
@@ -304,7 +300,7 @@ async fn test_batch_edit_save_cat_respects_pref() {
         let _ = ttrss::feeds::batch_edit_save(
             &state,
             &sess,
-            &request(&[("ids", json!([1])), ("cat_id", json!("1"))]),
+            &common::params![("ids", json!([1])), ("cat_id", json!("1"))],
         )
         .await;
         assert_eq!(
@@ -329,13 +325,13 @@ async fn test_batch_edit_save_auth_pass() {
         let _ = ttrss::feeds::batch_edit_save(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("ids", json!([1])),
                 ("auth_login", json!("user1")),
                 ("auth_pass", json!("s3cret")),
                 ("include_in_digest", json!("on")),
                 ("always_display_enclosures", json!("on")),
-            ]),
+            ],
         )
         .await;
 
@@ -372,7 +368,8 @@ async fn test_remove_feed() {
     .await
     .expect("access key");
 
-        let _ = ttrss::feeds::remove_feeds(&state, &sess, &request(&[("ids", json!([3]))])).await;
+        let _ =
+            ttrss::feeds::remove_feeds(&state, &sess, &common::params![("ids", json!([3]))]).await;
 
         // The feed row is gone.
         assert!(feed_row(db, 3).await.is_none());
@@ -417,7 +414,8 @@ async fn test_remove_label() {
 
         // feed id = `label_to_feed_id(1)` = -1024 - 1 - 1 = -1026.
         let _ =
-            ttrss::feeds::remove_feeds(&state, &sess, &request(&[("ids", json!([-1026]))])).await;
+            ttrss::feeds::remove_feeds(&state, &sess, &common::params![("ids", json!([-1026]))])
+                .await;
 
         let labels: i64 = sqlx::query_scalar("SELECT count(*) FROM ttrss_labels2 WHERE id = 1")
             .fetch_one(db.pool())
@@ -443,11 +441,13 @@ async fn test_add_cat() {
         let (state, sess) = setup_from_url(&url).await;
         let db = &state.db;
 
-        let _ = ttrss::feeds::add_cat(&state, &sess, &request(&[("cat", json!("News"))])).await;
+        let _ =
+            ttrss::feeds::add_cat(&state, &sess, &common::params![("cat", json!("News"))]).await;
         assert_eq!(cat_count(db, "News").await, 1);
 
         // Duplicate title → not created again.
-        let _ = ttrss::feeds::add_cat(&state, &sess, &request(&[("cat", json!("News"))])).await;
+        let _ =
+            ttrss::feeds::add_cat(&state, &sess, &common::params![("cat", json!("News"))]).await;
         assert_eq!(cat_count(db, "News").await, 1);
 
         // The existing categories are unaffected.
@@ -470,7 +470,7 @@ async fn test_rename_cat() {
         let _ = ttrss::feeds::rename_cat(
             &state,
             &sess,
-            &request(&[("id", json!("1")), ("title", json!("Tech"))]),
+            &common::params![("id", json!("1")), ("title", json!("Tech"))],
         )
         .await;
         assert_eq!(cat_count(db, "Tech").await, 1);
@@ -480,7 +480,7 @@ async fn test_rename_cat() {
         let _ = ttrss::feeds::rename_cat(
             &state,
             &sess,
-            &request(&[("id", json!("1")), ("title", json!(""))]),
+            &common::params![("id", json!("1")), ("title", json!(""))],
         )
         .await;
         assert_eq!(
@@ -493,7 +493,7 @@ async fn test_rename_cat() {
         let _ = ttrss::feeds::rename_cat(
             &state,
             &sess,
-            &request(&[("id", json!("99")), ("title", json!("Nope"))]),
+            &common::params![("id", json!("99")), ("title", json!("Nope"))],
         )
         .await;
         assert_eq!(cat_count(db, "Nope").await, 0);
@@ -512,7 +512,8 @@ async fn test_remove_cat() {
         let db = &state.db;
 
         // Category 1 contains feeds 1, 2, 3.
-        let _ = ttrss::feeds::remove_cat(&state, &sess, &request(&[("ids", json!([1]))])).await;
+        let _ =
+            ttrss::feeds::remove_cat(&state, &sess, &common::params![("ids", json!([1]))]).await;
 
         assert_eq!(cat_count(db, "Technology").await, 0);
         // The feeds survive, now uncategorized.
@@ -588,7 +589,7 @@ async fn test_catsortreset() {
             .await
             .unwrap();
 
-        ttrss::feeds::catsortreset(&state, &sess, &request(&[])).await;
+        ttrss::feeds::catsortreset(&state, &sess, &common::params![]).await;
 
         assert_eq!(cat_order_parent(db, 1).await.0, 0);
         assert_eq!(cat_order_parent(db, 2).await.0, 0);
@@ -609,7 +610,7 @@ async fn test_feedsortreset() {
             .await
             .unwrap();
 
-        ttrss::feeds::feedsortreset(&state, &sess, &request(&[])).await;
+        ttrss::feeds::feedsortreset(&state, &sess, &common::params![]).await;
 
         for id in [1i32, 2, 3, 4] {
             assert_eq!(feed_order_cat(db, id).await.0, 0);
@@ -640,7 +641,7 @@ async fn test_savefeedorder_reorder() {
     let _ = ttrss::feeds::savefeedorder(
         &state,
         &sess,
-        &request(&[("payload", json!(payload.to_string()))]),
+        &common::params![("payload", json!(payload.to_string()))],
     )
     .await;
 
@@ -677,7 +678,7 @@ async fn test_savefeedorder_move() {
         let _ = ttrss::feeds::savefeedorder(
             &state,
             &sess,
-            &request(&[("payload", json!(payload.to_string()))]),
+            &common::params![("payload", json!(payload.to_string()))],
         )
         .await;
 
@@ -707,7 +708,7 @@ async fn test_clear_keys() {
         .unwrap();
         assert_eq!(access_key_count(db).await, 2);
 
-        ttrss::feeds::clear_keys(&state, &sess, &request(&[])).await;
+        ttrss::feeds::clear_keys(&state, &sess, &common::params![]).await;
 
         assert_eq!(access_key_count(db).await, 0);
         Ok(())
@@ -727,7 +728,7 @@ async fn test_regen_feed_key() {
         let r1 = ttrss::feeds::regen_feed_key(
             &state,
             &sess,
-            &request(&[("id", json!("1")), ("is_cat", json!("0"))]),
+            &common::params![("id", json!("1")), ("is_cat", json!("0"))],
         )
         .await;
         let key1 = r1["link"].as_str().expect("key1").to_string();
@@ -737,7 +738,7 @@ async fn test_regen_feed_key() {
         let r2 = ttrss::feeds::regen_feed_key(
             &state,
             &sess,
-            &request(&[("id", json!("1")), ("is_cat", json!("0"))]),
+            &common::params![("id", json!("1")), ("is_cat", json!("0"))],
         )
         .await;
         let key2 = r2["link"].as_str().expect("key2").to_string();
@@ -761,7 +762,7 @@ async fn test_get_shared_url() {
         let r = ttrss::feeds::get_shared_url(
             &state,
             &sess,
-            &request(&[("id", json!("1")), ("is_cat", json!("0"))]),
+            &common::params![("id", json!("1")), ("is_cat", json!("0"))],
         )
         .await;
         assert_eq!(r["title"].as_str(), Some("Hacker News"));
@@ -791,7 +792,7 @@ async fn test_rss_access_key_is_cat() {
         let r = ttrss::feeds::get_shared_url(
             &state,
             &sess,
-            &request(&[("id", json!("1")), ("is_cat", json!("0"))]),
+            &common::params![("id", json!("1")), ("is_cat", json!("0"))],
         )
         .await;
         let key = r["link"]
@@ -849,7 +850,7 @@ async fn test_self_url_carries_is_cat_and_search() {
         let r = ttrss::feeds::get_shared_url(
             &state,
             &sess,
-            &request(&[("id", json!("1")), ("is_cat", json!(0))]),
+            &common::params![("id", json!("1")), ("is_cat", json!(0))],
         )
         .await;
         let feed_key = r["link"]
@@ -862,7 +863,7 @@ async fn test_self_url_carries_is_cat_and_search() {
         let r = ttrss::feeds::get_shared_url(
             &state,
             &sess,
-            &request(&[("id", json!("1")), ("is_cat", json!(1))]),
+            &common::params![("id", json!("1")), ("is_cat", json!(1))],
         )
         .await;
         let cat_key = r["link"]
@@ -959,7 +960,7 @@ async fn test_remove_icon() {
     .unwrap();
     std::fs::write(icon_dir.join("feed-icons").join("1"), b"fake-favicon").unwrap();
 
-    let _ = ttrss::feeds::remove_icon(&state, &sess, &request(&[("feed_id", json!("1"))])).await;
+    let _ = ttrss::feeds::remove_icon(&state, &sess, &common::params![("feed_id", json!("1"))]).await;
 
     assert!(!icon_dir.join("feed-icons").join("1").exists(), "icon file should be removed");
     let row = sqlx::query(
@@ -1010,8 +1011,8 @@ async fn test_remove_icon_missing_file() {
         .unwrap();
         assert!(!icon_dir.join("feed-icons").join("1").exists());
 
-        let _ =
-            ttrss::feeds::remove_icon(&state, &sess, &request(&[("feed_id", json!("1"))])).await;
+        let _ = ttrss::feeds::remove_icon(&state, &sess, &common::params![("feed_id", json!("1"))])
+            .await;
 
         let row = sqlx::query(
             "SELECT favicon_avg_color, favicon_last_checked::text, favicon_is_custom \
@@ -1060,7 +1061,7 @@ async fn test_upload_icon() {
         let res = ttrss::feeds::upload_icon(
             &state,
             &sess,
-            &request(&[("feed_id", json!("1"))]),
+            &common::params![("feed_id", json!("1"))],
             Some(b"PNGDATA"),
         )
         .await;
@@ -1100,7 +1101,7 @@ async fn test_upload_icon() {
         let res2 = ttrss::feeds::upload_icon(
             &state2,
             &sess,
-            &request(&[("feed_id", json!("2"))]),
+            &common::params![("feed_id", json!("2"))],
             Some(&[0u8; 10]),
         )
         .await;
@@ -1118,7 +1119,7 @@ async fn test_upload_icon() {
         let res3 = ttrss::feeds::upload_icon(
             &state,
             &sess,
-            &request(&[("feed_id", json!("999"))]),
+            &common::params![("feed_id", json!("999"))],
             Some(b"PNGDATA"),
         )
         .await;
@@ -1128,9 +1129,13 @@ async fn test_upload_icon() {
         );
 
         // No file part at all.
-        let res4 =
-            ttrss::feeds::upload_icon(&state, &sess, &request(&[("feed_id", json!("3"))]), None)
-                .await;
+        let res4 = ttrss::feeds::upload_icon(
+            &state,
+            &sess,
+            &common::params![("feed_id", json!("3"))],
+            None,
+        )
+        .await;
         assert_eq!(
             res4.get("rc").and_then(|v| v.as_str()),
             Some("E_ICON_UPLOAD_FAILED")
@@ -1159,7 +1164,7 @@ async fn test_batch_add_feeds() {
         ttrss::feeds::batch_add_feeds(
         &state,
         &sess,
-        &request(&[
+        &common::params![
             ("cat", json!(1)),
             (
                 "feeds",
@@ -1169,7 +1174,7 @@ async fn test_batch_add_feeds() {
             ),
             ("login", json!("user")),
             ("pass", json!("secret")),
-        ]),
+        ],
     )
     .await;
 
@@ -1216,10 +1221,10 @@ async fn test_batch_add_feeds_skip_existing() {
         ttrss::feeds::batch_add_feeds(
             &state,
             &sess,
-            &request(&[(
+            &common::params![(
                 "feeds",
                 json!("https://hnrss.org/frontpage\nhttp://example.com/new"),
-            )]),
+            )],
         )
         .await;
         let after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ttrss_feeds WHERE owner_uid = 1")
@@ -1253,10 +1258,10 @@ async fn test_batch_add_feeds_invalid_skipped() {
         ttrss::feeds::batch_add_feeds(
             &state,
             &sess,
-            &request(&[(
+            &common::params![(
                 "feeds",
                 json!("http://example.com/valid\nnot a url\nftp://example.com/feed"),
-            )]),
+            )],
         )
         .await;
         let count: i64 = sqlx::query_scalar(
@@ -1292,7 +1297,7 @@ async fn test_batch_add_feeds_readonly_noop() {
         ttrss::feeds::batch_add_feeds(
             &state,
             &sess,
-            &request(&[("feeds", json!("http://example.com/x"))]),
+            &common::params![("feeds", json!("http://example.com/x"))],
         )
         .await;
         let after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ttrss_feeds WHERE owner_uid = 1")
@@ -1439,11 +1444,11 @@ fn feed_ids(node: &Value, out: &mut Vec<i64>) {
 /// deduped feed ids in the reply.
 async fn fetch_ids(url: &str, search: Option<&str>) -> Vec<i64> {
     let (state, sess) = setup_from_url(url).await;
-    let mut req: Vec<(&str, Value)> = vec![("mode", json!("2"))];
+    let mut req = common::params![("mode", json!("2"))];
     if let Some(s) = search {
-        req.push(("search", json!(s)));
+        req.insert("search".to_string(), json!(s));
     }
-    let v = ttrss::feeds::getfeedtree(&state, &sess, &request(&req)).await;
+    let v = ttrss::feeds::getfeedtree(&state, &sess, &req).await;
     let mut ids: Vec<i64> = Vec::new();
     feed_ids(&v, &mut ids);
     ids.sort_unstable();
@@ -1493,7 +1498,7 @@ async fn fetch_ids_mode0(url: &str, session_search: Option<&str>) -> Vec<i64> {
             d.set("prefs_feed_search", PValue::Bytes(s.as_bytes().to_vec()));
         });
     }
-    let v = ttrss::feeds::getfeedtree(&state, &sess, &request(&[])).await;
+    let v = ttrss::feeds::getfeedtree(&state, &sess, &common::params![]).await;
     let mut ids: Vec<i64> = Vec::new();
     feed_ids(&v, &mut ids);
     ids.sort_unstable();
@@ -1547,7 +1552,8 @@ async fn test_getfeedtree_mode2_cats_disabled_flattens_specials() {
         .execute(db.pool())
         .await
         .expect("set pref");
-        let v = ttrss::feeds::getfeedtree(&state, &sess, &request(&[("mode", json!("2"))])).await;
+        let v =
+            ttrss::feeds::getfeedtree(&state, &sess, &common::params![("mode", json!("2"))]).await;
         let items = v
             .get("items")
             .and_then(Value::as_array)

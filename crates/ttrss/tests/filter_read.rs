@@ -8,7 +8,7 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use test_db::template::with_test_db;
 use ttrss::core::db::Db;
 
@@ -18,10 +18,6 @@ async fn setup(url: &str) -> common::TestEnv {
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// Insert a bare filter row (owner 1) and return its id.
 async fn insert_filter(db: &Db, title: &str) -> i32 {
     let id: i32 = sqlx::query_scalar(
@@ -41,7 +37,8 @@ async fn insert_filter(db: &Db, title: &str) -> i32 {
 async fn test_edit_new_filter() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
-        let Some(json) = ttrss::filters::edit(&state, &sess, &request(&[("id", json!(0))])).await
+        let Some(json) =
+            ttrss::filters::edit(&state, &sess, &common::params![("id", json!(0))]).await
         else {
             panic!("expected Some for a new filter");
         };
@@ -79,7 +76,8 @@ async fn test_edit_new_filter() {
 async fn test_edit_not_found() {
     with_test_db(|url| async move {
         let common::TestEnv { state, sess, .. } = setup(&url).await;
-        let json = ttrss::filters::edit(&state, &sess, &request(&[("id", json!(999999))])).await;
+        let json =
+            ttrss::filters::edit(&state, &sess, &common::params![("id", json!(999999))]).await;
         assert!(json.is_none(), "missing filter should print nothing");
         Ok(())
     })
@@ -118,7 +116,8 @@ async fn test_edit_existing() {
         .await
         .unwrap();
 
-        let Some(json) = ttrss::filters::edit(&state, &sess, &request(&[("id", json!(fid))])).await
+        let Some(json) =
+            ttrss::filters::edit(&state, &sess, &common::params![("id", json!(fid))]).await
         else {
             panic!("expected Some");
         };
@@ -173,7 +172,7 @@ async fn test_print_rule_name() {
         let name = ttrss::filters::print_rule_name(
             &state,
             &sess,
-            &request(&[("rule", json!(rule.to_string()))]),
+            &common::params![("rule", json!(rule.to_string()))],
         )
         .await;
         assert!(
@@ -185,16 +184,19 @@ async fn test_print_rule_name() {
         assert!(name.starts_with("<span class='filterRule '"), "got {name}");
 
         // A non-object JSON decodes to "invalid rule JSON".
-        let name =
-            ttrss::filters::print_rule_name(&state, &sess, &request(&[("rule", json!("123"))]))
-                .await;
+        let name = ttrss::filters::print_rule_name(
+            &state,
+            &sess,
+            &common::params![("rule", json!("123"))],
+        )
+        .await;
         assert_eq!(name, "invalid rule JSON");
 
         // An unparseable string is "malformed rule JSON".
         let name = ttrss::filters::print_rule_name(
             &state,
             &sess,
-            &request(&[("rule", json!("{not json"))]),
+            &common::params![("rule", json!("{not json"))],
         )
         .await;
         assert_eq!(name, "malformed rule JSON");
@@ -215,7 +217,7 @@ async fn test_print_action_name() {
         let name = ttrss::filters::print_action_name(
             &state,
             &sess,
-            &request(&[("action", json!(action.to_string()))]),
+            &common::params![("action", json!(action.to_string()))],
         )
         .await;
         assert_eq!(name, "Assign tags: hello, world");
@@ -225,15 +227,18 @@ async fn test_print_action_name() {
         let name = ttrss::filters::print_action_name(
             &state,
             &sess,
-            &request(&[("action", json!(action.to_string()))]),
+            &common::params![("action", json!(action.to_string()))],
         )
         .await;
         assert_eq!(name, "Assign label: Work");
 
         // A non-object JSON decodes to "invalid action JSON".
-        let name =
-            ttrss::filters::print_action_name(&state, &sess, &request(&[("action", json!("42"))]))
-                .await;
+        let name = ttrss::filters::print_action_name(
+            &state,
+            &sess,
+            &common::params![("action", json!("42"))],
+        )
+        .await;
         assert_eq!(name, "invalid action JSON");
         Ok(())
     })

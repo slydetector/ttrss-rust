@@ -55,10 +55,6 @@ impl Plugin for RenderApiStub {
     }
 }
 
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 #[tokio::test]
 async fn test_getarticle_runs_render_article_api_chain() {
     with_test_db(|url| async move {
@@ -96,7 +92,7 @@ async fn test_getarticle_runs_render_article_api_chain() {
             &state,
             &sess,
             "getarticle",
-            &request(&[("article_id", json!([1]))]),
+            &common::params![("article_id", json!([1]))],
             None,
             false,
         )

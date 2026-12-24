@@ -11,15 +11,11 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use test_db::template::with_test_db;
 use ttrss::core::db::Db;
 
 /// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// Read `score` for a ref id (owner 1).
 async fn score_of(db: &Db, ref_id: i32) -> i32 {
     sqlx::query_scalar("SELECT score FROM ttrss_user_entries WHERE ref_id = $1 AND owner_uid = 1")
@@ -59,7 +55,7 @@ async fn test_set_score_single_article() {
         let result = ttrss::article::set_score(
             &state,
             &sess,
-            &request(&[("ids", json!([1])), ("score", json!(5))]),
+            &common::params![("ids", json!([1])), ("score", json!(5))],
         )
         .await;
         assert_eq!(result.get("score").and_then(Value::as_i64), Some(5));
@@ -81,7 +77,7 @@ async fn test_set_score_multiple_articles() {
         let result = ttrss::article::set_score(
             &state,
             &sess,
-            &request(&[("ids", json!([1, 2, 3])), ("score", json!(10))]),
+            &common::params![("ids", json!([1, 2, 3])), ("score", json!(10))],
         )
         .await;
         assert_eq!(result.get("score").and_then(Value::as_i64), Some(10));
@@ -105,7 +101,7 @@ async fn test_set_score_zero() {
         let result = ttrss::article::set_score(
             &state,
             &sess,
-            &request(&[("ids", json!([1])), ("score", json!(0))]),
+            &common::params![("ids", json!([1])), ("score", json!(0))],
         )
         .await;
         assert_eq!(result.get("score").and_then(Value::as_i64), Some(0));
@@ -128,7 +124,7 @@ async fn test_set_article_tags_new_tags() {
         let result = ttrss::article::set_article_tags(
             &state,
             &sess,
-            &request(&[("id", json!(1)), ("tags_str", json!("new-tag-1,new-tag-2"))]),
+            &common::params![("id", json!(1)), ("tags_str", json!("new-tag-1,new-tag-2"))],
         )
         .await;
         assert_eq!(
@@ -152,7 +148,7 @@ async fn test_set_article_tags_replaces_existing() {
         let result = ttrss::article::set_article_tags(
             &state,
             &sess,
-            &request(&[("id", json!(1)), ("tags_str", json!("replaced-tag"))]),
+            &common::params![("id", json!(1)), ("tags_str", json!("replaced-tag"))],
         )
         .await;
         assert_eq!(
@@ -178,7 +174,7 @@ async fn test_set_article_tags_clears_all() {
         let result = ttrss::article::set_article_tags(
             &state,
             &sess,
-            &request(&[("id", json!(1)), ("tags_str", json!(""))]),
+            &common::params![("id", json!(1)), ("tags_str", json!(""))],
         )
         .await;
         assert_eq!(result.get("tags").and_then(Value::as_array), Some(&vec![]));
@@ -199,7 +195,7 @@ async fn test_set_article_tags_trims_whitespace() {
         let result = ttrss::article::set_article_tags(
             &state,
             &sess,
-            &request(&[("id", json!(1)), ("tags_str", json!("  tag-a  ,  tag-b  "))]),
+            &common::params![("id", json!(1)), ("tags_str", json!("  tag-a  ,  tag-b  "))],
         )
         .await;
         // FeedItem_Common::normalize_categories handles trimming
@@ -261,9 +257,12 @@ async fn test_complete_tags_returns_matching_tags() {
             .await
             .expect("insert tag");
 
-        let result =
-            ttrss::article::complete_tags(&state, &sess, &request(&[("search", json!("test"))]))
-                .await;
+        let result = ttrss::article::complete_tags(
+            &state,
+            &sess,
+            &common::params![("search", json!("test"))],
+        )
+        .await;
         let tags = result.as_array().expect("array");
         assert!(tags.contains(&json!("testing-complete")));
         Ok(())
@@ -281,7 +280,7 @@ async fn test_complete_tags_no_match() {
         let result = ttrss::article::complete_tags(
             &state,
             &sess,
-            &request(&[("search", json!("zzzzzzz-nonexistent"))]),
+            &common::params![("search", json!("zzzzzzz-nonexistent"))],
         )
         .await;
         assert_eq!(result.as_array(), Some(&vec![]));
@@ -307,7 +306,8 @@ async fn test_complete_tags_case_sensitive() {
             .expect("insert tag");
 
         let result =
-            ttrss::article::complete_tags(&state, &sess, &request(&[("search", json!("T"))])).await;
+            ttrss::article::complete_tags(&state, &sess, &common::params![("search", json!("T"))])
+                .await;
         let tags = result.as_array().expect("array");
         assert!(tags.contains(&json!("TagUppercase")));
         Ok(())
@@ -327,7 +327,7 @@ async fn test_assign_to_label() {
         let result = ttrss::article::label_ops(
             &state,
             &sess,
-            &request(&[("ids", json!([1])), ("lid", json!(1))]),
+            &common::params![("ids", json!([1])), ("lid", json!(1))],
             true,
         )
         .await;
@@ -358,7 +358,7 @@ async fn test_remove_from_label() {
         let result = ttrss::article::label_ops(
             &state,
             &sess,
-            &request(&[("ids", json!([1])), ("lid", json!(1))]),
+            &common::params![("ids", json!([1])), ("lid", json!(1))],
             false,
         )
         .await;
@@ -415,7 +415,7 @@ async fn test_redirect_valid_article() {
         let (state, sess) = common::make_state(&url).await;
 
         let (status, location, body) =
-            ttrss::article::redirect(&state, &sess, &request(&[("id", json!(1))])).await;
+            ttrss::article::redirect(&state, &sess, &common::params![("id", json!(1))]).await;
         // Handler redirects with Response::redirect()->send() which sends a 302
         // The response body is empty for redirects
         assert_eq!(status.as_u16(), 302);

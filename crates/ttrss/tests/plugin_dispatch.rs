@@ -17,7 +17,7 @@ use ttrss::core::config::Config;
 
 use std::sync::Arc;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use ttrss::AppState;
 use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
@@ -112,10 +112,6 @@ async fn setup(url: &str, plugin: DispatchPlugin, csrf: &str) -> (AppState, Sess
     (state, sess)
 }
 
-fn extra(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// The JSON payload of a `MethodOutput` (panics on `Raw` — the tests that
 /// expect JSON fail loudly if a plugin starts printing HTML).
 fn json_out(v: &MethodOutput) -> &Value {
@@ -148,7 +144,7 @@ async fn test_protected_dispatch() {
             &sess,
             "tok123",
             "getnote",
-            &extra(&[("plugin", json!("dispatchtest")), ("id", json!(7))]),
+            &common::params![("plugin", json!("dispatchtest")), ("id", json!(7))],
         )
         .await
         .expect("no plugin error");
@@ -187,7 +183,7 @@ async fn test_protected_unknown_plugin() {
             &sess,
             "tok123",
             "getnote",
-            &extra(&[("plugin", json!("no_such_plugin"))]),
+            &common::params![("plugin", json!("no_such_plugin"))],
         )
         .await
         .expect("no plugin error");
@@ -217,7 +213,7 @@ async fn test_protected_unknown_method_beats_csrf() {
             &sess,
             "WRONG",
             "no_such_method",
-            &extra(&[("plugin", json!("dispatchtest"))]),
+            &common::params![("plugin", json!("dispatchtest"))],
         )
         .await
         .expect("no plugin error");
@@ -245,7 +241,7 @@ async fn test_protected_csrf_fail() {
             &sess,
             "WRONG",
             "getnote",
-            &extra(&[("plugin", json!("dispatchtest"))]),
+            &common::params![("plugin", json!("dispatchtest"))],
         )
         .await
         .expect("no plugin error");
@@ -274,7 +270,7 @@ async fn test_protected_csrf_ignore_bypass() {
             &sess,
             "WRONG",
             "getnote",
-            &extra(&[("plugin", json!("dispatchtest"))]),
+            &common::params![("plugin", json!("dispatchtest"))],
         )
         .await
         .expect("no plugin error");
@@ -302,7 +298,7 @@ async fn test_protected_name_cleaned() {
             &sess,
             "tok123",
             "getnote",
-            &extra(&[("plugin", json!(" <b> dispatchtest </b> "))]),
+            &common::params![("plugin", json!(" <b> dispatchtest </b> "))],
         )
         .await
         .expect("no plugin error");
@@ -482,7 +478,7 @@ async fn test_protected_raw_output() {
             &sess,
             "WRONG",
             "raw",
-            &extra(&[("plugin", json!("dispatchtest"))]),
+            &common::params![("plugin", json!("dispatchtest"))],
         )
         .await
         .expect("no plugin error");

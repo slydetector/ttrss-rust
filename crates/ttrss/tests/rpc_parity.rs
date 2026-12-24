@@ -10,7 +10,7 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use test_db::template::with_test_db;
 use ttrss::core::db::Db;
 
@@ -20,10 +20,6 @@ async fn setup(url: &str) -> common::TestEnv {
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 fn message(result: &Value) -> &str {
     result.get("message").and_then(Value::as_str).unwrap_or("")
 }
@@ -70,7 +66,7 @@ async fn test_publ_publish_article() {
         let result = ttrss::article::publ(
             &state,
             &sess,
-            &request(&[("pub", json!("1")), ("id", json!("1"))]),
+            &common::params![("pub", json!("1")), ("id", json!("1"))],
         )
         .await;
 
@@ -98,7 +94,7 @@ async fn test_publ_unpublish_article() {
         let _ = ttrss::article::publ(
             &state,
             &sess,
-            &request(&[("pub", json!("1")), ("id", json!("3"))]),
+            &common::params![("pub", json!("1")), ("id", json!("3"))],
         )
         .await;
 
@@ -110,7 +106,7 @@ async fn test_publ_unpublish_article() {
         let result = ttrss::article::publ(
             &state,
             &sess,
-            &request(&[("pub", json!("0")), ("id", json!("3"))]),
+            &common::params![("pub", json!("0")), ("id", json!("3"))],
         )
         .await;
 
@@ -143,7 +139,7 @@ async fn test_mark_star_article() {
         let result = ttrss::article::mark(
             &state,
             &sess,
-            &request(&[("mark", json!("1")), ("id", json!("6"))]),
+            &common::params![("mark", json!("1")), ("id", json!("6"))],
         )
         .await;
 
@@ -171,7 +167,7 @@ async fn test_mark_unstar_article() {
         let _ = ttrss::article::mark(
             &state,
             &sess,
-            &request(&[("mark", json!("1")), ("id", json!("7"))]),
+            &common::params![("mark", json!("1")), ("id", json!("7"))],
         )
         .await;
 
@@ -183,7 +179,7 @@ async fn test_mark_unstar_article() {
         let result = ttrss::article::mark(
             &state,
             &sess,
-            &request(&[("mark", json!("0")), ("id", json!("7"))]),
+            &common::params![("mark", json!("0")), ("id", json!("7"))],
         )
         .await;
 
@@ -211,7 +207,7 @@ async fn test_publ_updates_last_published_timestamp() {
         let _ = ttrss::article::publ(
             &state,
             &sess,
-            &request(&[("pub", json!("1")), ("id", json!("5"))]),
+            &common::params![("pub", json!("1")), ("id", json!("5"))],
         )
         .await;
 
@@ -223,7 +219,7 @@ async fn test_publ_updates_last_published_timestamp() {
         let _ = ttrss::article::publ(
             &state,
             &sess,
-            &request(&[("pub", json!("1")), ("id", json!("5"))]),
+            &common::params![("pub", json!("1")), ("id", json!("5"))],
         )
         .await;
 
@@ -260,7 +256,7 @@ async fn test_delete_removes_articles() {
 
         // Delete articles with ref_id 4 and 5
         let result =
-            ttrss::article::delete(&state, &sess, &request(&[("ids", json!("4,5"))])).await;
+            ttrss::article::delete(&state, &sess, &common::params![("ids", json!("4,5"))]).await;
 
         assert_eq!("UPDATE_COUNTERS", message(&result));
 
@@ -294,7 +290,7 @@ async fn test_markSelected_mark_as_read() {
         let result = ttrss::article::mark_selected(
             &state,
             &sess,
-            &request(&[("ids", json!([9])), ("cmode", json!(0))]),
+            &common::params![("ids", json!([9])), ("cmode", json!(0))],
         )
         .await;
 
@@ -321,7 +317,7 @@ async fn test_markSelected_mark_as_unread() {
         let _ = ttrss::article::mark_selected(
             &state,
             &sess,
-            &request(&[("ids", json!([10])), ("cmode", json!(0))]),
+            &common::params![("ids", json!([10])), ("cmode", json!(0))],
         )
         .await;
 
@@ -332,7 +328,7 @@ async fn test_markSelected_mark_as_unread() {
         let result = ttrss::article::mark_selected(
             &state,
             &sess,
-            &request(&[("ids", json!([10])), ("cmode", json!(1))]),
+            &common::params![("ids", json!([10])), ("cmode", json!(1))],
         )
         .await;
 
@@ -362,7 +358,7 @@ async fn test_publishSelected_publish_articles() {
         let result = ttrss::article::publish_selected(
             &state,
             &sess,
-            &request(&[("ids", json!([11])), ("cmode", json!(1))]),
+            &common::params![("ids", json!([11])), ("cmode", json!(1))],
         )
         .await;
 
@@ -388,7 +384,7 @@ async fn test_publishSelected_unpublish_articles() {
         let _ = ttrss::article::publish_selected(
             &state,
             &sess,
-            &request(&[("ids", json!([11])), ("cmode", json!(1))]),
+            &common::params![("ids", json!([11])), ("cmode", json!(1))],
         )
         .await;
 
@@ -399,7 +395,7 @@ async fn test_publishSelected_unpublish_articles() {
         let result = ttrss::article::publish_selected(
             &state,
             &sess,
-            &request(&[("ids", json!([11])), ("cmode", json!(0))]),
+            &common::params![("ids", json!([11])), ("cmode", json!(0))],
         )
         .await;
 

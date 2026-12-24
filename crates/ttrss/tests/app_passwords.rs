@@ -7,15 +7,11 @@
 
 use crate::common;
 
-use serde_json::{Map, Value, json};
+use serde_json::json;
 use sqlx::Row;
 use test_db::template::with_test_db;
 
 type Pool = sqlx::PgPool;
-
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
 
 /// The plaintext password from a `generateAppPassword` response (the text
 /// between `<strong>` and `</strong>` in the warning div).
@@ -56,7 +52,7 @@ async fn test_generate_app_password() {
         let resp = ttrss::settings::generate_app_password(
             &state,
             &sess,
-            &request(&[("title", json!("My API"))]),
+            &common::params![("title", json!("My API"))],
         )
         .await
         .unwrap();
@@ -128,7 +124,7 @@ async fn test_api_login_upgrades_outdated_app_password_algo() {
         .await
         .unwrap();
 
-        let body = request(&[("user", json!("admin")), ("password", json!(pw))]);
+        let body = common::params![("user", json!("admin")), ("password", json!(pw))];
         let (status, content) =
             ttrss::api::before_and_dispatch(&state, &sess, "login", &body, None, false).await;
         assert_eq!(status, 0, "login must succeed: {content}");
@@ -179,7 +175,7 @@ async fn test_api_login_upgrades_outdated_main_password() {
         .await
         .unwrap();
 
-        let body = request(&[("user", json!("admin")), ("password", json!("password"))]);
+        let body = common::params![("user", json!("admin")), ("password", json!("password"))];
         let (status, content) =
             ttrss::api::before_and_dispatch(&state, &sess, "login", &body, None, false).await;
         assert_eq!(status, 0, "login must succeed: {content}");
@@ -204,9 +200,15 @@ async fn test_api_login_upgrades_outdated_main_password() {
             .unwrap();
         let data = ttrss::session::load(&state.db, state.config.encryption_key, &sid).await;
         sess.replace(sid, data);
-        let (status, content) =
-            ttrss::api::before_and_dispatch(&state, &sess, "getconfig", &request(&[]), None, false)
-                .await;
+        let (status, content) = ttrss::api::before_and_dispatch(
+            &state,
+            &sess,
+            "getconfig",
+            &common::params![],
+            None,
+            false,
+        )
+        .await;
         assert_eq!(status, 0, "post-upgrade session must validate: {content}");
         Ok(())
     })
@@ -227,7 +229,7 @@ async fn test_generate_app_password_unique_chars() {
             let resp = ttrss::settings::generate_app_password(
                 &state,
                 &sess,
-                &request(&[("title", json!("x"))]),
+                &common::params![("title", json!("x"))],
             )
             .await
             .unwrap();
@@ -255,7 +257,7 @@ async fn test_delete_app_passwords() {
             let _ = ttrss::settings::generate_app_password(
                 &state,
                 &sess,
-                &request(&[("title", json!(t))]),
+                &common::params![("title", json!(t))],
             )
             .await
             .unwrap();
@@ -269,7 +271,7 @@ async fn test_delete_app_passwords() {
         let resp = ttrss::settings::delete_app_passwords(
             &state,
             &sess,
-            &request(&[("ids", json!([del_id]))]),
+            &common::params![("ids", json!([del_id]))],
         )
         .await
         .unwrap();
@@ -300,7 +302,7 @@ async fn test_delete_app_passwords_foreign_noop() {
         ttrss::settings::generate_app_password(
             &state,
             &sess,
-            &request(&[("title", json!("mine"))]),
+            &common::params![("title", json!("mine"))],
         )
         .await
         .unwrap();
@@ -320,7 +322,7 @@ async fn test_delete_app_passwords_foreign_noop() {
         let _ = ttrss::settings::delete_app_passwords(
             &state,
             &sess,
-            &request(&[("ids", json!([my_id]))]),
+            &common::params![("ids", json!([my_id]))],
         )
         .await
         .unwrap();
@@ -346,13 +348,13 @@ async fn test_delete_app_passwords_empty_ids_noop() {
         ttrss::settings::generate_app_password(
             &state,
             &sess,
-            &request(&[("title", json!("keep"))]),
+            &common::params![("title", json!("keep"))],
         )
         .await
         .unwrap();
 
         // No `ids` → no delete (avoids `IN ()`); the row survives, list still renders.
-        let resp = ttrss::settings::delete_app_passwords(&state, &sess, &request(&[]))
+        let resp = ttrss::settings::delete_app_passwords(&state, &sess, &common::params![])
             .await
             .unwrap();
         assert_eq!(fetch(db).await.len(), 1);

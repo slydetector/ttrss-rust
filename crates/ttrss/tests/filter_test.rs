@@ -24,10 +24,6 @@ async fn setup(url: &str) -> common::TestEnv {
 }
 
 /// `$_REQUEST` payload as the handler's `extra` map.
-fn request(pairs: &[(&str, Value)]) -> Map<String, Value> {
-    Map::from_iter(pairs.iter().map(|(k, v)| (k.to_string(), v.clone())))
-}
-
 /// Insert an entry + an unread user entry for owner 1 (2026-09-01, newer
 /// than the seed entries' May dates).
 async fn add_entry(
@@ -147,14 +143,14 @@ async fn test_test_filter_do_title_match() {
         let result = do_test(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("offset", json!("0")),
                 ("limit", json!("100")),
                 (
                     "rule",
                     rule_param(&[json!({"reg_exp": "needle", "filter_type": 1, "feed_id": ["0"]})]),
                 ),
-            ]),
+            ],
         )
         .await;
 
@@ -203,7 +199,7 @@ async fn test_test_filter_do_feed_scope() {
         let result = do_test(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("limit", json!("100")),
                 (
                     "rule",
@@ -211,7 +207,7 @@ async fn test_test_filter_do_feed_scope() {
                         json!({"reg_exp": "article", "filter_type": 1, "feed_id": ["1"]}),
                     ]),
                 ),
-            ]),
+            ],
         )
         .await;
 
@@ -255,7 +251,7 @@ async fn test_test_filter_do_category_scope() {
         let result = do_test(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("limit", json!("100")),
                 (
                     "rule",
@@ -263,7 +259,7 @@ async fn test_test_filter_do_category_scope() {
                         json!({"reg_exp": "feed", "filter_type": 1, "feed_id": ["CAT:1"]}),
                     ]),
                 ),
-            ]),
+            ],
         )
         .await;
 
@@ -306,7 +302,7 @@ async fn test_test_filter_do_uncategorized_scope() {
         let result = do_test(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("limit", json!("100")),
                 (
                     "rule",
@@ -314,7 +310,7 @@ async fn test_test_filter_do_uncategorized_scope() {
                         json!({"reg_exp": "entry", "filter_type": 1, "feed_id": ["CAT:0"]}),
                     ]),
                 ),
-            ]),
+            ],
         )
         .await;
 
@@ -356,13 +352,13 @@ async fn test_test_filter_do_content_preview() {
         let result = do_test(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("limit", json!("100")),
                 (
                     "rule",
                     rule_param(&[json!({"reg_exp": "secret", "filter_type": 2, "feed_id": ["0"]})]),
                 ),
-            ]),
+            ],
         )
         .await;
 
@@ -410,13 +406,13 @@ async fn test_test_filter_do_content_preview_strips_tags() {
         let result = do_test(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("limit", json!("100")),
                 (
                     "rule",
                     rule_param(&[json!({"reg_exp": "http", "filter_type": 2, "feed_id": ["0"]})]),
                 ),
-            ]),
+            ],
         )
         .await;
 
@@ -451,11 +447,11 @@ async fn test_test_filter_do_match_any_vs_all() {
         let result = do_test(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("limit", json!("100")),
                 ("match_any_rule", json!("on")),
                 ("rule", rules.clone()),
-            ]),
+            ],
         )
         .await;
         assert!(items_for(&result, "aaa title").is_some(), "got {result}");
@@ -464,7 +460,7 @@ async fn test_test_filter_do_match_any_vs_all() {
         let result = do_test(
             &state,
             &sess,
-            &request(&[("limit", json!("100")), ("rule", rules)]),
+            &common::params![("limit", json!("100")), ("rule", rules)],
         )
         .await;
         assert!(items_for(&result, "aaa title").is_none(), "got {result}");
@@ -488,14 +484,14 @@ async fn test_test_filter_do_inverse_all_match_empty_items() {
         let result = do_test(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("limit", json!("100")),
                 ("inverse", json!("on")),
                 (
                     "rule",
                     rule_param(&[json!({"reg_exp": ".*", "filter_type": 1, "feed_id": ["0"]})]),
                 ),
-            ]),
+            ],
         )
         .await;
         assert_eq!(
@@ -523,7 +519,7 @@ async fn test_test_filter_do_inverse_no_match_fatal() {
         let err = ttrss::filters::test_filter_do(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("limit", json!("100")),
                 ("inverse", json!("on")),
                 (
@@ -532,7 +528,7 @@ async fn test_test_filter_do_inverse_no_match_fatal() {
                         json!({"reg_exp": "zz_no_match_zz", "filter_type": 1, "feed_id": ["0"]}),
                     ]),
                 ),
-            ]),
+            ],
         )
         .await;
         assert!(err.is_err(), "expected the PHP-fatal Err");
@@ -554,13 +550,13 @@ async fn test_test_filter_do_tag_rule() {
         let result = do_test(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("limit", json!("100")),
                 (
                     "rule",
                     rule_param(&[json!({"reg_exp": "rust", "filter_type": 7, "feed_id": ["0"]})]),
                 ),
-            ]),
+            ],
         )
         .await;
 
@@ -609,14 +605,14 @@ async fn test_test_filter_do_limit_offset() {
         let result = do_test(
             &state,
             &sess,
-            &request(&[
+            &common::params![
                 ("offset", json!("2")),
                 ("limit", json!("2")),
                 (
                     "rule",
                     rule_param(&[json!({"reg_exp": "entry", "filter_type": 1, "feed_id": ["0"]})]),
                 ),
-            ]),
+            ],
         )
         .await;
         assert_eq!(result["pre_filtering_count"], 2, "got {result}");
@@ -637,7 +633,7 @@ async fn test_test_filter_do_no_rules_no_match() {
 
         // No `rule` params at all: the fake filter has no rules → nothing
         // matches (and no scope restriction).
-        let result = do_test(&state, &sess, &request(&[("limit", json!("100"))])).await;
+        let result = do_test(&state, &sess, &common::params![("limit", json!("100"))]).await;
         assert_eq!(
             result["pre_filtering_count"],
             count_entries(db, "true").await
@@ -668,7 +664,7 @@ async fn test_test_filter_do_invalid_rule_json_skipped() {
         let result = do_test(
             &state,
             &sess,
-            &request(&[("limit", json!("100")), ("rule", rule_param)]),
+            &common::params![("limit", json!("100")), ("rule", rule_param)],
         )
         .await;
         assert!(
