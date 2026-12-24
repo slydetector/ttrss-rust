@@ -557,12 +557,30 @@ fn test_strips_source_tags_when_pref_enabled() {
         "<picture><source srcset=\"img.webp\" type=\"image/webp\"><img src=\"img.png\"></picture>";
     let result = san_strip(html);
 
-    // NOTE: PHP oracle FAILS this test (it asserts `<source` is gone). The
-    // `<source>` has no `src` attribute, so Sanitizer.php's image-stripping
-    // branch (`hasAttribute('src') && ...`) never fires for it; only the
-    // `<img>` is replaced. Ported with the corrected expectation.
+    // Upstream #536: a srcset-only `<source>` (no `src`) is now stripped too,
+    // not just `<img>`; the img URL survives as the replacement link's text.
+    assert!(!result.contains("<source"), "got: {result}");
+    assert!(!result.contains("<img"), "got: {result}");
+    assert!(result.contains("img.png"), "got: {result}");
+}
+
+// PHP: test_force_remove_images_strips_srcset_only_source
+#[test]
+fn test_force_remove_images_strips_srcset_only_source() {
+    let result = san_force("<picture><source srcset=\"img.webp\"><img src=\"img.png\"></picture>");
+
+    assert!(!result.contains("<source"), "got: {result}");
+    assert!(!result.contains("<img"), "got: {result}");
+    assert!(result.contains("img.png"), "got: {result}");
+}
+
+// PHP: test_keeps_srcset_only_source_when_images_enabled
+#[test]
+fn test_keeps_srcset_only_source_when_images_enabled() {
+    let result = san("<picture><source srcset=\"img.webp\"><img src=\"img.png\"></picture>");
+
     assert!(result.contains("<source"), "got: {result}");
-    assert!(!result.contains("<img"));
+    assert!(result.contains("<img"), "got: {result}");
 }
 
 #[test]

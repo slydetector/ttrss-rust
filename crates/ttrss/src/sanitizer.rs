@@ -627,6 +627,27 @@ fn rewrite_single_element(
         remove_attr(tree, node_id, "src");
     }
 
+    // A `source` can load images via srcset alone; when images are stripped,
+    // hoist any nested children out, then remove the element.
+    let has_src_attr = tree
+        .get(node_id)
+        .and_then(|n| n.value().as_element())
+        .is_some_and(|e| e.attrs.get(&attr_name("src")).is_some());
+    if name == "source"
+        && !has_src_attr
+        && (strip_images || force_remove_images || bw_limit)
+        && tree.get(node_id).is_some_and(|n| n.parent().is_some())
+    {
+        if let Some(mut n) = tree.get_mut(node_id) {
+            while let Some(first) = n.first_child() {
+                let first_id = first.id();
+                n.insert_id_before(first_id);
+            }
+            n.detach();
+        }
+        return;
+    }
+
     if name == "img" {
         set_attr(tree, node_id, "referrerpolicy", "no-referrer".to_string());
         set_attr(tree, node_id, "loading", "lazy".to_string());
