@@ -683,6 +683,47 @@ fn test_strips_vbscript_in_href() {
     assert!(!result.contains("vbscript:"));
 }
 
+// Port of the PHP `test_removes_iframe_children` (7843ef8): iframe fallback
+// content is dropped (already covered by the raw-text emptying from e2d3f15;
+// this pins the exact serialized shape).
+#[test]
+fn test_removes_iframe_children() {
+    let result = san_sandbox(
+        r#"<p>Before</p><iframe src="https://example.com/">fallback<script>alert(1)</script><iframe src="https://example.org/"><p>nested</p></iframe></iframe>"#,
+    );
+    assert_eq!(
+        result,
+        r#"<p>Before</p><div class="embed-responsive"><iframe src="https://example.com/" sandbox="allow-scripts"></iframe></div>"#
+    );
+}
+
+// Port of the PHP `test_escapes_markup_in_attribute_values` (7843ef8).
+// NOTE: PHP rewrites `<!--`/`&{` in attribute values because libxml's
+// saveHTML() doesn't escape them; this serializer escapes `<`/`&`/`>` in
+// attribute values unconditionally, so the same safety properties hold
+// without the rewrite. NOTE: html5ever closes the iframe at a `</iframe>`
+// inside an attribute value (libxml may too), so the payload can leak out
+// as a real `<img>` — with its handler stripped, which is what the PHP
+// test checks.
+#[test]
+fn test_escapes_markup_in_attribute_values() {
+    let handler_img = regex::Regex::new(r"(?i)<img\b[^>]*\bonerror\b").unwrap();
+    for value in [
+        "<!--</iframe><img src=x onerror=alert(1)>-->",
+        "&lt;!--&lt;/iframe&gt;&lt;img src=x onerror=alert(1)&gt;--&gt;",
+        "<!-<!----</iframe><img src=x onerror=alert(1)>-->",
+        "&{</iframe><img src=x onerror=alert(1)>}",
+    ] {
+        let in_iframe = san_sandbox(&format!(
+            r#"<iframe src="https://example.com/"><p title="{value}">t</p></iframe>"#
+        ));
+        assert!(!handler_img.is_match(&in_iframe), "in_iframe: {in_iframe}");
+        let outside = san_sandbox(&format!(r#"<p title="{value}">t</p>"#));
+        assert!(!handler_img.is_match(&outside), "outside: {outside}");
+        assert!(outside.contains("&lt;img"), "outside: {outside}");
+    }
+}
+
 #[test]
 fn test_strips_javascript_in_iframe_src() {
     let result = san("<iframe src=\"javascript:alert(1)\"></iframe>");
