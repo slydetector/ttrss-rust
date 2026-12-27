@@ -415,141 +415,158 @@ async fn get_feeds(
         .collect()
 }
 
-/// `Counters::get_cats` — the Labels category entry, then the UNION of real
-/// categories + uncategorized (natural PG order), each with its subtree
-/// counters added.
+/// `Counters::get_cats` — the Labels category entry, then uncategorized
+/// (id 0) and the wanted categories, each with its subtree counters added.
+/// The category tree and per-category counters are loaded once and summed
+/// in Rust (memoised, cycle-guarded), so the query count does not grow with
+/// category nesting depth (94dae0b).
 async fn get_cats(
     pool: &sqlx::PgPool,
     uid: i32,
     cat_ids: Option<&[i32]>,
-    fresh_max_age: i64,
+    _fresh_max_age: i64,
 ) -> Vec<Value> {
+    if matches!(cat_ids, Some([])) {
+        return Vec::new();
+    }
+
     let mut out: Vec<Value> = vec![json!({
         "id": CAT_LABELS,
         "kind": "cat",
-        "counter": cat_unread(pool, uid, CAT_LABELS, fresh_max_age).await,
+        "counter": cat_unread(pool, uid, CAT_LABELS, 0).await,
     })];
 
-    let rows = match cat_ids {
-        Some([]) => return Vec::new(),
-        Some(ids) => {
-            let qmarks: Vec<String> = (2..=1 + ids.len()).map(|i| format!("${i}")).collect();
-            let q = format!(
-                "SELECT fc.id,
-                        SUM(CASE WHEN unread THEN 1 ELSE 0 END) AS count,
-                        SUM(CASE WHEN marked THEN 1 ELSE 0 END) AS count_marked,
-                        SUM(CASE WHEN published THEN 1 ELSE 0 END) AS count_published,
-                        (SELECT COUNT(id) FROM ttrss_feed_categories fcc
-                            WHERE fcc.parent_cat = fc.id) AS num_children
-                    FROM ttrss_feed_categories fc
-                        LEFT JOIN ttrss_feeds f ON (f.cat_id = fc.id)
-                        LEFT JOIN ttrss_user_entries ue ON (ue.feed_id = f.id)
-                    WHERE fc.owner_uid = $1 AND fc.id IN ({})
-                    GROUP BY fc.id
-                UNION
-                    SELECT 0,
-                        SUM(CASE WHEN unread THEN 1 ELSE 0 END) AS count,
-                        SUM(CASE WHEN marked THEN 1 ELSE 0 END) AS count_marked,
-                        SUM(CASE WHEN published THEN 1 ELSE 0 END) AS count_published,
-                        0
-                    FROM ttrss_feeds f, ttrss_user_entries ue
-                    WHERE f.cat_id IS NULL AND
-                        ue.feed_id = f.id AND
-                        ue.owner_uid = ${}",
-                qmarks.join(","),
-                2 + ids.len()
-            );
-            let mut query = sqlx::query(AssertSqlSafe(q));
-            query = query.bind(uid);
-            for id in ids {
-                query = query.bind(*id);
-            }
-            query = query.bind(uid);
-            query.fetch_all(pool).await.unwrap_or_default()
-        }
-        _ => sqlx::query(
-            "SELECT fc.id,
-                    SUM(CASE WHEN unread THEN 1 ELSE 0 END) AS count,
-                    SUM(CASE WHEN marked THEN 1 ELSE 0 END) AS count_marked,
-                    SUM(CASE WHEN published THEN 1 ELSE 0 END) AS count_published,
-                    (SELECT COUNT(id) FROM ttrss_feed_categories fcc
-                        WHERE fcc.parent_cat = fc.id) AS num_children
-                FROM ttrss_feed_categories fc
-                    LEFT JOIN ttrss_feeds f ON (f.cat_id = fc.id)
-                    LEFT JOIN ttrss_user_entries ue ON (ue.feed_id = f.id)
-                WHERE fc.owner_uid = $1
-                GROUP BY fc.id
-            UNION
-                SELECT 0,
-                    SUM(CASE WHEN unread THEN 1 ELSE 0 END) AS count,
-                    SUM(CASE WHEN marked THEN 1 ELSE 0 END) AS count_marked,
-                    SUM(CASE WHEN published THEN 1 ELSE 0 END) AS count_published,
-                    0
-                FROM ttrss_feeds f, ttrss_user_entries ue
-                WHERE f.cat_id IS NULL AND
-                    ue.feed_id = f.id AND
-                    ue.owner_uid = $1",
-        )
+    let tree = sqlx::query("SELECT id, parent_cat FROM ttrss_feed_categories WHERE owner_uid = $1")
         .bind(uid)
         .fetch_all(pool)
         .await
-        .unwrap_or_default(),
+        .unwrap_or_default();
+    let mut all_cat_ids: Vec<i32> = Vec::new();
+    let mut children: std::collections::HashMap<i32, Vec<i32>> = std::collections::HashMap::new();
+    for r in &tree {
+        let id: i32 = r.get(0);
+        all_cat_ids.push(id);
+        if let Some(parent) = r.get::<Option<i32>, _>(1) {
+            children.entry(parent).or_default().push(id);
+        }
+    }
+    let wanted_cat_ids: Vec<i32> = match cat_ids {
+        Some(ids) => all_cat_ids
+            .iter()
+            .copied()
+            .filter(|id| ids.contains(id))
+            .collect(),
+        None => all_cat_ids.clone(),
     };
 
-    for r in &rows {
-        let cat_id = r.get::<i32, _>(0);
-        // SUM columns are NULL for cats without feeds; PHP casts to 0.
-        let count = r.get::<Option<i64>, _>(1).unwrap_or(0);
-        let count_marked = r.get::<Option<i64>, _>(2).unwrap_or(0);
-        let count_published = r.get::<Option<i64>, _>(3).unwrap_or(0);
-        let num_children = r.get::<i64, _>(4);
-
-        let (child_counter, child_marked, child_published) = if num_children > 0 {
-            cat_children(pool, uid, cat_id, fresh_max_age).await
-        } else {
-            (0, 0, 0)
-        };
-
-        let mut out_r = Map::new();
-        out_r.insert("id".into(), json!(cat_id));
-        out_r.insert("kind".into(), json!("cat"));
-        out_r.insert("markedcounter".into(), json!(count_marked + child_marked));
-        out_r.insert(
-            "publishedcounter".into(),
-            json!(count_published + child_published),
+    // Conditional counters: count feeds in the wanted categories and their
+    // descendants (uncategorized always counts).
+    let counted_cat_ids: std::collections::HashSet<i32> = match cat_ids {
+        Some(_) => {
+            let mut counted = std::collections::HashSet::new();
+            let mut pending: Vec<i32> = wanted_cat_ids.clone();
+            while let Some(id) = pending.pop() {
+                if counted.insert(id) {
+                    pending.extend(children.get(&id).cloned().unwrap_or_default());
+                }
+            }
+            counted
+        }
+        None => all_cat_ids.iter().copied().collect(),
+    };
+    let (filter, binds): (String, Vec<i32>) = match cat_ids {
+        Some(_) if counted_cat_ids.is_empty() => ("AND f.cat_id IS NULL".to_string(), Vec::new()),
+        Some(_) => {
+            let mut counted: Vec<i32> = counted_cat_ids.iter().copied().collect();
+            counted.sort_unstable();
+            let qmarks: Vec<String> = (2..=1 + counted.len()).map(|i| format!("${i}")).collect();
+            (
+                format!(
+                    "AND (f.cat_id IS NULL OR f.cat_id IN ({}))",
+                    qmarks.join(",")
+                ),
+                counted,
+            )
+        }
+        None => (String::new(), Vec::new()),
+    };
+    let mut query = sqlx::query(AssertSqlSafe(format!(
+        "SELECT f.cat_id,
+                SUM(CASE WHEN unread THEN 1 ELSE 0 END) AS count,
+                SUM(CASE WHEN marked THEN 1 ELSE 0 END) AS count_marked,
+                SUM(CASE WHEN published THEN 1 ELSE 0 END) AS count_published
+         FROM ttrss_feeds f
+            JOIN ttrss_user_entries ue ON (ue.feed_id = f.id)
+         WHERE ue.owner_uid = $1 {filter}
+         GROUP BY f.cat_id"
+    )));
+    query = query.bind(uid);
+    for id in &binds {
+        query = query.bind(id);
+    }
+    let own_rows = query.fetch_all(pool).await.unwrap_or_default();
+    let mut own: std::collections::HashMap<i32, (i64, i64, i64)> = std::collections::HashMap::new();
+    for r in &own_rows {
+        own.insert(
+            r.get::<Option<i32>, _>(0).unwrap_or(0),
+            (
+                r.get::<Option<i64>, _>(1).unwrap_or(0),
+                r.get::<Option<i64>, _>(2).unwrap_or(0),
+                r.get::<Option<i64>, _>(3).unwrap_or(0),
+            ),
         );
-        out_r.insert("counter".into(), json!(count + child_counter));
+    }
+
+    // Sum a category's own counters with all its descendants (post-order
+    // work stack; `visiting` cuts cycles, `totals` memoises).
+    let mut totals: std::collections::HashMap<i32, (i64, i64, i64)> =
+        std::collections::HashMap::new();
+    let mut visiting: std::collections::HashSet<i32> = std::collections::HashSet::new();
+    let mut stack: Vec<(i32, bool)> = Vec::new();
+    // Evaluate wanted cats (0 is uncategorized: no descendants).
+    for root in wanted_cat_ids.iter().copied() {
+        if !totals.contains_key(&root) && !visiting.contains(&root) {
+            stack.push((root, false));
+        }
+        while let Some((cat, expanded)) = stack.pop() {
+            if expanded {
+                let mut total = own.get(&cat).copied().unwrap_or((0, 0, 0));
+                for child in children.get(&cat).cloned().unwrap_or_default() {
+                    if let Some(child_total) = totals.get(&child) {
+                        total.0 += child_total.0;
+                        total.1 += child_total.1;
+                        total.2 += child_total.2;
+                    }
+                }
+                totals.insert(cat, total);
+                visiting.remove(&cat);
+            } else if !totals.contains_key(&cat) && !visiting.contains(&cat) {
+                visiting.insert(cat);
+                stack.push((cat, true));
+                for child in children.get(&cat).cloned().unwrap_or_default() {
+                    if !totals.contains_key(&child) && !visiting.contains(&child) {
+                        stack.push((child, false));
+                    }
+                }
+            }
+        }
+    }
+
+    for id in std::iter::once(0).chain(wanted_cat_ids.iter().copied()) {
+        let (unread, marked, published) = if id == 0 {
+            own.get(&0).copied().unwrap_or((0, 0, 0))
+        } else {
+            totals.get(&id).copied().unwrap_or((0, 0, 0))
+        };
+        let mut out_r = Map::new();
+        out_r.insert("id".into(), json!(id));
+        out_r.insert("kind".into(), json!("cat"));
+        out_r.insert("markedcounter".into(), json!(marked));
+        out_r.insert("publishedcounter".into(), json!(published));
+        out_r.insert("counter".into(), json!(unread));
         out.push(Value::Object(out_r));
     }
     out
-}
-
-/// `Counters::get_cat_children` — recursive (subtree) counters.
-async fn cat_children(
-    pool: &sqlx::PgPool,
-    uid: i32,
-    cat_id: i32,
-    fresh_max_age: i64,
-) -> (i64, i64, i64) {
-    let children = sqlx::query(
-        "SELECT id FROM ttrss_feed_categories WHERE parent_cat = $1 AND owner_uid = $2",
-    )
-    .bind(cat_id)
-    .bind(uid)
-    .fetch_all(pool)
-    .await
-    .unwrap_or_default();
-    let mut unread = 0i64;
-    let mut marked = 0i64;
-    let mut published = 0i64;
-    for c in children {
-        let cid = c.get::<i32, _>(0);
-        let (tmp_u, tmp_m, tmp_p) = Box::pin(cat_children(pool, uid, cid, fresh_max_age)).await;
-        unread += tmp_u + cat_unread(pool, uid, cid, fresh_max_age).await;
-        marked += tmp_m + cat_marked(pool, uid, cid, fresh_max_age).await;
-        published += tmp_p + cat_published(pool, uid, cid, fresh_max_age).await;
-    }
-    (unread, marked, published)
 }
 
 /// `Feeds::_get_counters` (the general form; `is_cat` routes to the cat
@@ -816,74 +833,53 @@ async fn cat_unread(pool: &sqlx::PgPool, uid: i32, cat: i32, _fresh_max_age: i64
     0
 }
 
+/// PHP `Feeds::_get_child_cats` — all descendant category ids of `cat`
+/// (single recursive CTE; `UNION` dedupes, so category cycles terminate).
+pub async fn child_cats(pool: &sqlx::PgPool, uid: i32, cat: i32) -> Vec<i32> {
+    sqlx::query(
+        "WITH RECURSIVE child_cats AS (
+            SELECT id FROM ttrss_feed_categories
+                WHERE parent_cat = $1 AND owner_uid = $2
+            UNION
+            SELECT fc.id FROM ttrss_feed_categories fc
+                JOIN child_cats cc ON (fc.parent_cat = cc.id)
+                WHERE fc.owner_uid = $2
+         )
+         SELECT id FROM child_cats",
+    )
+    .bind(cat)
+    .bind(uid)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default()
+    .iter()
+    .map(|r| r.get::<i32, _>(0))
+    .collect()
+}
+
 /// PHP `Feeds::_get_cat_children_unread` — the total unread across all
-/// *descendant* categories of `cat` (each child's own unread plus its
-/// descendants'). Ported iteratively (explicit work stack) rather than the
-/// PHP's recursion, per the working-style note.
-pub(crate) async fn cat_children_unread(pool: &sqlx::PgPool, uid: i32, cat: i32) -> i64 {
-    let mut unread = 0i64;
-    let mut stack = vec![cat];
-    while let Some(c) = stack.pop() {
-        let children: Vec<i32> = sqlx::query(
-            "SELECT id FROM ttrss_feed_categories WHERE parent_cat = $1 AND owner_uid = $2",
-        )
-        .bind(c)
-        .bind(uid)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default()
-        .iter()
-        .map(|r| r.get::<i32, _>(0))
+/// *descendant* categories of `cat` (one query over the descendant set).
+pub async fn cat_children_unread(pool: &sqlx::PgPool, uid: i32, cat: i32) -> i64 {
+    let child_cats = child_cats(pool, uid, cat).await;
+    if child_cats.is_empty() {
+        return 0;
+    }
+    let qmarks: Vec<String> = (2..=1 + child_cats.len())
+        .map(|i| format!("${i}"))
         .collect();
-        for ch in children {
-            unread += cat_unread(pool, uid, ch, 0).await;
-            stack.push(ch);
-        }
+    let q = format!(
+        "SELECT COUNT(*) FROM ttrss_user_entries ue
+            JOIN ttrss_feeds f ON (f.id = ue.feed_id)
+         WHERE f.cat_id IN ({}) AND ue.unread = true AND ue.owner_uid = $1",
+        qmarks.join(",")
+    );
+    let mut query = sqlx::query_scalar::<_, i64>(AssertSqlSafe(q));
+    query = query.bind(uid);
+    for id in &child_cats {
+        query = query.bind(id);
     }
-    unread
+    query.fetch_one(pool).await.unwrap_or(0)
 }
-/// `Feeds::_get_cat_marked`.
-async fn cat_marked(pool: &sqlx::PgPool, uid: i32, cat: i32, _fresh_max_age: i64) -> i64 {
-    if cat >= 0 {
-        let n = sqlx::query_scalar::<_, Option<i64>>(
-            "SELECT SUM(CASE WHEN marked THEN 1 ELSE 0 END)
-             FROM ttrss_user_entries
-             WHERE feed_id IN (SELECT id FROM ttrss_feeds
-                WHERE (cat_id = $2 OR ($2 IS NULL AND cat_id IS NULL))
-                AND owner_uid = $1)
-             AND owner_uid = $1",
-        )
-        .bind(uid)
-        .bind(if cat == 0 { None } else { Some(cat) })
-        .fetch_one(pool)
-        .await
-        .unwrap_or(None);
-        return n.unwrap_or(0);
-    }
-    0
-}
-
-/// `Feeds::_get_cat_published`.
-async fn cat_published(pool: &sqlx::PgPool, uid: i32, cat: i32, _fresh_max_age: i64) -> i64 {
-    if cat >= 0 {
-        let n = sqlx::query_scalar::<_, Option<i64>>(
-            "SELECT SUM(CASE WHEN published THEN 1 ELSE 0 END)
-             FROM ttrss_user_entries
-             WHERE feed_id IN (SELECT id FROM ttrss_feeds
-                WHERE (cat_id = $2 OR ($2 IS NULL AND cat_id IS NULL))
-                AND owner_uid = $1)
-             AND owner_uid = $1",
-        )
-        .bind(uid)
-        .bind(if cat == 0 { None } else { Some(cat) })
-        .fetch_one(pool)
-        .await
-        .unwrap_or(None);
-        return n.unwrap_or(0);
-    }
-    0
-}
-
 /// `Feeds::_cats_of` — distinct cats of the given feeds (+ parent cats when
 /// `with_parents`).
 async fn cats_of(pool: &sqlx::PgPool, uid: i32, feeds: &[i32], with_parents: bool) -> Vec<i32> {
@@ -903,13 +899,12 @@ async fn cats_of(pool: &sqlx::PgPool, uid: i32, feeds: &[i32], with_parents: boo
         query = query.bind(*id);
     }
     let rows = query.fetch_all(pool).await.unwrap_or_default();
-
     let mut rv: Vec<i32> = Vec::new();
     if let Some(r) = rows.first() {
         let cat_id = r.get::<Option<i32>, _>(0).unwrap_or(0);
         rv.push(cat_id);
-        if with_parents && let Some(parent) = r.get::<Option<i32>, _>(1) {
-            rv.extend(parent_cats(pool, uid, parent).await);
+        if with_parents && r.get::<Option<i32>, _>(1).is_some() {
+            rv.extend(parent_cats(pool, uid, cat_id).await);
         }
     }
     // `array_unique` — dedup preserving first-seen order.
@@ -918,22 +913,30 @@ async fn cats_of(pool: &sqlx::PgPool, uid: i32, feeds: &[i32], with_parents: boo
     rv
 }
 
-/// `Feeds::_get_parent_cats` (recursive).
+/// `Feeds::_get_parent_cats` — ancestor chain, nearest first (iterative;
+/// a cycle would loop forever, so guard with the visited set).
 pub(crate) async fn parent_cats(pool: &sqlx::PgPool, uid: i32, cat: i32) -> Vec<i32> {
     let mut rv = Vec::new();
-    let rows = sqlx::query(
-        "SELECT parent_cat FROM ttrss_feed_categories
-         WHERE id = $1 AND owner_uid = $2 AND parent_cat IS NOT NULL",
-    )
-    .bind(cat)
-    .bind(uid)
-    .fetch_all(pool)
-    .await
-    .unwrap_or_default();
-    for r in rows {
-        let p = r.get::<Option<i32>, _>(0).unwrap_or(0);
-        rv.push(p);
-        rv.extend(Box::pin(parent_cats(pool, uid, p)).await);
+    let mut seen = std::collections::HashSet::new();
+    let mut current = cat;
+    while seen.insert(current) {
+        let parent: Option<i32> = sqlx::query_scalar(
+            "SELECT parent_cat FROM ttrss_feed_categories
+             WHERE id = $1 AND owner_uid = $2 AND parent_cat IS NOT NULL",
+        )
+        .bind(current)
+        .bind(uid)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten();
+        match parent {
+            Some(p) => {
+                rv.push(p);
+                current = p;
+            }
+            None => break,
+        }
     }
     rv
 }

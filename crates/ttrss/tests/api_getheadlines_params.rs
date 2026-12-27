@@ -636,3 +636,106 @@ async fn test_force_update_other_users_feed_untouched() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn test_adaptive_include_nested_grandchild_scope_and_unread_gate() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let pool = state.db.pool();
+        // 1 (seed, feeds 1-3) -> 10 -> 11; feed 5 lives in the grandchild 11.
+        sqlx::query(
+            "INSERT INTO ttrss_feed_categories (id, owner_uid, title, parent_cat) VALUES
+                (10, 1, 'Hardware', 1), (11, 1, 'Research', 10)",
+        )
+        .execute(pool)
+        .await
+        .expect("nested cats");
+        sqlx::query(
+            "INSERT INTO ttrss_feeds (id, owner_uid, title, cat_id, feed_url, update_interval, purge_interval, site_url)
+             VALUES (5, 1, 'Grandchild feed', 11, 'https://example.com/feed', 60, 0, 'https://example.com')",
+        )
+        .execute(pool)
+        .await
+        .expect("feed insert");
+        for (id, entered) in [
+            (50i32, "NOW() - INTERVAL '30 minutes'"),
+            (51i32, "NOW() - INTERVAL '20 minutes'"),
+        ] {
+            sqlx::query(AssertSqlSafe(format!(
+                "INSERT INTO ttrss_entries
+                   (id, title, guid, link, updated, content, content_hash, date_entered, date_updated)
+                 VALUES ({id}, 'Grandchild {id}', 'tag:example.com,2026:{id}', 'https://example.com/{id}',
+                         {entered}, 'body', 'SHA1:0000000000000000000000000000000000000000',
+                         {entered}, {entered})"
+            )))
+            .execute(pool)
+            .await
+            .expect("entry insert");
+        }
+        // 50 unread, 51 read — the only unread in the whole subtree.
+        sqlx::query(
+            "INSERT INTO ttrss_user_entries (ref_id, uuid, feed_id, owner_uid, unread, marked, tag_cache, label_cache)
+             VALUES (50, 'uuid-50', 5, 1, true, false, '', ''),
+                    (51, 'uuid-51', 5, 1, false, false, '', '')",
+        )
+        .execute(pool)
+        .await
+        .expect("user entries");
+        // Cat 1's own feeds all read: the unread gate must come from the
+        // descendants, not the direct feeds.
+        sqlx::query("UPDATE ttrss_user_entries SET unread = false WHERE feed_id IN (1, 2, 3)")
+            .execute(pool)
+            .await
+            .expect("mark direct feeds read");
+
+        // include_nested: grandchild feed in scope, unread gate on via
+        // descendants -> only the unread entry.
+        let (status, content) = api::before_and_dispatch(
+            &state,
+            &sess,
+            "getheadlines",
+            &common::params![
+                ("feed_id", json!(1)),
+                ("view_mode", json!("adaptive")),
+                ("include_nested", json!(true)),
+            ],
+            None,
+            false,
+        )
+        .await;
+        eprintln!("debug status={status} content={content:#?}");
+        assert_eq!(
+            ids(
+                &state,
+                &sess,
+                common::params![
+                    ("feed_id", json!(1)),
+                    ("is_cat", json!(true)),
+                    ("view_mode", json!("adaptive")),
+                    ("include_nested", json!(true)),
+                ]
+            )
+            .await,
+            vec![50],
+            "grandchild scope + descendant unread gate"
+        );
+        // Without include_nested: scope is cat 1 only (no grandchild feed).
+        assert!(
+            !ids(
+                &state,
+                &sess,
+                common::params![
+                    ("feed_id", json!(1)),
+                    ("is_cat", json!(true)),
+                    ("view_mode", json!("adaptive")),
+                ]
+            )
+            .await
+            .contains(&50),
+            "grandchild feed out of scope without include_nested"
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}

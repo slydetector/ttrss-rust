@@ -579,3 +579,68 @@ async fn test_catchup_mode_1week() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn test_catchup_category_includes_nested_descendants() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let db = &state.db;
+        // 1 -> 10 -> 11; feed 5 in the grandchild 11, feed 6 in 10.
+        sqlx::query(
+            "INSERT INTO ttrss_feed_categories (id, owner_uid, title, parent_cat) VALUES
+                (10, 1, 'Hardware', 1), (11, 1, 'Research', 10)",
+        )
+        .execute(db.pool())
+        .await
+        .expect("nested cats");
+        for (id, cat) in [(5i32, 11i32), (6, 10)] {
+            sqlx::query(
+                "INSERT INTO ttrss_feeds (id, owner_uid, title, cat_id, feed_url) VALUES ($1, 1, $2, $3, $4)",
+            )
+            .bind(id)
+            .bind(format!("Nested feed {id}"))
+            .bind(cat)
+            .bind(format!("https://example.com/{id}"))
+            .execute(db.pool())
+            .await
+            .expect("feed insert");
+            sqlx::query(
+                "INSERT INTO ttrss_entries (id, title, guid, link, updated, content, content_hash, date_entered, date_updated)
+                 VALUES ($1, $2, $3, '', now(), '', '', now(), now())",
+            )
+            .bind(100 + id)
+            .bind(format!("Nested entry {id}"))
+            .bind(format!("guid-nested-{id}"))
+            .execute(db.pool())
+            .await
+            .expect("entry insert");
+            sqlx::query(
+                "INSERT INTO ttrss_user_entries (ref_id, uuid, feed_id, owner_uid, unread, marked, tag_cache, label_cache)
+                 VALUES ($1, $2, $3, 1, true, false, '', '')",
+            )
+            .bind(100 + id)
+            .bind(format!("uuid-nested-{id}"))
+            .bind(id)
+            .execute(db.pool())
+            .await
+            .expect("user entry insert");
+        }
+        let before = entry_rows(db).await;
+
+        let result = ttrss::feeds::catchup_feed(
+            &state,
+            &sess,
+            &common::params![("feed_id", json!("1")), ("is_cat", json!("1"))],
+        )
+        .await;
+        assert!(result.get("counters").is_some(), "got {result}");
+
+        let after = entry_rows(db).await;
+        // Feeds 1-3 (direct), 5 (grandchild), 6 (child) in scope; feed 4
+        // (category 2) untouched.
+        assert_catchup(&before, &after, |r| matches!(r.feed_id, 1..=3 | 5 | 6));
+        Ok(())
+    })
+    .await
+    .unwrap();
+}

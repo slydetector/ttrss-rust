@@ -1337,3 +1337,196 @@ async fn test_all_counters_piggybacks_runtime_info_on_full_poll_only() {
     .await
     .unwrap();
 }
+
+// ──────────────────────────────────────────────────────────────────────
+// FeedsNestedCategoriesIntegrationTest (94dae0b): nested category trees.
+// ──────────────────────────────────────────────────────────────────────
+
+/// PHP `setUp()`: nested tree on top of seed.sql — 1 Technology (feeds 1, 2),
+/// 10 Hardware (feed 3) under 1, 11 Research (feed 4) under 10, 12 Empty
+/// under 11; ref 7 published.
+async fn nested_tree_setup(db: &Db) {
+    sqlx::query(
+        "INSERT INTO ttrss_feed_categories (id, owner_uid, title, parent_cat) VALUES
+            (10, 1, 'Hardware', 1),
+            (11, 1, 'Research', 10),
+            (12, 1, 'Empty', 11)",
+    )
+    .execute(db.pool())
+    .await
+    .expect("nested cats");
+    sqlx::query("UPDATE ttrss_feeds SET cat_id = 10 WHERE id = 3")
+        .execute(db.pool())
+        .await
+        .expect("feed 3 -> 10");
+    sqlx::query("UPDATE ttrss_feeds SET cat_id = 11 WHERE id = 4")
+        .execute(db.pool())
+        .await
+        .expect("feed 4 -> 11");
+    sqlx::query("UPDATE ttrss_user_entries SET published = true WHERE ref_id = 7")
+        .execute(db.pool())
+        .await
+        .expect("ref 7 published");
+}
+
+/// PHP `cat_counters()`: category entries keyed by id.
+fn cat_counters(entries: Vec<Value>) -> std::collections::HashMap<i64, Value> {
+    let mut rv = std::collections::HashMap::new();
+    for e in entries {
+        if e.get("kind").and_then(Value::as_str) == Some("cat")
+            && let Some(id) = e.get("id").and_then(Value::as_i64)
+        {
+            rv.insert(id, e);
+        }
+    }
+    rv
+}
+
+#[tokio::test]
+async fn test_get_child_cats_returns_all_descendants() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
+        nested_tree_setup(&state.db).await;
+        let pool = state.db.pool();
+        let mut cats = counters::child_cats(pool, 1, 1).await;
+        cats.sort_unstable();
+        assert_eq!(cats, vec![10, 11, 12]);
+        assert_eq!(counters::child_cats(pool, 1, 11).await, vec![12]);
+        assert!(counters::child_cats(pool, 1, 12).await.is_empty());
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn test_get_child_cats_other_owner() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
+        nested_tree_setup(&state.db).await;
+        assert!(counters::child_cats(state.db.pool(), 2, 1).await.is_empty());
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn test_get_cat_children_unread() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
+        nested_tree_setup(&state.db).await;
+        let pool = state.db.pool();
+        assert_eq!(counters::cat_children_unread(pool, 1, 1).await, 3);
+        assert_eq!(counters::cat_children_unread(pool, 1, 10).await, 2);
+        assert_eq!(counters::cat_children_unread(pool, 1, 11).await, 0);
+        assert_eq!(counters::cat_children_unread(pool, 1, 2).await, 0);
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn test_counters_get_all_sums_descendants() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
+        nested_tree_setup(&state.db).await;
+        let cats =
+            cat_counters(counters::get_all(&state.db, 1, std::path::Path::new(ICON_DIR)).await);
+        for (id, (unread, marked, published)) in [
+            (0, (0, 0, 0)),
+            (1, (8, 3, 1)),
+            (2, (0, 0, 0)),
+            (10, (3, 2, 1)),
+            (11, (2, 1, 0)),
+            (12, (0, 0, 0)),
+        ] {
+            let e = cats.get(&id).unwrap_or_else(|| panic!("category {id}"));
+            assert_eq!(e["counter"].as_i64().unwrap(), unread, "unread of {id}");
+            assert_eq!(
+                e["markedcounter"].as_i64().unwrap(),
+                marked,
+                "marked of {id}"
+            );
+            assert_eq!(
+                e["publishedcounter"].as_i64().unwrap(),
+                published,
+                "published of {id}"
+            );
+        }
+        assert!(cats.contains_key(&-2), "Labels category present");
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn test_counters_get_conditional_includes_ancestors_with_totals() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
+        nested_tree_setup(&state.db).await;
+        let raw = counters::get_conditional(
+            &state.db,
+            1,
+            Some(&[4]),
+            None,
+            std::path::Path::new(ICON_DIR),
+        )
+        .await;
+        let cats = cat_counters(raw);
+        assert_eq!(cats[&1]["counter"].as_i64().unwrap(), 8);
+        assert_eq!(cats[&10]["counter"].as_i64().unwrap(), 3);
+        assert_eq!(cats[&11]["counter"].as_i64().unwrap(), 2);
+        assert!(!cats.contains_key(&2));
+        assert!(!cats.contains_key(&12));
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn test_counters_uncategorized() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
+        nested_tree_setup(&state.db).await;
+        sqlx::query("UPDATE ttrss_feeds SET cat_id = NULL WHERE id = 1")
+            .execute(state.db.pool())
+            .await
+            .expect("uncategorize feed 1");
+        let cats =
+            cat_counters(counters::get_all(&state.db, 1, std::path::Path::new(ICON_DIR)).await);
+        assert_eq!(cats[&0]["counter"].as_i64().unwrap(), 2);
+        assert_eq!(cats[&0]["markedcounter"].as_i64().unwrap(), 1);
+        assert_eq!(cats[&1]["counter"].as_i64().unwrap(), 6);
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn test_category_cycle_terminates() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
+        nested_tree_setup(&state.db).await;
+        sqlx::query("UPDATE ttrss_feed_categories SET parent_cat = 11 WHERE id = 1")
+            .execute(state.db.pool())
+            .await
+            .expect("cycle 1 -> 10 -> 11 -> 1");
+        let mut cats = counters::child_cats(state.db.pool(), 1, 10).await;
+        cats.sort_unstable();
+        assert_eq!(cats, vec![1, 10, 11, 12]);
+        let cats =
+            cat_counters(counters::get_all(&state.db, 1, std::path::Path::new(ICON_DIR)).await);
+        for id in [1, 10, 11, 12] {
+            assert!(cats.contains_key(&id), "category {id}");
+        }
+        assert!(counters::cat_children_unread(state.db.pool(), 1, 10).await > 0);
+        Ok(())
+    })
+    .await
+    .unwrap();
+}

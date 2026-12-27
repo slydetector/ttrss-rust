@@ -2004,7 +2004,7 @@ async fn get_headlines(
         Some(f) if f > 0 => {
             if cat_view {
                 if include_children {
-                    let mut subcats: Vec<i32> = child_cats(pool, uid, f).await;
+                    let mut subcats: Vec<i32> = crate::counters::child_cats(pool, uid, f).await;
                     subcats.push(f);
                     let list = subcats
                         .iter()
@@ -2378,19 +2378,6 @@ async fn get_headlines(
         query_error_override,
         first_id_changed,
     }
-}
-
-/// `Feeds::_get_child_cats` (natural PG order).
-pub(crate) async fn child_cats(pool: &sqlx::PgPool, uid: i32, cat: i32) -> Vec<i32> {
-    let rows = sqlx::query(
-        "SELECT id FROM ttrss_feed_categories WHERE (parent_cat = $1 AND owner_uid = $2)",
-    )
-    .bind(cat)
-    .bind(uid)
-    .fetch_all(pool)
-    .await
-    .unwrap_or_default();
-    rows.iter().map(|r| r.get::<i32, _>(0)).collect()
 }
 
 /// `Feeds::_get_cat_title`. The three special categories are translated

@@ -763,7 +763,7 @@ pub async fn catchup_scope(
                 // `Feeds::CATEGORY_UNCATEGORIZED`
                 "cat_id IS NULL".to_string()
             } else {
-                let mut children = crate::headlines::child_cats(pool, owner_uid, feed_id).await;
+                let mut children = crate::counters::child_cats(pool, owner_uid, feed_id).await;
                 children.push(feed_id);
                 format!(
                     "cat_id IN ({})",
