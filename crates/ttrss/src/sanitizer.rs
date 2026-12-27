@@ -2441,14 +2441,15 @@ mod tests {
     // Port of the PHP `test_sanitize_empties_iframes` (e2d3f15): has_sandbox on.
     #[test]
     fn empties_iframes() {
+        let empty_iframe = regex::Regex::new(r"<iframe[^>]*></iframe>").unwrap();
         let out = san(
             r#"<iframe src="https://example.com/"><p title="<!--</iframe><img src=x onerror=alert(1)>-->">x</p></iframe>"#,
         );
-        assert!(out.contains(r#"</iframe>"#), "got: {out}");
+        assert!(empty_iframe.is_match(&out), "got: {out}");
         assert!(!out.contains("onerror"), "got: {out}");
         let nested = san(
             r#"<iframe src="https://example.com/a"><iframe src="https://example.com/b">x</iframe></iframe>"#,
         );
-        assert!(!nested.contains(">x<"), "got: {nested}");
+        assert!(empty_iframe.is_match(&nested), "got: {nested}");
     }
 }
