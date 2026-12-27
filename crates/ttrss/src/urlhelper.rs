@@ -24,6 +24,12 @@ struct ParsedUrl {
 /// PHP `UrlHelper::validate($url, $extended_filtering)`. Returns the rebuilt,
 /// normalized URL, or `None` if it is invalid.
 pub fn validate(url: &str, extended: bool) -> Option<String> {
+    validate_with_reason(url, extended).0
+}
+
+/// `UrlHelper::validate` with the rejection reason (PHP's by-ref `$error`):
+/// `(rebuilt URL, reason)` — the reason is `None` on success.
+pub fn validate_with_reason(url: &str, extended: bool) -> (Option<String>, Option<&'static str>) {
     let url = clean_str(url);
 
     // fix protocol-relative URLs
@@ -33,24 +39,38 @@ pub fn validate(url: &str, extended: bool) -> Option<String> {
         url
     };
 
-    let mut tokens = parse_url(&url)?;
+    let mut tokens = match parse_url(&url) {
+        Some(t) => t,
+        None => return (None, Some("malformed URL")),
+    };
 
-    // `empty($tokens['host'])`
+    // `empty($tokens['host'])` — PHP's `parse_url` returns `false` for an
+    // empty authority (`http:///…`), which PHP reports as malformed.
     if tokens.host.is_empty() {
-        return None;
+        let empty_authority = url
+            .split_once("://")
+            .is_some_and(|(_, after)| after.starts_with(['/', '?', '#']) || after.is_empty());
+        return (
+            None,
+            Some(if empty_authority {
+                "malformed URL"
+            } else {
+                "no host name in URL"
+            }),
+        );
     }
 
     // scheme must be http/https
     let scheme = tokens.scheme.to_ascii_lowercase();
     if scheme != "http" && scheme != "https" {
-        return None;
+        return (None, Some("scheme is not http or https"));
     }
 
     // convert an IDNA (non-ASCII) hostname to punycode, if possible
     if !tokens.host.is_ascii() {
         match domain_to_ascii(&tokens.host) {
             Ok(puny) => tokens.host = puny,
-            Err(_) => return None,
+            Err(_) => return (None, Some("invalid internationalized host name")),
         }
     }
 
@@ -70,20 +90,23 @@ pub fn validate(url: &str, extended: bool) -> Option<String> {
     let out_fv = build_url(&tokens_fv);
 
     if !filter_validate_url(&out_fv) {
-        return None;
+        return (None, Some("malformed URL"));
     }
 
     if std::env::var("IS_INTEGRATION_TESTING").is_err() && extended {
         let port = tokens.port.as_deref().unwrap_or("");
         if !(port == "80" || port == "443" || port.is_empty()) {
-            return None;
+            return (None, Some("port is not 80 or 443"));
         }
         if has_disallowed_ip(&tokens, true) {
-            return None;
+            return (
+                None,
+                Some("host could not be resolved or resolves to a disallowed IP address"),
+            );
         }
     }
 
-    Some(out)
+    (Some(out), None)
 }
 
 /// PHP `parse_url` (the lenient form). Returns `None` only if the URL is so
@@ -714,10 +737,13 @@ pub async fn fetch(opts: &FetchOptions) -> FetchResult {
     let url = opts.url.trim_start().replace(' ', "%20");
 
     // Validate (extended) before fetching.
-    let url = match validate(&url, extended) {
-        Some(u) => u,
-        None => {
-            res.error = "Requested URL failed extended validation.".into();
+    let url = match validate_with_reason(&url, extended) {
+        (Some(u), _) => u,
+        (None, reason) => {
+            res.error = format!(
+                "Requested URL failed extended validation: {}.",
+                reason.unwrap_or("unknown reason")
+            );
             return res;
         }
     };
@@ -734,7 +760,8 @@ pub async fn fetch(opts: &FetchOptions) -> FetchResult {
     let useragent = opts.useragent.clone().unwrap_or_else(default_user_agent);
 
     // Redirect-validation state (shared with the redirect-policy closure).
-    let invalid_redirect = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
+    type InvalidRedirect = std::sync::Arc<std::sync::Mutex<Option<(String, Option<&'static str>)>>>;
+    let invalid_redirect: InvalidRedirect = std::sync::Arc::new(std::sync::Mutex::new(None));
 
     let redirect_policy = if followlocation {
         reqwest::redirect::Policy::custom({
@@ -745,11 +772,12 @@ pub async fn fetch(opts: &FetchOptions) -> FetchResult {
                 if attempt.previous().len() >= 20 {
                     return attempt.stop();
                 }
-                if validate(&target, extended).is_some() {
-                    attempt.follow()
-                } else {
-                    *invalid.lock().unwrap() = Some(target);
-                    attempt.stop()
+                match validate_with_reason(&target, extended) {
+                    (Some(_), _) => attempt.follow(),
+                    (None, reason) => {
+                        *invalid.lock().unwrap() = Some((target, reason));
+                        attempt.stop()
+                    }
                 }
             }
         })
@@ -807,8 +835,11 @@ pub async fn fetch(opts: &FetchOptions) -> FetchResult {
 
     // A redirect was rejected by the policy: the final URL is the invalid
     // target, and the PHP's on_redirect exception path leaves error_code -1.
-    if let Some(invalid_target) = invalid_redirect.lock().unwrap().take() {
-        res.error = "URL received during redirection failed extended validation.".into();
+    if let Some((invalid_target, reason)) = invalid_redirect.lock().unwrap().take() {
+        res.error = format!(
+            "URL received during redirection failed extended validation: {}.",
+            reason.unwrap_or("unknown reason")
+        );
         res.effective_url = invalid_target;
         return res;
     }
@@ -874,8 +905,11 @@ pub async fn fetch(opts: &FetchOptions) -> FetchResult {
 
     // Validate the final effective URL (extended) — the PHP's "after
     // redirection" safety check.
-    if validate(&res.effective_url, extended).is_none() {
-        res.error = "URL received after redirection failed extended validation.".into();
+    if let (None, reason) = validate_with_reason(&res.effective_url, extended) {
+        res.error = format!(
+            "URL received after redirection failed extended validation: {}.",
+            reason.unwrap_or("unknown reason")
+        );
         return res;
     }
 
@@ -1857,9 +1891,62 @@ mod tests {
             res.effective_url
         );
         assert!(
-            res.error.contains("failed extended validation"),
+            res.error.contains(
+                "failed extended validation: host could not be resolved or resolves to a disallowed IP address."
+            ),
             "error: {}",
             res.error
+        );
+    }
+
+    #[test]
+    fn test_validate_sets_error() {
+        for (url, expected) in [
+            ("http:///example.com", "malformed URL"),
+            ("http://ex ample.com", "malformed URL"),
+            ("not a url", "no host name in URL"),
+            ("ftp://example.com/feed", "scheme is not http or https"),
+            ("https://example.com:8080/feed", "port is not 80 or 443"),
+            (
+                "https://127.0.0.1/feed",
+                "host could not be resolved or resolves to a disallowed IP address",
+            ),
+            (
+                "https://does-not-resolve.invalid/feed",
+                "host could not be resolved or resolves to a disallowed IP address",
+            ),
+        ] {
+            let (out, reason) = validate_with_reason(url, true);
+            assert_eq!(out, None, "{url}");
+            assert_eq!(reason, Some(expected), "{url}");
+        }
+        let (out, reason) = validate_with_reason("https://example.com", true);
+        assert_eq!(out.as_deref(), Some("https://example.com"));
+        assert_eq!(reason, None);
+    }
+
+    #[tokio::test]
+    async fn test_fetch_reports_why_validation_failed() {
+        let o = FetchOptions {
+            url: "https://example.com:8080/feed".into(),
+            ..Default::default()
+        };
+        let res = fetch(&o).await;
+        assert_eq!(res.body, None);
+        assert_eq!(
+            res.error,
+            "Requested URL failed extended validation: port is not 80 or 443."
+        );
+
+        let o = FetchOptions {
+            url: "ftp://example.com/feed".into(),
+            ..Default::default()
+        };
+        let res = fetch(&o).await;
+        assert_eq!(res.body, None);
+        assert_eq!(
+            res.error,
+            "Requested URL failed extended validation: scheme is not http or https."
         );
     }
 
