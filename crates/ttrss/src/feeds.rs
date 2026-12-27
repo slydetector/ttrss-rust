@@ -2314,16 +2314,21 @@ pub async fn remove_feed(state: &AppState, id: i32, uid: i32, self_url: &str) {
             .await
             .ok();
         // The feed itself.
-        sqlx::query("DELETE FROM ttrss_feeds WHERE id = $1 AND owner_uid = $2")
+        let feed_deleted = sqlx::query("DELETE FROM ttrss_feeds WHERE id = $1 AND owner_uid = $2")
             .bind(id)
             .bind(uid)
             .execute(&mut *tx)
             .await
-            .ok();
+            .map(|r| r.rows_affected() > 0)
+            .unwrap_or(false);
         tx.commit().await.expect("commit");
         tracing::info!(feed_id = id, uid, title = ?title, "feed unsubscribed");
-        // Best-effort favicon-cache removal (PHP: `DiskCache('feed-icons')->remove`).
-        let _ = std::fs::remove_file(state.config.feed_icon_dir().join(id.to_string()));
+        // Best-effort favicon-cache removal (PHP: `DiskCache('feed-icons')->remove`) —
+        // only when the delete actually removed the feed (GHSA-4885-8vpj-663m:
+        // a non-owner must not be able to delete the owner's icon).
+        if feed_deleted {
+            let _ = std::fs::remove_file(state.config.feed_icon_dir().join(id.to_string()));
+        }
     } else {
         let label_id = crate::labels::feed_to_label_id(id);
         let _ = crate::labels::remove(&state.db, label_id, uid, Some(uid)).await;

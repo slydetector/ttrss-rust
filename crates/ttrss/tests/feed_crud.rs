@@ -396,6 +396,37 @@ async fn test_remove_feed() {
     .unwrap();
 }
 
+/// Port of the PHP `PrefFeedsIntegrationTest::test_remove_feed_only_removes_icon_for_feed_owner`
+/// (GHSA-4885-8vpj-663m): a non-owner's `remove_feed` must not delete the
+/// feed's icon cache entry (or the feed itself).
+#[tokio::test]
+async fn test_remove_feed_only_removes_icon_for_feed_owner() {
+    with_test_db(|url| async move {
+        let cache = tempfile::tempdir().expect("cache dir");
+        let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1)
+            .with_cache_dir(cache.path().to_path_buf())
+            .with_self_url()
+            .build()
+            .await;
+        let icon = state.config.feed_icon_dir().join("1");
+        std::fs::create_dir_all(icon.parent().unwrap()).unwrap();
+        std::fs::write(&icon, "custom icon").unwrap();
+
+        // Non-owner (uid 2): feed and icon survive.
+        ttrss::feeds::remove_feed(&state, 1, 2, &state.config.self_url).await;
+        assert!(icon.exists(), "non-owner must not remove the icon");
+        assert!(feed_row(&state.db, 1).await.is_some());
+
+        // Owner (uid 1): both go.
+        ttrss::feeds::remove_feed(&state, 1, 1, &state.config.self_url).await;
+        assert!(!icon.exists(), "owner removal drops the icon");
+        assert!(feed_row(&state.db, 1).await.is_none());
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
 /// `remove` (negative id) removes the label (and its assignments + cache).
 #[tokio::test]
 async fn test_remove_label() {
