@@ -1525,6 +1525,76 @@ async fn test_category_cycle_terminates() {
             assert!(cats.contains_key(&id), "category {id}");
         }
         assert!(counters::cat_children_unread(state.db.pool(), 1, 10).await > 0);
+        let cats = cat_counters(
+            counters::get_conditional(
+                &state.db,
+                1,
+                Some(&[3]),
+                None,
+                std::path::Path::new(ICON_DIR),
+            )
+            .await,
+        );
+        for id in [1, 10, 11] {
+            assert!(cats.contains_key(&id), "category {id}");
+        }
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn test_cats_of_multiple_feeds() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
+        nested_tree_setup(&state.db).await;
+        sqlx::query("UPDATE ttrss_feeds SET cat_id = NULL WHERE id = 2")
+            .execute(state.db.pool())
+            .await
+            .expect("feed 2 uncategorized");
+        let mut cats = counters::cats_of(state.db.pool(), 1, &[1, 2, 4], false).await;
+        cats.sort_unstable();
+        assert_eq!(cats, vec![0, 1, 11]);
+        // 1 is both a feed's own category and an ancestor of 11: returned once.
+        let mut cats = counters::cats_of(state.db.pool(), 1, &[1, 2, 4], true).await;
+        cats.sort_unstable();
+        assert_eq!(cats, vec![0, 1, 10, 11]);
+        assert!(
+            counters::cats_of(state.db.pool(), 2, &[1, 2, 4], true)
+                .await
+                .is_empty()
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn test_counters_get_conditional_multiple_categories() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, .. } = common::TestEnv::uid(&url, 1).build().await;
+        nested_tree_setup(&state.db).await;
+        sqlx::query("UPDATE ttrss_feeds SET cat_id = 2 WHERE id = 1")
+            .execute(state.db.pool())
+            .await
+            .expect("feed 1 -> cat 2");
+        let cats = cat_counters(
+            counters::get_conditional(
+                &state.db,
+                1,
+                Some(&[1, 4]),
+                None,
+                std::path::Path::new(ICON_DIR),
+            )
+            .await,
+        );
+        assert_eq!(cats[&2]["counter"].as_i64().unwrap(), 2);
+        assert_eq!(cats[&11]["counter"].as_i64().unwrap(), 2);
+        assert_eq!(cats[&10]["counter"].as_i64().unwrap(), 3);
+        assert_eq!(cats[&1]["counter"].as_i64().unwrap(), 6);
+        assert!(!cats.contains_key(&12));
         Ok(())
     })
     .await

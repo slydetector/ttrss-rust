@@ -882,35 +882,54 @@ pub async fn cat_children_unread(pool: &sqlx::PgPool, uid: i32, cat: i32) -> i64
 }
 /// `Feeds::_cats_of` — distinct cats of the given feeds (+ parent cats when
 /// `with_parents`).
-async fn cats_of(pool: &sqlx::PgPool, uid: i32, feeds: &[i32], with_parents: bool) -> Vec<i32> {
+/// `Feeds::_cats_of` — unique ids of the categories containing `feeds`
+/// (uncategorized as 0), plus all ancestors when `with_parents`. One
+/// recursive CTE; `UNION` dedupes and stops the recursion on cycles.
+pub async fn cats_of(pool: &sqlx::PgPool, uid: i32, feeds: &[i32], with_parents: bool) -> Vec<i32> {
     if feeds.is_empty() {
         return Vec::new();
     }
     let qmarks: Vec<String> = (2..=1 + feeds.len()).map(|i| format!("${i}")).collect();
-    let q = format!(
-        "SELECT DISTINCT cat_id, fc.parent_cat FROM ttrss_feeds f LEFT JOIN ttrss_feed_categories fc
-            ON (fc.id = f.cat_id)
-            WHERE f.owner_uid = $1 AND f.id IN ({})",
+    let (parents_qpart, extra_bind) = if with_parents {
+        (
+            "UNION
+                SELECT fc.parent_cat FROM ttrss_feed_categories fc
+                    JOIN cats c ON (fc.id = c.id)
+                    WHERE fc.owner_uid = $X AND fc.parent_cat IS NOT NULL"
+                .to_string(),
+            true,
+        )
+    } else {
+        (String::new(), false)
+    };
+    let mut q = format!(
+        "WITH RECURSIVE cats AS (
+            SELECT DISTINCT cat_id AS id FROM ttrss_feeds
+                WHERE owner_uid = $1 AND id IN ({})
+            {parents_qpart}
+         )
+         SELECT id FROM cats",
         qmarks.join(",")
     );
-    let mut query = sqlx::query(AssertSqlSafe(q));
+    // The parent arm binds `uid` again; number it after the feed ids.
+    if extra_bind {
+        q = q.replace("$X", &format!("${}", feeds.len() + 2));
+    }
+    let mut query = sqlx::query_scalar::<_, Option<i32>>(AssertSqlSafe(q));
     query = query.bind(uid);
     for id in feeds {
-        query = query.bind(*id);
+        query = query.bind(id);
     }
-    let rows = query.fetch_all(pool).await.unwrap_or_default();
-    let mut rv: Vec<i32> = Vec::new();
-    if let Some(r) = rows.first() {
-        let cat_id = r.get::<Option<i32>, _>(0).unwrap_or(0);
-        rv.push(cat_id);
-        if with_parents && r.get::<Option<i32>, _>(1).is_some() {
-            rv.extend(parent_cats(pool, uid, cat_id).await);
-        }
+    if extra_bind {
+        query = query.bind(uid);
     }
-    // `array_unique` — dedup preserving first-seen order.
-    let mut seen = std::collections::BTreeSet::new();
-    rv.retain(|c| seen.insert(*c));
-    rv
+    query
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|id| id.unwrap_or(0))
+        .collect()
 }
 
 /// `Feeds::_get_parent_cats` — ancestor chain, nearest first (iterative;
