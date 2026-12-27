@@ -758,7 +758,25 @@ fn process_iframes(tree: &mut Tree<Node>, root_id: NodeId, admitted: Option<&BTr
 /// against its `YOUTUBE_HOSTS` list). A `src` with no host can't be a
 /// whitelisted iframe, so it short-circuits to false.
 pub async fn iframe_whitelisted(plugins: &mut HostCtx, src: &str) -> bool {
-    let host = url_host(src);
+    let Some(parts) = parse_url(src) else {
+        return false;
+    };
+    // Only http(s) frames can be whitelisted (`javascript://www.youtube.com/`
+    // has a whitelisted host too); protocol-relative (no scheme) still counts.
+    if let Some(scheme) = &parts.scheme
+        && !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+    {
+        return false;
+    }
+    // No userinfo: `https://evil.example\\@www.youtube.com/` reads as
+    // youtube here but loads evil.example in the frame.
+    if parts.has_userinfo {
+        return false;
+    }
+    let host = parts
+        .host
+        .map(|h| h.trim_matches(|c| c == '[' || c == ']').to_string())
+        .unwrap_or_default();
     if host.is_empty() {
         return false;
     }
@@ -940,7 +958,47 @@ fn strip_comment_nodes(tree: &mut Tree<Node>, root_id: NodeId) {
     }
 }
 
+/// Raw-text elements: browsers read their content as raw text, libxml2
+/// (iframe: before 2.14) as markup, so anything left inside could close the
+/// element early. Children are emptied before the allowed/disallowed walk.
+const RAW_TEXT_ELEMENTS: &[&str] = &[
+    "iframe",
+    "noembed",
+    "noframes",
+    "noscript",
+    "plaintext",
+    "script",
+    "style",
+    "template",
+    "textarea",
+    "title",
+    "xmp",
+];
+
 fn strip_harmful_tags(tree: &mut Tree<Node>, root_id: NodeId, allowed: &BTreeSet<String>) {
+    // Empty raw-text elements first (PHP's pre-pass in `strip_harmful_tags`).
+    let mut stack = vec![root_id];
+    while let Some(node_id) = stack.pop() {
+        if let Some(el) = tree.get(node_id).and_then(|n| n.value().as_element())
+            && RAW_TEXT_ELEMENTS.contains(&lower(&el_name(el)).as_str())
+        {
+            let kids: Vec<NodeId> = tree
+                .get(node_id)
+                .map(|n| n.children().map(|c| c.id()).collect())
+                .unwrap_or_default();
+            for k in kids {
+                if let Some(mut n) = tree.get_mut(k) {
+                    n.detach();
+                }
+            }
+        }
+        if let Some(n) = tree.get(node_id) {
+            for c in n.children() {
+                stack.push(c.id());
+            }
+        }
+    }
+
     let mut stack = vec![root_id];
     while let Some(node_id) = stack.pop() {
         let is_disallowed = if let Some(el) = tree.get(node_id).and_then(|n| n.value().as_element())
@@ -979,9 +1037,12 @@ fn drop_disallowed_attrs(tree: &mut Tree<Node>, node_id: NodeId) {
             let lname = exp_name.local.to_string().to_ascii_lowercase();
             let is_on = lname.starts_with("on");
             let is_data = lname.starts_with("data-");
+            // dojo.parser creates widgets from these and compiles their other
+            // attributes into functions.
+            let is_dojo = lname.contains("dojo") || lname == "jsid" || lname == "widgetid";
             let is_js_href = lname == "href" && value_starts_with_js(value);
             let in_list = DISALLOWED_ATTRIBUTES.contains(&lname.as_str());
-            if is_on || is_data || is_js_href || in_list {
+            if is_on || is_data || is_dojo || is_js_href || in_list {
                 names.push(exp_name.clone());
             }
         }
@@ -1126,6 +1187,8 @@ pub fn highlight_words(tree: &mut Tree<Node>, root_id: NodeId, words: &[String])
 struct UrlParts {
     scheme: Option<String>,
     host: Option<String>,
+    /// The authority carried `user[:pass]@` (PHP `parse_url` sets `user`/`pass`).
+    has_userinfo: bool,
     port: Option<String>,
     path: Option<String>,
     query: Option<String>,
@@ -1215,6 +1278,7 @@ fn parse_url(url: &str) -> Option<UrlParts> {
             Some(i) => (&auth[..i], Some(auth[i..].to_string())),
             None => (auth, None),
         };
+        parts.has_userinfo = hostport.contains('@');
         let (host, port) = if hostport.starts_with('[') {
             // IPv6 literal: host keeps the brackets, as PHP does.
             match hostport.find(']') {
@@ -2315,9 +2379,76 @@ mod tests {
             Some("http://domain.invalid/x.html".into())
         );
         // ../ is NOT resolved (PHP leaves dot-segments as-is).
+
         assert_eq!(
             rewrite_relative("http://domain.invalid/feed/", "../x.html", "a", "href", ""),
             Some("http://domain.invalid/feed/../x.html".into())
         );
+    }
+
+    // Port of the PHP `test_sanitize_removes_dojo_attributes` (e2d3f15).
+    #[test]
+    fn removes_dojo_attributes() {
+        assert_eq!(
+            san(
+                r#"<div dojoType="dijit.form.Button" data-dojo-type="dijit/form/Button" data-dojo-props="a: 1" jsId="x" widgetId="y" dojoAttachEvent="onclick: z" ondojo="1" title="kept">text</div>"#
+            ),
+            r#"<div title="kept">text</div>"#
+        );
+    }
+
+    // Port of the PHP `test_strip_harmful_tags_empties_raw_text_elements`
+    // (e2d3f15): as if a plugin had allowed noscript/textarea.
+    #[test]
+    fn strip_harmful_tags_empties_raw_text_elements() {
+        let run = |input: &str| -> String {
+            let html = Html::parse_document(input);
+            let mut tree = html.tree;
+            let Some(body_id) = find_body(&tree.root()).map(|b| b.id()) else {
+                panic!("no body");
+            };
+            let allowed: BTreeSet<String> =
+                ["html", "body", "head", "div", "p", "noscript", "textarea"]
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect();
+            strip_harmful_tags(&mut tree, body_id, &allowed);
+            let mut out = String::new();
+            if let Some(b) = tree.get(body_id) {
+                for c in b.children() {
+                    serialize_node(&c, &mut out);
+                }
+            }
+            out
+        };
+        assert_eq!(
+            run(r#"<div><noscript><p>x</p></noscript><textarea>y</textarea></div>"#),
+            "<div><noscript></noscript><textarea></textarea></div>"
+        );
+        // NOTE: the PHP payload puts `</noscript>` inside an attribute value;
+        // libxml keeps it in the attribute, html5ever closes the element
+        // there instead. The security outcome is the same (no onerror/img
+        // survives), so assert that rather than the exact structure.
+        let payload = run(
+            r#"<div><noscript><p title="</noscript><img src=x onerror=alert(1)>">x</p></noscript><textarea>y</textarea></div>"#,
+        );
+        assert!(!payload.contains("onerror"), "got: {payload}");
+        assert!(!payload.contains("<img"), "got: {payload}");
+        assert!(payload.contains("<noscript></noscript>"), "got: {payload}");
+        assert!(payload.contains("<textarea></textarea>"), "got: {payload}");
+    }
+
+    // Port of the PHP `test_sanitize_empties_iframes` (e2d3f15): has_sandbox on.
+    #[test]
+    fn empties_iframes() {
+        let out = san(
+            r#"<iframe src="https://example.com/"><p title="<!--</iframe><img src=x onerror=alert(1)>-->">x</p></iframe>"#,
+        );
+        assert!(out.contains(r#"</iframe>"#), "got: {out}");
+        assert!(!out.contains("onerror"), "got: {out}");
+        let nested = san(
+            r#"<iframe src="https://example.com/a"><iframe src="https://example.com/b">x</iframe></iframe>"#,
+        );
+        assert!(!nested.contains(">x<"), "got: {nested}");
     }
 }
