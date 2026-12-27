@@ -224,6 +224,89 @@ pub async fn cache_media(cache: &DiskCache, html: &str, site_url: &str, max_size
     }
 }
 
+/// PHP `RSSUtils::dedupe_enclosures` — remove duplicate enclosures by
+/// normalized URL. When duplicates have different MIME types, prefer a
+/// specific media type over generic/unknown ones, and preserve metadata
+/// missing from the selected occurrence.
+pub fn dedupe_enclosures(enclosures: Vec<FeedEnclosure>) -> Vec<FeedEnclosure> {
+    let mut rv: Vec<FeedEnclosure> = Vec::new();
+    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+
+    for enc in enclosures {
+        if enc.link.is_empty() {
+            rv.push(enc);
+            continue;
+        }
+        match seen.get(&enc.link).copied() {
+            None => {
+                seen.insert(enc.link.clone(), rv.len());
+                rv.push(enc);
+            }
+            Some(index) => {
+                if enclosure_type_priority(&enc.enc_type)
+                    > enclosure_type_priority(&rv[index].enc_type)
+                {
+                    // Fill the new entry's missing fields from the kept one.
+                    let mut enc = enc;
+                    copy_missing_enclosure_fields(&mut enc, &rv[index]);
+                    rv[index] = enc;
+                } else {
+                    // Fill the kept entry's missing fields from the duplicate.
+                    copy_missing_enclosure_fields(&mut rv[index], &enc);
+                }
+            }
+        }
+    }
+    rv
+}
+
+/// PHP `RSSUtils::enclosure_type_priority` — image/audio/video MIME types
+/// rank above other types, specific subtypes above `*/generic`; generic and
+/// unknown types rank lowest.
+fn enclosure_type_priority(type_: &str) -> u8 {
+    let type_ = type_
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    if type_.is_empty()
+        || [
+            "application/octet-stream",
+            "application/x-octet-stream",
+            "binary/octet-stream",
+            "application/binary",
+            "application/unknown",
+            "unknown/unknown",
+        ]
+        .contains(&type_.as_str())
+    {
+        return 0;
+    }
+    if ["image/", "audio/", "video/"]
+        .iter()
+        .any(|prefix| type_.starts_with(prefix))
+    {
+        return if type_.ends_with("/generic") { 2 } else { 3 };
+    }
+    1
+}
+
+fn copy_missing_enclosure_fields(to: &mut FeedEnclosure, from: &FeedEnclosure) {
+    if to.title.is_empty() {
+        to.title.clone_from(&from.title);
+    }
+    if to.length.is_empty() {
+        to.length.clone_from(&from.length);
+    }
+    if to.width.is_empty() {
+        to.width.clone_from(&from.width);
+    }
+    if to.height.is_empty() {
+        to.height.clone_from(&from.height);
+    }
+}
+
 /// PHP `RSSUtils::cache_enclosures($enclosures, $site_url)` — download the
 /// image/audio/video enclosure media to the shared `images` cache (the
 /// type gate is PHP's `preg_match("/(image|audio|video)/", $enc->type)`).
@@ -421,6 +504,191 @@ mod tests {
     // is_gzipped() — gzip magic byte detection
     // (tt-rss/tests_functional/RSSUtilsTest.php)
     // ------------------------------------------------------------------------
+
+    fn make_enclosure(
+        link: &str,
+        enc_type: &str,
+        title: &str,
+        length: &str,
+        width: &str,
+        height: &str,
+    ) -> FeedEnclosure {
+        FeedEnclosure {
+            link: link.into(),
+            enc_type: enc_type.into(),
+            length: length.into(),
+            title: title.into(),
+            height: height.into(),
+            width: width.into(),
+        }
+    }
+
+    fn enc(link: &str, enc_type: &str) -> FeedEnclosure {
+        make_enclosure(link, enc_type, "", "", "", "")
+    }
+
+    #[test]
+    fn dedupe_enclosures_keeps_specific_type_over_generic() {
+        let deduped = dedupe_enclosures(vec![
+            enc("https://example.com/image.jpg", "image/jpeg"),
+            enc("https://example.com/image.jpg", "image/generic"),
+        ]);
+        assert_eq!(deduped.len(), 1);
+        assert_eq!(deduped[0].enc_type, "image/jpeg");
+    }
+
+    #[test]
+    fn dedupe_enclosures_prefers_later_specific_image_type() {
+        let deduped = dedupe_enclosures(vec![
+            enc("https://example.com/image.png", "application/octet-stream"),
+            enc("https://example.com/image.png", "image/png"),
+        ]);
+        assert_eq!(deduped.len(), 1);
+        assert_eq!(deduped[0].enc_type, "image/png");
+    }
+
+    #[test]
+    fn dedupe_enclosures_prefers_later_specific_audio_type() {
+        let deduped = dedupe_enclosures(vec![
+            enc("https://example.com/audio.mp3", "application/octet-stream"),
+            enc("https://example.com/audio.mp3", "audio/mpeg"),
+        ]);
+        assert_eq!(deduped.len(), 1);
+        assert_eq!(deduped[0].enc_type, "audio/mpeg");
+    }
+
+    #[test]
+    fn dedupe_enclosures_prefers_generic_image_over_octet_stream() {
+        let deduped = dedupe_enclosures(vec![
+            enc("https://example.com/image.jpg", "application/octet-stream"),
+            enc("https://example.com/image.jpg", "image/generic"),
+        ]);
+        assert_eq!(deduped.len(), 1);
+        assert_eq!(deduped[0].enc_type, "image/generic");
+    }
+
+    #[test]
+    fn dedupe_enclosures_ignores_mime_case_and_parameters() {
+        let deduped = dedupe_enclosures(vec![
+            enc(
+                "https://example.com/image.jpg",
+                "APPLICATION/OCTET-STREAM; charset=binary",
+            ),
+            enc("https://example.com/image.jpg", "image/jpeg"),
+        ]);
+        assert_eq!(deduped.len(), 1);
+        assert_eq!(deduped[0].enc_type, "image/jpeg");
+    }
+
+    #[test]
+    fn dedupe_enclosures_keeps_first_of_equal_priority() {
+        let deduped = dedupe_enclosures(vec![
+            enc("https://example.com/image.jpg", "image/jpeg"),
+            enc("https://example.com/image.jpg", "image/png"),
+        ]);
+        assert_eq!(deduped.len(), 1);
+        assert_eq!(deduped[0].enc_type, "image/jpeg");
+    }
+
+    #[test]
+    fn dedupe_enclosures_preserves_first_occurrence_order() {
+        let deduped = dedupe_enclosures(vec![
+            enc("https://example.com/a.jpg", "image/jpeg"),
+            enc("https://example.com/b.jpg", "image/jpeg"),
+            enc("https://example.com/a.jpg", "image/generic"),
+            enc("https://example.com/c.jpg", "image/png"),
+        ]);
+        assert_eq!(deduped.len(), 3);
+        assert_eq!(deduped[0].link, "https://example.com/a.jpg");
+        assert_eq!(deduped[0].enc_type, "image/jpeg");
+        assert_eq!(deduped[1].link, "https://example.com/b.jpg");
+        assert_eq!(deduped[2].link, "https://example.com/c.jpg");
+    }
+
+    #[test]
+    fn dedupe_enclosures_keeps_distinct_links() {
+        let deduped = dedupe_enclosures(vec![
+            enc("https://example.com/a.jpg", "image/jpeg"),
+            enc("https://example.com/b.jpg", "image/jpeg"),
+        ]);
+        assert_eq!(deduped.len(), 2);
+        assert_eq!(deduped[0].link, "https://example.com/a.jpg");
+        assert_eq!(deduped[1].link, "https://example.com/b.jpg");
+    }
+
+    #[test]
+    fn dedupe_enclosures_keeps_empty_links() {
+        let deduped = dedupe_enclosures(vec![enc("", "image/jpeg"), enc("", "image/png")]);
+        assert_eq!(deduped.len(), 2);
+    }
+
+    #[test]
+    fn dedupe_enclosures_merges_missing_fields_when_replacing() {
+        let deduped = dedupe_enclosures(vec![
+            make_enclosure(
+                "https://example.com/image.png",
+                "application/octet-stream",
+                "Cover",
+                "1234",
+                "640",
+                "",
+            ),
+            make_enclosure(
+                "https://example.com/image.png",
+                "image/png",
+                "",
+                "",
+                "",
+                "480",
+            ),
+        ]);
+        assert_eq!(deduped.len(), 1);
+        assert_eq!(deduped[0].enc_type, "image/png");
+        assert_eq!(deduped[0].title, "Cover");
+        assert_eq!(deduped[0].length, "1234");
+        assert_eq!(deduped[0].width, "640");
+        assert_eq!(deduped[0].height, "480");
+    }
+
+    #[test]
+    fn dedupe_enclosures_merges_missing_fields_into_kept_entry() {
+        let deduped = dedupe_enclosures(vec![
+            make_enclosure(
+                "https://example.com/image.jpg",
+                "image/jpeg",
+                "Cover",
+                "",
+                "",
+                "",
+            ),
+            make_enclosure(
+                "https://example.com/image.jpg",
+                "image/generic",
+                "",
+                "999",
+                "123",
+                "456",
+            ),
+        ]);
+        assert_eq!(deduped.len(), 1);
+        assert_eq!(deduped[0].enc_type, "image/jpeg");
+        assert_eq!(deduped[0].title, "Cover");
+        assert_eq!(deduped[0].length, "999");
+        assert_eq!(deduped[0].width, "123");
+        assert_eq!(deduped[0].height, "456");
+    }
+
+    #[test]
+    fn dedupe_enclosures_prioritizes_media_types_over_other_types() {
+        for media_type in ["image/generic", "audio/mpeg", "video/mp4", "video/generic"] {
+            let deduped = dedupe_enclosures(vec![
+                enc("https://example.com/media", "application/pdf"),
+                enc("https://example.com/media", media_type),
+            ]);
+            assert_eq!(deduped.len(), 1, "{media_type}");
+            assert_eq!(deduped[0].enc_type, media_type);
+        }
+    }
 
     #[test]
     fn test_is_gzipped_valid_gzip() {

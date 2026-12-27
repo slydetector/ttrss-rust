@@ -1511,6 +1511,10 @@ async fn upsert_article(
         }
         enclosures.push(enc);
     }
+    // Dedupe by normalized URL (PHP `RSSUtils::dedupe_enclosures`), after
+    // the hook and the link rewrite.
+    let enclosures = crate::rss_utils::dedupe_enclosures(enclosures);
+
     // The hash contribution is `implode(',', $enclosures)` — each element
     // stringified via `FeedEnclosure::__toString()`.
     let enclosures_hash = enclosures
