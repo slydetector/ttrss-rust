@@ -33,11 +33,71 @@ use chrono::{NaiveDate, NaiveDateTime, NaiveTime, Utc};
 /// - two-digit year `69` in `mm/dd/yy`: chrono's `%y` pivots 69–99 to 19xx
 ///   while PHP pivots 70–99, so `1/1/69` is 1969 here, 2069 in PHP.
 pub fn parse_date(s: &str) -> Option<i64> {
-    let t = s.trim();
+    let t = normalize_feed_date(s.trim());
+    let t = t.as_ref();
     if t.is_empty() {
         return None;
     }
+    // `24:00:00` is next-day midnight (PHP `strtotime` rolls over).
+    let (t, rolled) = if t.contains(" 24:00:00") {
+        (t.replace(" 24:00:00", " 00:00:00"), true)
+    } else {
+        (t.to_string(), false)
+    };
+    parse_date_impl(&t).map(|ts| ts + rolled as i64 * 86_400)
+}
 
+/// PHP `FeedItem_Common::parse_date` (4397945): drop a leading day-of-week
+/// token (a mismatch would shift the date) and read a trailing `UT` zone
+/// as UTC (RFC 822 allows it; `strtotime` does not know it).
+fn normalize_feed_date(t: &str) -> std::borrow::Cow<'_, str> {
+    // `^(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?[ ,]\s*` (case-insensitive) —
+    // `dateparser` validates the weekday, so a mismatch would shift the date.
+    let token_end = t
+        .char_indices()
+        .find(|&(_, c)| c == ',' || c.is_whitespace())
+        .map(|(i, _)| i)
+        .unwrap_or(t.len());
+    let token = t[..token_end].strip_suffix('.').unwrap_or(&t[..token_end]);
+    let lower = token.to_ascii_lowercase();
+    let is_weekday = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+        .iter()
+        .any(|p| lower.starts_with(p));
+    let mut rest = t;
+    if is_weekday && token_end < t.len() {
+        let mut i = token_end;
+        if t.as_bytes()[i] == b',' {
+            i += 1;
+        }
+        while i < t.len() && t.as_bytes()[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        rest = &t[i..];
+    }
+    // `Mon dd HH:mm:ss ZONE yyyy` -> `dd Mon yyyy HH:mm:ss ZONE` (the shape
+    // `dateparser` accepts; `UT`/US zones are already known to it).
+    let parts: Vec<&str> = rest.split_whitespace().collect();
+    if parts.len() == 5
+        && parts[2].contains(':')
+        && parts[3].chars().all(|c| c.is_ascii_alphabetic())
+        && parts[4].len() == 4
+        && parts[4].chars().all(|c| c.is_ascii_digit())
+    {
+        return std::borrow::Cow::Owned(format!(
+            "{} {} {} {} {}",
+            parts[1], parts[0], parts[4], parts[2], parts[3]
+        ));
+    }
+    // `dateparser`'s `dd Mon yyyy HH:mm:ss ZONE` arm accepts GMT/UT but not UTC.
+    if rest.ends_with(" UTC") {
+        let mut s = rest[..rest.len() - 3].to_string();
+        s.push_str(" GMT");
+        return std::borrow::Cow::Owned(s);
+    }
+    std::borrow::Cow::Borrowed(rest)
+}
+
+fn parse_date_impl(t: &str) -> Option<i64> {
     // Date-only / partial forms → midnight UTC (the PHP `strtotime` value).
     // 4-digit-year layouts first. The 2-digit-year `mm/dd/yy` precedes
     // `mm/dd/yyyy` because chrono's `%Y` greedily accepts 2 digits (so
@@ -53,9 +113,8 @@ pub fn parse_date(s: &str) -> Option<i64> {
     if let Ok(d) = date_only {
         return Some(NaiveDateTime::new(d, NaiveTime::MIN).and_utc().timestamp());
     }
-    // ctime (`Mon Jan 15 12:00:00 2024`) — zoneless, midnight-UTC day part
-    // with an explicit time.
-    if let Ok(dt) = NaiveDateTime::parse_from_str(t, "%a %b %d %H:%M:%S %Y") {
+    // ctime (`Jan 15 12:00:00 2024`, weekday dropped by `normalize_feed_date`).
+    if let Ok(dt) = NaiveDateTime::parse_from_str(t, "%b %d %H:%M:%S %Y") {
         return Some(dt.and_utc().timestamp());
     }
     // `YYYY-MM` partial → the 1st (PHP `strtotime`'s day default).
@@ -65,6 +124,12 @@ pub fn parse_date(s: &str) -> Option<i64> {
         && let Some(d) = NaiveDate::from_ymd_opt(y, m, 1)
     {
         return Some(NaiveDateTime::new(d, NaiveTime::MIN).and_utc().timestamp());
+    }
+
+    // Long month names (`09 December 2026 11:01:49 +0000`) — `dateparser`
+    // only knows abbreviated months.
+    if let Ok(dt) = chrono::DateTime::parse_from_str(t, "%d %B %Y %H:%M:%S %z") {
+        return Some(dt.timestamp());
     }
 
     // Everything else: `dateparser` (zoneless → UTC).
@@ -145,6 +210,42 @@ mod tests {
         ];
         for (s, want) in cases {
             assert_eq!(parse_date(s), *want, "strtotime oracle: {s:?}");
+        }
+    }
+
+    /// Port of the PHP `test_rss_get_date_wrong_day_of_week`,
+    /// `test_rss_get_date_ut_time_zone`, `test_atom_get_date_wrong_day_of_week`
+    /// (4397945): the day of the week is dropped before parsing (a mismatch
+    /// must not shift the date) and a trailing `UT` zone is read as UTC.
+    #[test]
+    fn wrong_day_of_week_and_ut_zone() {
+        // Expected: UTC `Y-m-d H:i:s` of the parsed timestamp.
+        let cases: &[(&str, &str)] = &[
+            (
+                "Wed, 09 December 2026 11:01:49 +0000",
+                "2026-12-09 11:01:49",
+            ),
+            (
+                "Fri, 09 December 2026 11:01:49 +0000",
+                "2026-12-09 11:01:49",
+            ),
+            ("Mon,21 Dec 2026 10:00:00 GMT", "2026-12-21 10:00:00"),
+            ("Fri,21 Dec 2026 10:00:00 GMT", "2026-12-21 10:00:00"),
+            ("Thurs, 10 Feb 2024 04:38:38 -0400", "2024-02-10 08:38:38"),
+            ("Thu Jun 09 23:40:09 MDT 2023", "2023-06-10 05:40:09"),
+            ("Mon, 13 Oct 2025 24:00:00 GMT", "2025-10-14 00:00:00"),
+            ("2026-12-09T11:01:49Z", "2026-12-09 11:01:49"),
+            ("Fri, 09 Dec 2026 11:01:49 GMT", "2026-12-09 11:01:49"),
+            ("Tue, 21 Jul 2026 00:00:00 UT", "2026-07-21 00:00:00"),
+            ("Tue, 21 Jul 2026 00:00:00 UTC", "2026-07-21 00:00:00"),
+        ];
+        for (input, want) in cases {
+            let ts = parse_date(input).unwrap_or_else(|| panic!("unparseable: {input}"));
+            let got = chrono::DateTime::from_timestamp(ts, 0)
+                .unwrap()
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string();
+            assert_eq!(&got, want, "input: {input}");
         }
     }
 
