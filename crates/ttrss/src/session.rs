@@ -263,6 +263,18 @@ pub async fn destroy(pool: &PgPool, id: &str) -> bool {
         .is_ok()
 }
 
+/// `Sessions::updateTimestamp` — extend the expiry without touching the
+/// data (PHP calls this instead of `write()` when the session is unchanged
+/// and `lazy_write` is on). A missing row stays missing.
+pub async fn update_timestamp(pool: &PgPool, id: &str) -> bool {
+    sqlx::query("UPDATE ttrss_sessions SET expire = $1 WHERE id = $2")
+        .bind(now_unix() + STORE_EXPIRE)
+        .bind(id)
+        .execute(pool)
+        .await
+        .is_ok()
+}
+
 /// `Sessions::validate_session`.
 ///
 /// Single-user mode and guests (no `uid`, or `uid == 0` — PHP `!empty`) always
@@ -462,6 +474,11 @@ pub async fn session_middleware(
         let data = sess.inner.lock().unwrap().data.clone();
         if let Err(e) = save(&state.db, state.config.encryption_key, &id, &data).await {
             tracing::error!(error = %e, "failed to persist session");
+        }
+    } else if !id.is_empty() {
+        // Unchanged session: extend only the expiry (PHP `updateTimestamp`).
+        if !update_timestamp(state.db.pool(), &id).await {
+            tracing::error!(error = "update failed", "failed to extend session expiry");
         }
     }
     res

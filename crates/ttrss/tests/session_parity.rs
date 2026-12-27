@@ -901,3 +901,90 @@ async fn test_authenticate_regenerates_session_id() {
     .await
     .unwrap();
 }
+
+// ── validateId() / updateTimestamp() (7095c33) ──────────────────────────────
+// PHP `validateId()` is `Sessions::exists`; `updateTimestamp()` extends the
+// expiry without touching the data.
+
+// PHP: test_validate_id_accepts_only_existing_sessions
+#[tokio::test]
+async fn test_validate_id_accepts_only_existing_sessions() {
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let id = "validate-id-test";
+
+        assert!(
+            !sessions::exists(db.pool(), id).await,
+            "validateId() should reject an unknown session ID"
+        );
+        assert!(
+            !sessions::exists(db.pool(), id).await,
+            "validateId() should not create the session"
+        );
+
+        assert!(sessions::write(db.pool(), None, id, "data").await);
+        assert!(
+            sessions::exists(db.pool(), id).await,
+            "validateId() should accept an existing session ID"
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_update_timestamp_extends_expiry_and_keeps_data
+#[tokio::test]
+async fn test_update_timestamp_extends_expiry_and_keeps_data() {
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let id = "update-timestamp-test";
+
+        assert!(sessions::write(db.pool(), None, id, "data").await);
+        sqlx::query("UPDATE ttrss_sessions SET expire = 1 WHERE id = $1")
+            .bind(id)
+            .execute(db.pool())
+            .await
+            .expect("expire forced to the past");
+
+        assert!(sessions::update_timestamp(db.pool(), id).await);
+
+        let expire: i32 = sqlx::query_scalar("SELECT expire FROM ttrss_sessions WHERE id = $1")
+            .bind(id)
+            .fetch_one(db.pool())
+            .await
+            .expect("session row");
+        assert!(
+            i64::from(expire) > chrono::Utc::now().timestamp(),
+            "expiry extended"
+        );
+        assert_eq!(
+            sessions::read(db.pool(), None, id).await.as_deref(),
+            Some("data")
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_update_timestamp_does_not_restore_destroyed_session
+#[tokio::test]
+async fn test_update_timestamp_does_not_restore_destroyed_session() {
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let id = "update-timestamp-destroyed-test";
+
+        assert!(sessions::write(db.pool(), None, id, "data").await);
+        assert!(sessions::destroy(db.pool(), id).await);
+
+        assert!(sessions::update_timestamp(db.pool(), id).await);
+        assert!(
+            !sessions::exists(db.pool(), id).await,
+            "A destroyed session should stay destroyed"
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}

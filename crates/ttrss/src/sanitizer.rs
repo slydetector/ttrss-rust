@@ -2313,6 +2313,19 @@ mod tests {
     }
 
     #[test]
+    fn value_starts_with_js_trims_unicode_whitespace() {
+        // PHP `strip_harmful_tags` check (7095c33): leading whitespace of any
+        // kind must not hide a `javascript:` href.
+        for ws in [" ", "\t\n ", "\u{00A0}", "\u{3000}"] {
+            assert!(
+                value_starts_with_js(&format!("{ws}JavaScript:alert(1)")),
+                "whitespace {ws:?} should not hide javascript:"
+            );
+        }
+        assert!(!value_starts_with_js("https://example.com"));
+    }
+
+    #[test]
     fn rewrite_relative_cases() {
         // Ground-truth values from the PHP oracle (base http://domain.invalid/).
         let base = "http://domain.invalid/";
