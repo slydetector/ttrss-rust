@@ -63,6 +63,7 @@ async fn pipeline(state: &AppState, system: &[&str], user: &[&str], input: &str)
         None,
         42,
         Some(&mut c),
+        None,
     )
     .await
 }

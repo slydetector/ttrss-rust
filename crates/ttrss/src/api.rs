@@ -1187,7 +1187,7 @@ async fn api_headline_row(
     );
     m.insert("is_updated".into(), json!(is_updated));
     m.insert("title".into(), Value::from(title));
-    m.insert("link".into(), Value::from(link));
+    m.insert("link".into(), Value::from(link.clone()));
     m.insert(
         "feed_id".into(),
         json!(if line_feed_id == 0 { 0 } else { line_feed_id }),
@@ -1224,6 +1224,7 @@ async fn api_headline_row(
                 None,
                 id,
                 Some(pctx),
+                Some(&link),
             )
             .await
         } else {
@@ -1422,7 +1423,8 @@ pub(crate) async fn get_article(
         m.insert("id".into(), json!(id));
         m.insert("guid".into(), Value::from(r.get::<String, _>(1)));
         m.insert("title".into(), Value::from(r.get::<String, _>(2)));
-        m.insert("link".into(), Value::from(r.get::<String, _>(3)));
+        let link: String = r.get(3);
+        m.insert("link".into(), Value::from(link.clone()));
         m.insert(
             "labels".into(),
             article::get_labels(pool, uid, id, None).await.into(),
@@ -1483,6 +1485,7 @@ pub(crate) async fn get_article(
                 None,
                 id,
                 Some(&mut pctx),
+                Some(&link),
             )
             .await
         } else {

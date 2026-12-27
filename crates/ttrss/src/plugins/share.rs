@@ -382,6 +382,7 @@ async fn format_article(
         None,
         id,
         Some(host),
+        Some(&link),
     )
     .await;
 

@@ -209,6 +209,7 @@ mod tests {
             None,
             0,
             Some(&mut ctx),
+            None,
         )
         .await;
         assert!(
@@ -249,6 +250,7 @@ mod tests {
             None,
             0,
             Some(&mut ctx),
+            None,
         )
         .await;
         assert!(out.contains("sandbox=\"allow-scripts\""), "got: {out}");
@@ -347,6 +349,7 @@ mod tests {
             None,
             0,
             Some(&mut ctx),
+            None,
         )
         .await;
         assert!(out.contains(r#"sandbox="allow-scripts""#), "got: {out}");

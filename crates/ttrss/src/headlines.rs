@@ -1011,6 +1011,7 @@ async fn format_headlines_list(
             None,
             id,
             Some(&mut pctx),
+            Some(&link),
         )
         .await;
 

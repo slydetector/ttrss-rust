@@ -522,6 +522,14 @@ pub(crate) fn rewrite_relative(base_url: &str, rel_url: &str) -> Option<String> 
             rel_parts.path = format!("{}{}", base_path, rel_parts.path);
         }
         // An absolute-relative path (leading `/`) is already document-rooted.
+    } else {
+        // No path of its own ("#footnote" or "?page=2"): refers to the base
+        // document (RFC 3986 section 5.2.2); keep the base query only if
+        // the relative URL has none of its own.
+        rel_parts.path = base_parts.path.clone();
+        if rel_parts.query.is_empty() {
+            rel_parts.query = base_parts.query.clone();
+        }
     }
 
     validate(&build_url(&rel_parts), false)
@@ -1227,6 +1235,33 @@ mod tests {
         assert_eq!(
             rewrite_relative("https://cdn.example.com/", "relative/audio.mp3").as_deref(),
             Some("https://cdn.example.com/relative/audio.mp3")
+        );
+    }
+
+    #[test]
+    fn rewrite_relative_without_path() {
+        // the path of the base URL is kept (RFC 3986 section 5.2.2), its query
+        // only if there is no other one
+        let base = "https://example.com/blog/post.html?lang=en#top";
+        assert_eq!(
+            rewrite_relative(base, "#fn:1").as_deref(),
+            Some("https://example.com/blog/post.html?lang=en#fn:1")
+        );
+        assert_eq!(
+            rewrite_relative(base, "?page=2").as_deref(),
+            Some("https://example.com/blog/post.html?page=2")
+        );
+        assert_eq!(
+            rewrite_relative(base, "?page=2#end").as_deref(),
+            Some("https://example.com/blog/post.html?page=2#end")
+        );
+        assert_eq!(
+            rewrite_relative("https://example.com:8080/blog/", "#fn:1").as_deref(),
+            Some("https://example.com:8080/blog/#fn:1")
+        );
+        assert_eq!(
+            rewrite_relative("https://example.com", "#fn:1").as_deref(),
+            Some("https://example.com#fn:1")
         );
     }
 

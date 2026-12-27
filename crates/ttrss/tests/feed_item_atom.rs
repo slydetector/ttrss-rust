@@ -413,6 +413,30 @@ fn test_get_content_rewrites_relative_urls() {
     );
 }
 
+#[test]
+fn test_get_content_footnote_with_base() {
+    // as written by jekyll-feed
+    let items = items(
+        r##"<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Test</title>
+  <entry>
+    <title>Content With Footnote</title>
+    <link href="https://example.com/2024/01/post.html" rel="alternate"/>
+    <id>id-24</id>
+    <content type="html" xml:base="https://example.com/2024/01/post.html">&lt;p&gt;Text&lt;a href="#fn:1"&gt;1&lt;/a&gt;&lt;/p&gt;</content>
+  </entry>
+</feed>"##,
+    );
+    assert!(
+        items[0]
+            .get_content()
+            .contains("href=\"https://example.com/2024/01/post.html#fn:1\""),
+        "content = {:?}",
+        items[0].get_content()
+    );
+}
+
 // =========================================================================
 // get_description()
 // =========================================================================

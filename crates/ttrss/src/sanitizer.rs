@@ -395,6 +395,7 @@ pub(crate) fn sanitize_core(
     site_url: Option<&str>,
     highlight_words_opt: Option<&[String]>,
     admitted: Option<&BTreeSet<String>>,
+    article_url: Option<&str>,
 ) -> String {
     let res = input.trim();
     if res.is_empty() {
@@ -460,6 +461,7 @@ pub(crate) fn sanitize_core(
         &mut tree,
         body_id,
         rewrite_base,
+        article_url,
         force_remove_images,
         strip_images,
         bw_limit,
@@ -498,6 +500,7 @@ fn rewrite_url_elements(
     tree: &mut Tree<Node>,
     root_id: NodeId,
     base: &str,
+    article_url: Option<&str>,
     force_remove_images: bool,
     strip_images: bool,
     bw_limit: bool,
@@ -524,6 +527,7 @@ fn rewrite_url_elements(
                 tree,
                 node_id,
                 base,
+                article_url,
                 force_remove_images,
                 strip_images,
                 bw_limit,
@@ -542,6 +546,7 @@ fn rewrite_single_element(
     tree: &mut Tree<Node>,
     node_id: NodeId,
     base: &str,
+    article_url: Option<&str>,
     force_remove_images: bool,
     strip_images: bool,
     bw_limit: bool,
@@ -561,9 +566,16 @@ fn rewrite_single_element(
 
     // href (a)
     if let Some(href) = href {
+        // Links to a part of the article (e.g. footnotes) open the article
+        // instead of the site.
+        let href_base = if href.starts_with('#') {
+            article_url.unwrap_or(base)
+        } else {
+            base
+        };
         // PHP: `setAttribute('href', rewrite_relative(...))` — a failed
         // rewrite coerces `false` to the empty string (href="").
-        match rewrite_relative(base, &href, &name, "href", "") {
+        match rewrite_relative(href_base, &href, &name, "href", "") {
             Some(u) => set_attr(tree, node_id, "href", libxml_space_encode(&u)),
             None => set_attr(tree, node_id, "href", String::new()),
         }
@@ -859,6 +871,7 @@ pub async fn sanitize(
     highlight_words_opt: Option<&[String]>,
     article_id: i32,
     mut plugins: Option<&mut HostCtx>,
+    article_url: Option<&str>,
 ) -> String {
     // M7.11 — compute the `HOOK_IFRAME_WHITELISTED` decisions (the admitted
     // host set) before the core runs. The srcs are plain `String`s, so no
@@ -880,6 +893,7 @@ pub async fn sanitize(
         site_url,
         highlight_words_opt,
         Some(&admitted),
+        article_url,
     );
     if let Some(plugins) = plugins {
         let order = plugins.hook_order(HOOK_SANITIZE);
@@ -1508,6 +1522,14 @@ pub(crate) fn rewrite_relative(
         } else if !path.starts_with('/') {
             rel.path = Some(format!("{base_path}{path}"));
         }
+    } else {
+        // No path of its own ("#footnote" or "?page=2"): refers to the base
+        // document (RFC 3986 section 5.2.2); keep the base query only if
+        // the relative URL has none of its own.
+        rel.path = base.path.clone();
+        if rel.query.is_none() && base.query.is_some() {
+            rel.query = base.query.clone();
+        }
     }
     validate(&build_url(&rel))
 }
@@ -2119,7 +2141,7 @@ mod tests {
     use super::*;
 
     fn san(html: &str) -> String {
-        sanitize_core(html, false, false, true, false, None, None, None)
+        sanitize_core(html, false, false, true, false, None, None, None, None)
     }
 
     #[test]
@@ -2298,13 +2320,14 @@ mod tests {
             rewrite_relative(base, "img.png", "img", "src", ""),
             Some("http://domain.invalid/img.png".into())
         );
+        // No path of its own: the base path is inherited (f3cafa7).
         assert_eq!(
             rewrite_relative(base, "#section", "a", "href", ""),
-            Some("http://domain.invalid#section".into())
+            Some("http://domain.invalid/#section".into())
         );
         assert_eq!(
             rewrite_relative(base, "?q=1", "a", "href", ""),
-            Some("http://domain.invalid?q=1".into())
+            Some("http://domain.invalid/?q=1".into())
         );
         assert_eq!(
             rewrite_relative(

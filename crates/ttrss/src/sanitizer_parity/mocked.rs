@@ -4,6 +4,7 @@
 //! `Config::get_self_url()` → `http://localhost/tt-rss` (not https).
 
 use super::{count, san, san_hw, san_sandbox, san_site};
+use crate::sanitizer::sanitize_core;
 
 #[test]
 fn test_sanitize_basic_html() {
@@ -136,6 +137,29 @@ fn test_sanitize_rewrites_relative_urls() {
     let input = "<a href=\"/page.html\">Link</a>";
     let result = san_site(input, "https://example.com");
     assert!(result.contains("https://example.com/page.html"));
+}
+
+#[test]
+fn test_sanitize_links_to_parts_of_the_article() {
+    let html = "<a href=\"#fn:1\">1</a> <a href=\"about.html\">About</a>";
+    let site_url = "https://example.com/blog/";
+    // with the URL of the article: fragment links open the article
+    let result = sanitize_core(
+        html,
+        false,
+        false,
+        false,
+        false,
+        Some(site_url),
+        None,
+        None,
+        Some("https://example.com/blog/2024/post.html"),
+    );
+    assert!(result.contains("href=\"https://example.com/blog/2024/post.html#fn:1\""));
+    assert!(result.contains("href=\"https://example.com/blog/about.html\""));
+    // without the URL of the article: fragment links open the site
+    let result = san_site(html, site_url);
+    assert!(result.contains("href=\"https://example.com/blog/#fn:1\""));
 }
 
 #[test]

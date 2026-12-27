@@ -248,6 +248,7 @@ async fn generate_feed(
             None,
             id,
             Some(&mut pctx),
+            Some(&link),
         )
         .await;
 
@@ -332,6 +333,7 @@ async fn generate_feed(
             None,
             id,
             Some(&mut pctx),
+            Some(&link),
         )
         .await;
 
