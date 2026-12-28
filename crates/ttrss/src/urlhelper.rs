@@ -1024,24 +1024,33 @@ impl reqwest::dns::Resolve for SafeDnsResolver {
         let host_raw = name.as_str().to_string();
         let lookup = self.lookup.clone();
         Box::pin(async move {
+            let reason = if host_raw.is_empty() {
+                Some("no host name in URL")
+            } else if host_raw.starts_with(['-', '+']) {
+                Some("host name starts with - or +")
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                return Err(Box::new(std::io::Error::other(format!(
+                    "URL failed extended validation: {reason}."
+                )))
+                    as Box<dyn std::error::Error + Send + Sync>);
+            }
             let host_lower = host_raw.to_ascii_lowercase();
             let host = host_lower.trim_matches(|c| c == '[' || c == ']' || c == '.');
-            if host.is_empty()
-                || host_raw.starts_with(['-', '+'])
-                || host == "localhost"
-                || host.ends_with(".localhost")
-            {
-                return Err(
-                    Box::new(std::io::Error::other("URL failed extended validation."))
-                        as Box<dyn std::error::Error + Send + Sync>,
-                );
+            if host.is_empty() || host == "localhost" || host.ends_with(".localhost") {
+                return Err(Box::new(std::io::Error::other(
+                    "URL failed extended validation: host could not be resolved or resolves to a disallowed IP address.",
+                ))
+                    as Box<dyn std::error::Error + Send + Sync>);
             }
             let ips = (lookup)(host).await;
             if ips.is_empty() || ips.iter().any(|ip| is_disallowed_ip_addr(*ip, 80)) {
-                return Err(
-                    Box::new(std::io::Error::other("URL failed extended validation."))
-                        as Box<dyn std::error::Error + Send + Sync>,
-                );
+                return Err(Box::new(std::io::Error::other(
+                    "URL failed extended validation: host could not be resolved or resolves to a disallowed IP address.",
+                ))
+                    as Box<dyn std::error::Error + Send + Sync>);
             }
             let addrs: Vec<std::net::SocketAddr> = ips
                 .into_iter()
@@ -1510,23 +1519,26 @@ mod tests {
         );
 
         // Refused targets: mixed public+loopback, metadata, *.localhost,
-        // leading -/+, unresolvable.
-        for host in [
-            "mixed.test",
-            "meta.test",
-            "x.localhost",
-            "-a.test",
-            "+a.test",
-            "missing.test",
-        ] {
+        // unresolvable, and leading -/+.
+        const DISALLOWED_HOST: &str = "URL failed extended validation: host could not be resolved or resolves to a disallowed IP address.";
+        for host in ["mixed.test", "meta.test", "x.localhost", "missing.test"] {
             let err = resolver
                 .resolve(Name::from_str(host).unwrap())
                 .await
                 .err()
                 .unwrap_or_else(|| panic!("expected refusal for {host}"));
-            assert!(
-                err.to_string().contains("extended validation"),
-                "{host}: {err}"
+            assert_eq!(err.to_string(), DISALLOWED_HOST, "{host}");
+        }
+        for host in ["-a.test", "+a.test"] {
+            let err = resolver
+                .resolve(Name::from_str(host).unwrap())
+                .await
+                .err()
+                .unwrap_or_else(|| panic!("expected refusal for {host}"));
+            assert_eq!(
+                err.to_string(),
+                "URL failed extended validation: host name starts with - or +.",
+                "{host}"
             );
         }
     }
@@ -1557,7 +1569,10 @@ mod tests {
             .await
             .err()
             .expect("second lookup to loopback must be refused");
-        assert!(err.to_string().contains("extended validation"));
+        assert_eq!(
+            err.to_string(),
+            "URL failed extended validation: host could not be resolved or resolves to a disallowed IP address."
+        );
     }
 
     #[test]
