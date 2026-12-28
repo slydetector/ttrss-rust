@@ -20,8 +20,10 @@
 //! the article tags. Ported as-is (the reference relies on the article tags
 //! arriving space-trimmed; `save`'s normalization makes round-trips match).
 
+use crate::util::ParamExt;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
+use std::fmt::Write as _;
 
 use crate::controls::{pluginhandler_tags, submit_tag};
 use crate::core::phpser::Value as PValue;
@@ -81,9 +83,7 @@ impl Plugin for NsFw {
             "save" => {
                 let tags = normalize_categories(
                     &params
-                        .get("tags")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
+                        .str_or("tags", "")
                         .split(',')
                         .map(|s| s.to_string())
                         .collect::<Vec<_>>(),
@@ -178,7 +178,8 @@ impl Plugin for NsFw {
         let tags = stored_tags(host, &this).await.unwrap_or_default();
         let nsfw_title = __("NSFW Plugin");
         let nsfw_tags_header = __("Tags to consider NSFW (comma-separated):");
-        host.output.push_str(&format!(
+        let _ = write!(
+            host.output,
             "<div dojoType=\"dijit.layout.AccordionPane\" \
              title=\"<i class='material-icons'>extension</i> {nsfw_title}\"\n \
              <form dojoType=\"dijit.form.Form\">\n \
@@ -205,7 +206,7 @@ impl Plugin for NsFw {
             tags = pluginhandler_tags("NSFW", "save"),
             tags_escaped = crate::util::htmlspecialchars(&tags),
             save = submit_tag(&__("Save")),
-        ));
+        );
     }
 }
 
@@ -220,11 +221,7 @@ async fn rewrite_contents(
 ) -> Result<Value, PluginError> {
     let mut out = article.clone();
     if matches_tags(host, this, article).await? {
-        let content = article
-            .get("content")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
+        let content = article.str_or("content", "").to_string();
         let summary = __("Not safe for work (click to toggle)");
         out["content"] = Value::String(format!(
             "<details class='nsfw'><summary>{summary}</summary>{content}</details>"

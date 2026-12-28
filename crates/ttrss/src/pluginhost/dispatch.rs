@@ -22,6 +22,7 @@
 //! request parameter map in as `invoke_method`'s `params` (the M7.1
 //! contract: "the request/CLI argument map").
 
+use crate::util::ParamExt;
 use serde_json::{Map, Value, json};
 
 use std::sync::Arc;
@@ -186,8 +187,7 @@ pub async fn pluginhandler(
     method: &str,
     extra: &Map<String, Value>,
 ) -> Result<MethodOutput, PluginError> {
-    let plugin_name =
-        crate::util::clean_str(extra.get("plugin").and_then(|v| v.as_str()).unwrap_or(""));
+    let plugin_name = crate::util::clean_str(extra.str_or("plugin", ""));
     // PHP's per-request host is loaded (the system + owner's active set)
     // before `catchall` runs — a plugin not active for this user is an
     // unknown plugin.

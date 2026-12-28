@@ -25,6 +25,7 @@
 //!   are written at the start of the `cache_starred_images` task (before any
 //!   download, so the housekeeping sweep can never see marker-less media).
 
+use crate::util::ParamExt;
 use async_trait::async_trait;
 use std::path::PathBuf;
 
@@ -122,7 +123,7 @@ impl Plugin for CacheStarredImages {
     ) -> Value {
         let mut out = entry.clone();
         if id != 0
-            && let Some(url) = out.get("content_url").and_then(|v| v.as_str())
+            && let Some(url) = out.opt_str("content_url")
         {
             let cache = DiskCache::new(&host.cache_dir, CACHE_NAME, &host.self_url);
             let local = format!("{}-{}", id, sha1_hex(url));

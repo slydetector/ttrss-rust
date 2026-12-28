@@ -20,8 +20,10 @@
 //! Requires the `pg_trgm` PostgreSQL extension (available in the Docker image,
 //! must be explicitly enabled via `CREATE EXTENSION pg_trgm`).
 
+use crate::util::ParamExt;
 use async_trait::async_trait;
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 
 use crate::i18n::{__, t_sprintf};
 use crate::pluginhost::host::{HostCtx, PluginHost};
@@ -113,7 +115,7 @@ impl AfPsqlTrgm {
         .map_err(|e| PluginError::Other(e.to_string()))?;
 
         let mut html = String::new();
-        html.push_str(&format!("<p>{}</p>", crate::util::htmlspecialchars(&title)));
+        let _ = write!(html, "<p>{}</p>", crate::util::htmlspecialchars(&title));
         html.push_str("<ul class='panel panel-scrollable'>");
 
         for (_aid, _feed_id, a_title, a_link, feed_title, sm) in &rows {
@@ -129,7 +131,8 @@ impl AfPsqlTrgm {
                     crate::util::htmlspecialchars(feed_title)
                 )
             };
-            html.push_str(&format!(
+            let _ = write!(
+                html,
                 "<li style='display : flex'><i class='material-icons'>bookmark_outline</i> \
                  <div style='flex-grow : 2'> \
                  <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"{}\">{}</a> \
@@ -138,16 +141,17 @@ impl AfPsqlTrgm {
                 crate::util::htmlspecialchars(a_title),
                 feed_link,
                 sm_str,
-            ));
+            );
         }
 
-        html.push_str(&format!(
+        let _ = write!(
+            html,
             "</ul><footer class='text-center'>\
              <button dojoType='dijit.form.Button' type='submit' class='alt-primary'>\
              {close}</button>\
              </footer>",
             close = __("Close this window"),
-        ));
+        );
 
         Ok(html)
     }
@@ -361,16 +365,8 @@ Plugins.Psql_Trgm = {
 
     async fn hook_article_filter(&self, host: &mut HostCtx, article: &mut Value) -> Value {
         // Extract the fields from the article.
-        let title = article
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let guid_hashed = article
-            .get("guid_hashed")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let title = article.str_or("title", "").to_string();
+        let guid_hashed = article.str_or("guid_hashed", "").to_string();
         let owner_uid = article
             .get("owner_uid")
             .and_then(Value::as_i64)
@@ -420,11 +416,12 @@ Plugins.Psql_Trgm = {
             .flatten();
 
         let tab_title = __("Mark similar articles as read (af_psql_trgm)");
-        host.output.push_str(&format!(
+        let _ = writeln!(
+            host.output,
             "<div dojoType=\"dijit.layout.AccordionPane\" \
              title=\"<i class='material-icons'>extension</i> \
-             {tab_title}\">\n",
-        ));
+             {tab_title}\">",
+        );
 
         if !has_trgm.unwrap_or(false) {
             host.output
@@ -456,39 +453,44 @@ Plugins.Psql_Trgm = {
 
         host.output
             .push_str("<form dojoType=\"dijit.form.Form\">\n");
-        host.output.push_str(&format!(
-            "\t{ph}\n",
+        let _ = writeln!(
+            host.output,
+            "\t{ph}",
             ph = controls::pluginhandler_tags("AfPsqlTrgm", "save")
-        ));
-        host.output.push_str(&format!("\t{js}\n", js = form_js));
-        host.output.push_str(&format!(
-            "\t{notice}\n",
+        );
+        let _ = writeln!(host.output, "\t{js}", js = form_js);
+        let _ = writeln!(
+            host.output,
+            "\t{notice}",
             notice = controls::format_notice("Enable for specific feeds in the feed editor.")
-        ));
+        );
         let min_sim_label = __("Minimum similarity:");
         let sim_tooltip = __(
             "PostgreSQL trigram extension returns string similarity as a floating point number (0-1). Setting it too low might produce false positives, zero disables checking.",
         );
-        host.output.push_str(&format!(
+        let _ = write!(
+            host.output,
             "\t<fieldset>\n\t\t<label>{min_sim_label}</label>\n\t\t<input \
              dojoType=\"dijit.form.NumberSpinner\" placeholder=\"{similarity_ph}\" \
              id='psql_trgm_similarity' required=\"1\" name=\"similarity\" value=\"{similarity_val}\">\n\
              \t\t<div dojoType='dijit.Tooltip' connectId='psql_trgm_similarity' position='below'>\
              {sim_tooltip}</div>\n\t</fieldset>\n"
-        ));
+        );
         let min_len_label = __("Minimum title length:");
-        host.output.push_str(&format!(
+        let _ = write!(
+            host.output,
             "\t<fieldset>\n\t\t<label>{min_len_label}</label>\n\t\t<input \
              dojoType=\"dijit.form.NumberSpinner\" placeholder=\"{min_len_ph}\" \
              required=\"1\" name=\"min_title_length\" value=\"{min_len_val}\">\n\t</fieldset>\n"
-        ));
+        );
         let enable_all = __("Enable for all feeds.");
-        host.output.push_str(&format!(
+        let _ = write!(
+            host.output,
             "\t<fieldset>\n\t\t<label class='checkbox'>\n\t\t\t{cb}\
              {enable_all}\n\t\t</label>\n\t</fieldset>\n",
             cb = enable_cb
-        ));
-        host.output.push_str(&format!("\t<hr/>\n\t{submit}\n"));
+        );
+        let _ = write!(host.output, "\t<hr/>\n\t{submit}\n");
         host.output.push_str("</form>\n");
 
         // `/* cleanup */`: drop the enabled feeds that no longer exist
@@ -516,17 +518,19 @@ Plugins.Psql_Trgm = {
             let mut items = String::new();
             for fid in &pruned {
                 let title = crate::feeds::feed_title(&pool, *fid, owner_uid).await;
-                items.push_str(&format!(
+                let _ = write!(
+                    items,
                     "\t\t\t\t<li>\n\t\t\t\t\t<i class='material-icons'>rss_feed</i>\
                      \n\t\t\t\t\t<a href='#'\tonclick=\"CommonDialogs.editFeed({fid})\">\
                      {title}\n\t\t\t\t</a>\n\t\t\t</li>\n"
-                ));
+                );
             }
             let enabled_header = __("Currently enabled for (click to edit):");
-            host.output.push_str(&format!(
+            let _ = write!(
+                host.output,
                 "\t<hr/>\n\t<h3>{enabled_header}</h3>\n\
                  \t<ul class=\"panel panel-scrollable list list-unstyled\">\n{items}\t</ul>\n"
-            ));
+            );
         }
         host.output.push_str("</div>");
     }
@@ -541,7 +545,8 @@ Plugins.Psql_Trgm = {
         };
         let sim_header = __("Similarity (af_psql_trgm)");
         let mark_read = __("Mark similar articles as read");
-        host.output.push_str(&format!(
+        let _ = write!(
+            host.output,
             "<header>{sim_header}</header>\n\
              <section><fieldset>\n\
               <label class=\"checkbox\">\n\
@@ -549,7 +554,7 @@ Plugins.Psql_Trgm = {
                {mark_read}\n\
               </label>\n\
              </fieldset></section>"
-        ));
+        );
     }
 
     /// `hook_prefs_save_feed($feed_id)` — reads the `trgm_similarity_enabled`

@@ -18,6 +18,7 @@
 //! byte-identical to PHP's docroot-git derivation (and the Docker image has
 //! no `.git`, where PHP itself falls back to `UNKNOWN (Unsupported)`).
 
+use crate::util::ParamExt;
 use axum::body::Body;
 use axum::http::{StatusCode, header};
 use axum::response::Response;
@@ -367,21 +368,11 @@ async fn generate_feed(
                                 .and_then(Value::as_i64)
                                 .filter(|&d| d != 0)
                                 .unwrap_or(1);
-                            let mut em = Map::new();
-                            em.insert(
-                                "type".into(),
-                                json!(htmlspecialchars(
-                                    e.get("content_type").and_then(Value::as_str).unwrap_or("")
-                                )),
-                            );
-                            em.insert("length".into(), json!(length));
-                            em.insert(
-                                "href".into(),
-                                json!(htmlspecialchars(
-                                    e.get("content_url").and_then(Value::as_str).unwrap_or("")
-                                )),
-                            );
-                            Value::Object(em)
+                            json!({
+                                "type": htmlspecialchars(e.str_or("content_type", "")),
+                                "length": length,
+                                "href": htmlspecialchars(e.str_or("content_url", "")),
+                            })
                         })
                         .collect(),
                 ),
@@ -461,13 +452,13 @@ async fn generate_feed(
 
 /// The minijinja environment holding `feed_atom` (parsed once).
 fn atom_env() -> &'static Environment<'static> {
-    static ENV: std::sync::OnceLock<Environment<'static>> = std::sync::OnceLock::new();
-    ENV.get_or_init(|| {
+    static ENV: std::sync::LazyLock<Environment<'static>> = std::sync::LazyLock::new(|| {
         let mut env = Environment::new();
         env.add_template("feed_atom", include_str!("../templates/feed_atom.jinja"))
             .expect("valid atom template");
         env
-    })
+    });
+    &ENV
 }
 
 /// `Handler_Public::_make_article_tag_uri` — `tag:<host>,<Y-m-d>:/<id>`.

@@ -3,6 +3,7 @@
 
 use crate::core::phpser::Value as PValue;
 use crate::i18n::{__, t_sprintf};
+use crate::util::ParamExt;
 
 use minijinja::Environment;
 use serde_json::{Map, Value, json};
@@ -95,7 +96,7 @@ pub async fn add_profile(
 ) -> Result<(), sqlx::Error> {
     let pool = state.db.pool();
     let uid = sess.data().uid().unwrap_or(0);
-    let title = util::clean_str(extra.get("title").and_then(Value::as_str).unwrap_or(""));
+    let title = util::clean_str(extra.str_or("title", ""));
     if title.is_empty() {
         return Ok(());
     }
@@ -125,7 +126,7 @@ pub async fn save_profile(
     let pool = state.db.pool();
     let uid = sess.data().uid().unwrap_or(0);
     let id = util::clean_int(extra.get("id")) as i32;
-    let title = util::clean_str(extra.get("value").and_then(Value::as_str).unwrap_or(""));
+    let title = util::clean_str(extra.str_or("value", ""));
     if !title.is_empty() && id != 0 {
         sqlx::query(
             "UPDATE ttrss_settings_profiles SET title = $1 WHERE owner_uid = $2 AND id = $3",
@@ -177,16 +178,13 @@ pub async fn clone_profile(
     let pool = state.db.pool();
     let uid = sess.data().uid().unwrap_or(0);
 
-    let old_raw = extra
-        .get("old_profile")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let old_raw = extra.str_or("old_profile", "");
     if !util::ctype_digit(old_raw) {
         return Ok(());
     }
     let old_profile_id: i32 = old_raw.parse().unwrap_or(0);
 
-    let new_title = util::clean_str(extra.get("new_title").and_then(Value::as_str).unwrap_or(""));
+    let new_title = util::clean_str(extra.str_or("new_title", ""));
     if new_title.is_empty() {
         return Ok(());
     }
@@ -293,7 +291,7 @@ pub async fn generate_app_password(
 ) -> Result<String, sqlx::Error> {
     let pool = state.db.pool();
     let uid = sess.data().uid().unwrap_or(0);
-    let title = util::clean_str(extra.get("title").and_then(Value::as_str).unwrap_or(""));
+    let title = util::clean_str(extra.str_or("title", ""));
     let new_password = util::make_password(16);
     let new_salt = crate::core::user::get_salt();
     let new_password_hash =
@@ -342,8 +340,7 @@ pub async fn delete_app_passwords(
 
 /// The minijinja environment holding `app_password_list` (parsed once).
 fn app_password_list_env() -> &'static Environment<'static> {
-    static ENV: std::sync::OnceLock<Environment<'static>> = std::sync::OnceLock::new();
-    ENV.get_or_init(|| {
+    static ENV: std::sync::LazyLock<Environment<'static>> = std::sync::LazyLock::new(|| {
         let mut env = Environment::new();
         env.add_template(
             "app_password_list",
@@ -351,7 +348,8 @@ fn app_password_list_env() -> &'static Environment<'static> {
         )
         .expect("valid app_password_list template");
         env
-    })
+    });
+    &ENV
 }
 
 /// `Pref_Prefs::saveconfig`: persist every valid pref in the submitted form
@@ -367,16 +365,11 @@ pub async fn saveconfig(state: &AppState, sess: &Sess, extra: &Map<String, Value
 
     // `$_POST[boolean_prefs]`: comma-separated boolean pref names, each
     // defaulting to "false" when absent from the form (`??=`).
-    let boolean_names: Vec<String> = util::clean_str(
-        extra
-            .get("boolean_prefs")
-            .and_then(Value::as_str)
-            .unwrap_or(""),
-    )
-    .split(',')
-    .map(|s| s.trim().to_string())
-    .filter(|s| !s.is_empty())
-    .collect();
+    let boolean_names: Vec<String> = util::clean_str(extra.str_or("boolean_prefs", ""))
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
 
     // The effective POST map (the form fields + the boolean defaults).
     let mut post: Map<String, Value> = extra.clone();

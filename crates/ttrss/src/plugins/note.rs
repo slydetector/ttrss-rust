@@ -16,8 +16,10 @@
 //! is the DOM-normalized oracle output); M7.21 makes hook-driven rendering
 //! data-driven.
 
+use crate::util::ParamExt;
 use async_trait::async_trait;
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 
 use sqlx::Row;
 
@@ -94,7 +96,7 @@ impl Plugin for Note {
 /// `ttrss_user_entries` row (the row appears when the article is first
 /// read); `$_SESSION['uid']` scopes the read.
 async fn edit(host: &mut HostCtx, params: &Value) -> Result<String, PluginError> {
-    let id = clean_str(params.get("id").and_then(|v| v.as_str()).unwrap_or(""));
+    let id = clean_str(params.str_or("id", ""));
     let owner = host.owner_uid.unwrap_or(0);
 
     // `Some(None)` — the row exists but the note is NULL — still renders the
@@ -120,12 +122,13 @@ async fn edit(host: &mut HostCtx, params: &Value) -> Result<String, PluginError>
         // PHP interpolates the note verbatim (`<?= $note ?>`) — no
         // escaping. Ported as-is per the spec (the note is owner-scoped;
         // the unescaped echo is a reference flaw, surfaced at M7.4 landing).
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "<textarea dojoType='dijit.form.SimpleTextarea' \
              style='font-size : 12px; width : 98%; height: 100px;' \
              name='note'>{}</textarea>",
             note
-        ));
+        );
     }
     // The footer always prints, even with no row.
     out.push_str("<footer class='text-center'>");
@@ -140,10 +143,8 @@ async fn edit(host: &mut HostCtx, params: &Value) -> Result<String, PluginError>
 /// PHP). Echoes `json_encode([id, note])` — PHP's insertion order, id then
 /// note (serde_json's BTreeMap happens to sort them the same).
 async fn set_note(host: &mut HostCtx, params: &Value) -> Result<Value, PluginError> {
-    let id = crate::util::php_int_cast(&clean_str(
-        params.get("id").and_then(|v| v.as_str()).unwrap_or(""),
-    )) as i32;
-    let note = clean_str(params.get("note").and_then(|v| v.as_str()).unwrap_or(""));
+    let id = crate::util::php_int_cast(&clean_str(params.str_or("id", ""))) as i32;
+    let note = clean_str(params.str_or("note", ""));
     let owner = host.owner_uid.unwrap_or(0);
 
     sqlx::query("UPDATE ttrss_user_entries SET note = $1 WHERE ref_id = $2 AND owner_uid = $3")

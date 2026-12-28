@@ -11,9 +11,10 @@
 //! the same chains at the same sites (session-scoped host for the RPC/API
 //! routes, the owner-scoped host in `create_published_article`).
 
+use crate::util::ParamExt;
 use axum::http::StatusCode;
 use std::collections::HashSet;
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 
 use crate::util::{html_to_text, mb_substr, param_id_array, scalar_str};
 use scraper::{Html, Node};
@@ -58,24 +59,6 @@ fn cmode_of(extra: &Map<String, Value>) -> i32 {
         .unwrap_or(0)
 }
 
-/// `$n` placeholders for a `ref_id IN (…)` clause over `ids`.
-fn in_placeholders(ids: &[i32]) -> String {
-    (1..=ids.len())
-        .map(|i| format!("${i}"))
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
-fn bind_ids<'a>(
-    mut q: sqlx::query::Query<'a, sqlx::Postgres, sqlx::postgres::PgArguments>,
-    ids: &[i32],
-) -> sqlx::query::Query<'a, sqlx::Postgres, sqlx::postgres::PgArguments> {
-    for id in ids {
-        q = q.bind(*id);
-    }
-    q
-}
-
 /// `Article::_catchup_by_id`: read / unread / toggle the given articles for
 /// `owner_uid` (the session uid when `None` / 0).
 pub async fn catchup_by_id(
@@ -97,13 +80,10 @@ pub async fn catchup_by_id(
         CATCHUP_MODE_TOGGLE => "unread = NOT unread, last_read = NOW()",
         _ => "unread = false, last_read = NOW()",
     };
-    let sql = format!(
-        "UPDATE ttrss_user_entries SET {set} \
-         WHERE ref_id IN ({}) AND owner_uid = ${}",
-        in_placeholders(ids),
-        ids.len() + 1
-    );
-    let _ = bind_ids(sqlx::query(AssertSqlSafe(sql)), ids)
+    let sql =
+        format!("UPDATE ttrss_user_entries SET {set} WHERE ref_id = ANY($1) AND owner_uid = $2");
+    let _ = sqlx::query(AssertSqlSafe(sql))
+        .bind(ids)
         .bind(uid)
         .execute(pool)
         .await;
@@ -126,13 +106,10 @@ async fn mark_articles_by_id(
         CATCHUP_MODE_MARK_AS_UNREAD => "marked = true, last_marked = NOW()",
         _ => "marked = NOT marked, last_marked = NOW()",
     };
-    let sql = format!(
-        "UPDATE ttrss_user_entries SET {set} \
-         WHERE ref_id IN ({}) AND owner_uid = ${}",
-        in_placeholders(ids),
-        ids.len() + 1
-    );
-    let _ = bind_ids(sqlx::query(AssertSqlSafe(sql)), ids)
+    let sql =
+        format!("UPDATE ttrss_user_entries SET {set} WHERE ref_id = ANY($1) AND owner_uid = $2");
+    let _ = sqlx::query(AssertSqlSafe(sql))
+        .bind(ids)
         .bind(uid)
         .execute(pool)
         .await;
@@ -167,13 +144,11 @@ async fn publish_articles_by_id(
         _ => "NOT published",
     };
     let sql = format!(
-        "UPDATE ttrss_user_entries SET published = {}, last_published = NOW() \
-         WHERE ref_id IN ({}) AND owner_uid = ${}",
-        published_val,
-        in_placeholders(ids),
-        ids.len() + 1
+        "UPDATE ttrss_user_entries SET published = {published_val}, last_published = NOW() \
+         WHERE ref_id = ANY($1) AND owner_uid = $2"
     );
-    let _ = bind_ids(sqlx::query(AssertSqlSafe(sql)), ids)
+    let _ = sqlx::query(AssertSqlSafe(sql))
+        .bind(ids)
         .bind(uid)
         .execute(pool)
         .await;
@@ -462,7 +437,7 @@ pub async fn get_image(
                 let Some(src) = attrs.get(&qualname_none("src")) else {
                     continue;
                 };
-                let Some(m) = youtube_embed_re().captures(src) else {
+                let Some(m) = YOUTUBE_EMBED_RE.captures(src) else {
                     continue;
                 };
                 let vid = &m[1];
@@ -495,10 +470,9 @@ pub async fn get_image(
         if article_image.is_empty() {
             for enc in enclosures {
                 let is_image = enc
-                    .get("content_type")
-                    .and_then(Value::as_str)
+                    .opt_str("content_type")
                     .is_some_and(|ct| ct.contains("image/"));
-                if is_image && let Some(url) = enc.get("content_url").and_then(Value::as_str) {
+                if is_image && let Some(url) = enc.opt_str("content_url") {
                     article_image = url.to_string();
                     break;
                 }
@@ -550,10 +524,8 @@ pub async fn get_image(
 }
 
 /// `preg_match("/\\/embed\\/([\\w-]+)/")` from `Article::_get_image`.
-fn youtube_embed_re() -> &'static regex::Regex {
-    static RE: OnceLock<regex::Regex> = OnceLock::new();
-    RE.get_or_init(|| regex::Regex::new(r"/embed/([\w-]+)").unwrap())
-}
+static YOUTUBE_EMBED_RE: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"/embed/([\w-]+)").unwrap());
 
 /// The XPath union `(//img[@src]|//video[@poster]|//iframe[contains(@src,
 /// "youtube.com/embed/")])`, in document order.
@@ -792,18 +764,16 @@ pub async fn labels_of(pool: &sqlx::PgPool, ids: &[i32], uid: i32) -> Vec<i32> {
     if ids.is_empty() {
         return Vec::new();
     }
-    let sql = format!(
+    let rows = sqlx::query(
         "SELECT ue.label_cache FROM ttrss_entries e \
          JOIN ttrss_user_entries ue ON ue.ref_id = e.id \
-         WHERE e.id IN ({}) AND ue.owner_uid = ${}",
-        in_placeholders(ids),
-        ids.len() + 1
-    );
-    let rows = bind_ids(sqlx::query(AssertSqlSafe(sql)), ids)
-        .bind(uid)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default();
+         WHERE e.id = ANY($1) AND ue.owner_uid = $2",
+    )
+    .bind(ids)
+    .bind(uid)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
     let mut seen = HashSet::new();
     let mut rv: Vec<i32> = Vec::new();
     for row in &rows {
@@ -834,18 +804,16 @@ pub async fn feeds_of(pool: &sqlx::PgPool, ids: &[i32], uid: i32) -> Vec<i32> {
     if ids.is_empty() {
         return Vec::new();
     }
-    let sql = format!(
+    let rows = sqlx::query(
         "SELECT ue.feed_id FROM ttrss_entries e \
          JOIN ttrss_user_entries ue ON ue.ref_id = e.id \
-         WHERE e.id IN ({}) AND ue.owner_uid = ${}",
-        in_placeholders(ids),
-        ids.len() + 1
-    );
-    let rows = bind_ids(sqlx::query(AssertSqlSafe(sql)), ids)
-        .bind(uid)
-        .fetch_all(pool)
-        .await
-        .unwrap_or_default();
+         WHERE e.id = ANY($1) AND ue.owner_uid = $2",
+    )
+    .bind(ids)
+    .bind(uid)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
     let mut seen = HashSet::new();
     let mut rv: Vec<i32> = Vec::new();
     for row in &rows {
@@ -975,12 +943,8 @@ pub async fn delete(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -
         return Value::Null; // PHP: `if (!$ids) return;` (no output)
     }
     let uid = sess.data().uid().unwrap_or(0);
-    let sql = format!(
-        "DELETE FROM ttrss_user_entries WHERE ref_id IN ({}) AND owner_uid = ${}",
-        in_placeholders(&ids),
-        ids.len() + 1
-    );
-    let _ = bind_ids(sqlx::query(AssertSqlSafe(sql)), &ids)
+    let _ = sqlx::query("DELETE FROM ttrss_user_entries WHERE ref_id = ANY($1) AND owner_uid = $2")
+        .bind(&ids)
         .bind(uid)
         .execute(state.db.pool())
         .await;
@@ -997,17 +961,14 @@ pub async fn set_score(state: &AppState, sess: &Sess, extra: &Map<String, Value>
     }
     let uid = sess.data().uid().unwrap_or(0);
     let score = crate::util::clean_int(extra.get("score")) as i32;
-    let sql = format!(
-        "UPDATE ttrss_user_entries SET score = ${} WHERE ref_id IN ({}) AND owner_uid = ${}",
-        ids.len() + 1,
-        in_placeholders(&ids),
-        ids.len() + 2
-    );
-    let _ = bind_ids(sqlx::query(AssertSqlSafe(sql)), &ids)
-        .bind(score)
-        .bind(uid)
-        .execute(state.db.pool())
-        .await;
+    let _ = sqlx::query(
+        "UPDATE ttrss_user_entries SET score = $2 WHERE ref_id = ANY($1) AND owner_uid = $3",
+    )
+    .bind(&ids)
+    .bind(score)
+    .bind(uid)
+    .execute(state.db.pool())
+    .await;
     json!({ "id": ids, "score": score })
 }
 

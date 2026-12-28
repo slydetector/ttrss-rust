@@ -15,10 +15,12 @@
 //! management verbs (`subscription/list|export|import|edit|quickadd`,
 //! `rename-tag`, `disable-tag`, `mark-all-as-read`).
 
+use crate::util::ParamExt;
 use async_trait::async_trait;
 use axum::http::Method;
 use serde_json::{Map, Value, json};
 use sqlx::{AssertSqlSafe, QueryBuilder, Row};
+use std::fmt::Write as _;
 
 use crate::api;
 use crate::core::db::Db;
@@ -266,10 +268,9 @@ fn urldecode(s: &str) -> String {
 /// `user/-/state|label/…` — some clients put their own user id in the
 /// stream id (`user/1234/state/…`); normalize it (freshapi.php:899).
 fn normalize_stream_id(stream_id: &str) -> String {
-    static RE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    RE.get_or_init(|| regex::Regex::new(r"^user/[^/]+/(state|label)/").unwrap())
-        .replace(stream_id, "user/-/${1}/")
-        .into_owned()
+    static RE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^user/[^/]+/(state|label)/").unwrap());
+    RE.replace(stream_id, "user/-/${1}/").into_owned()
 }
 
 /// `hex2dec` (freshapi.php:95): 0 unless every byte is hex; 64-bit
@@ -792,11 +793,7 @@ async fn client_login(route: &RouteCtx, email: &str, password: &str) -> MethodOu
     let uid = sess.data().uid().unwrap_or(0);
     let profile = sess.data().profile().map(|p| p as i32);
     let rows = prefs::load_rows(&app.db, uid, profile).await;
-    let session_id = content
-        .get("session_id")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
+    let session_id = content.str_or("session_id", "").to_string();
     if !plugin_enabled(&rows, profile) {
         // `session_destroy(); self::apiNotEnabled();`
         let _ = session::destroy(app.db.pool(), &session_id).await;
@@ -890,7 +887,7 @@ async fn category_label_id(
         && let Some(list) = content.as_array()
     {
         for l in list {
-            if let Some(caption) = l.get("caption").and_then(Value::as_str)
+            if let Some(caption) = l.opt_str("caption")
                 && name_matches(caption, name)
             {
                 return l.get("id").and_then(Value::as_i64).map(|v| v as i32);
@@ -956,7 +953,7 @@ async fn convert_article(host: &HostCtx, article: &Value) -> Value {
     // `articleTimestamp` (freshapi.php:1118): the reference casts the
     // *formatted* `updated` string to int (PHP `(int)` semantics — the
     // leading digits), falling back to `date_entered`, then `time()`.
-    let updated_raw = article.get("updated").and_then(Value::as_str).unwrap_or("");
+    let updated_raw = article.str_or("updated", "");
     let mut ts = util::php_int_cast(updated_raw);
     if ts <= 0 {
         let id = article.get("id").and_then(Value::as_i64).unwrap_or(0) as i32;
@@ -974,20 +971,18 @@ async fn convert_article(host: &HostCtx, article: &Value) -> Value {
         }
     }
 
-    let link = util::html_entity_decode(article.get("link").and_then(Value::as_str).unwrap_or(""));
+    let link = util::html_entity_decode(article.str_or("link", ""));
     let title = article
-        .get("title")
-        .and_then(Value::as_str)
+        .opt_str("title")
         .filter(|s| !s.is_empty())
         .unwrap_or("");
     let feed_title = article
-        .get("feed_title")
-        .and_then(Value::as_str)
+        .opt_str("feed_title")
         .filter(|s| !s.is_empty())
         .unwrap_or("");
     let feed_id = article.get("feed_id").and_then(Value::as_i64).unwrap_or(0);
-    let author = article.get("author").and_then(Value::as_str).unwrap_or("");
-    let content = article.get("content").and_then(Value::as_str).unwrap_or("");
+    let author = article.str_or("author", "");
+    let content = article.str_or("content", "");
     let unread = article
         .get("unread")
         .and_then(Value::as_bool)
@@ -1043,8 +1038,8 @@ async fn convert_article(host: &HostCtx, article: &Value) -> Value {
     {
         let mut enclosure: Vec<Value> = Vec::new();
         for e in atts {
-            let href = e.get("content_url").and_then(Value::as_str).unwrap_or("");
-            let ctype = e.get("content_type").and_then(Value::as_str).unwrap_or("");
+            let href = e.str_or("content_url", "");
+            let ctype = e.str_or("content_type", "");
             // `!empty($duration) && intval($duration) != 0` →
             // `'length' => $duration` — the RAW value: numeric strings
             // encode as JSON numbers, anything else stays a string
@@ -1327,10 +1322,7 @@ async fn stream_items_ids(
         let mut result = Map::new();
         if item_refs.len() as i64 > count {
             item_refs.pop();
-            if let Some(last) = item_refs
-                .last()
-                .and_then(|v| v.get("id").and_then(Value::as_str))
-            {
+            if let Some(last) = item_refs.last().and_then(|v| v.opt_str("id")) {
                 result.insert("continuation".into(), json!(last));
             }
         }
@@ -1413,12 +1405,7 @@ async fn stream_items(
             let mut g = convert_article(host, article).await;
             let feed_id = article.get("feed_id").and_then(Value::as_i64).unwrap_or(0) as i32;
             if let Some(&cat) = feed_cat.get(&feed_id) {
-                if article
-                    .get("feed_title")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .is_empty()
-                {
+                if article.str_or("feed_title", "").is_empty() {
                     g["origin"]["title"] = json!(escape_to_unicode_alternative(
                         cat_titles
                             .get(&cat)
@@ -1577,10 +1564,9 @@ async fn unread_count(
         && let Some(list) = lcontent.as_array()
     {
         for l in list {
-            if let (Some(id), Some(caption)) = (
-                l.get("id").and_then(Value::as_i64),
-                l.get("caption").and_then(Value::as_str),
-            ) {
+            if let (Some(id), Some(caption)) =
+                (l.get("id").and_then(Value::as_i64), l.opt_str("caption"))
+            {
                 label_titles.insert(id as i32, caption.to_string());
             }
         }
@@ -1599,7 +1585,7 @@ async fn unread_count(
             // (no-op when already ≥ 16 digits, like PHP).
             let ts = c.get("ts").and_then(Value::as_i64).unwrap_or(0).to_string();
             let last_update = format!("{ts}{}", "0".repeat(16usize.saturating_sub(ts.len())));
-            let id: Option<String> = if c.get("kind").and_then(Value::as_str) == Some("cat") {
+            let id: Option<String> = if c.opt_str("kind") == Some("cat") {
                 let cid = c.get("id").and_then(Value::as_i64).unwrap_or(0) as i32;
                 if cid == crate::cats::CAT_SPECIAL || cid == crate::cats::CAT_LABELS {
                     continue; // not folders; tag/list doesn't list them either
@@ -1607,7 +1593,7 @@ async fn unread_count(
                 let title = category_titles
                     .get(&cid)
                     .cloned()
-                    .or_else(|| c.get("title").and_then(Value::as_str).map(str::to_string))
+                    .or_else(|| c.opt_str("title").map(str::to_string))
                     .unwrap_or_default();
                 Some(format!("user/-/label/{}", util::html_entity_decode(&title)))
             } else if c.get("title").is_some() {
@@ -1626,14 +1612,10 @@ async fn unread_count(
                 let title = label_titles
                     .get(&lid)
                     .cloned()
-                    .or_else(|| {
-                        c.get("description")
-                            .and_then(Value::as_str)
-                            .map(str::to_string)
-                    })
+                    .or_else(|| c.opt_str("description").map(str::to_string))
                     .unwrap_or_default();
                 Some(format!("user/-/label/{}", util::html_entity_decode(&title)))
-            } else if c.get("id").and_then(Value::as_str) == Some("global-unread") {
+            } else if c.opt_str("id") == Some("global-unread") {
                 total_unreads = count;
                 Some("user/-/state/com.google/reading-list".to_string())
             } else {
@@ -1679,7 +1661,7 @@ async fn tag_list(
         && let Some(list) = content.as_array()
     {
         for l in list {
-            if let Some(caption) = l.get("caption").and_then(Value::as_str) {
+            if let Some(caption) = l.opt_str("caption") {
                 tags.push(json!({
                     "id": format!("user/-/label/{}", util::html_entity_decode(caption)),
                     "type": "tag",
@@ -2106,7 +2088,7 @@ async fn rename_tag(
             && let Some(list) = content.as_array()
         {
             for l in list {
-                if let Some(caption) = l.get("caption").and_then(Value::as_str)
+                if let Some(caption) = l.opt_str("caption")
                     && name_matches(caption, old_name)
                 {
                     let res = sqlx::query(
@@ -2183,7 +2165,7 @@ async fn disable_tag(
             && let Some(list) = content.as_array()
         {
             for l in list {
-                if let Some(caption) = l.get("caption").and_then(Value::as_str)
+                if let Some(caption) = l.opt_str("caption")
                     && name_matches(caption, tag)
                 {
                     let label_id: Option<i32> = sqlx::query_scalar(
@@ -2278,7 +2260,7 @@ async fn mark_all_as_read(
             if ch == '$'
                 && let Some(d) = rest[i + 1..].chars().next().and_then(|c| c.to_digit(10))
             {
-                renumbered.push_str(&format!("${}", d + offset as u32));
+                let _ = write!(renumbered, "${}", d + offset as u32);
                 i += 2;
             } else {
                 renumbered.push(ch);

@@ -170,19 +170,14 @@ pub async fn purge_orphaned_scheduled_tasks(pool: &PgPool, registered: &[&str]) 
         tracing::error!("purge_orphaned_scheduled_tasks: invoked before tasks were registered");
         return 1;
     }
-    let qmarks: Vec<String> = (0..registered.len())
-        .map(|i| format!("${}", i + 1))
-        .collect();
-    let sql = format!(
-        "DELETE FROM ttrss_scheduled_tasks WHERE task_name NOT IN ({}) \
+    match sqlx::query(
+        "DELETE FROM ttrss_scheduled_tasks WHERE NOT (task_name = ANY($1)) \
          AND last_run < NOW() - INTERVAL '5 weeks'",
-        qmarks.join(", ")
-    );
-    let mut q = sqlx::query(AssertSqlSafe(sql));
-    for name in registered {
-        q = q.bind(name);
-    }
-    match q.execute(pool).await {
+    )
+    .bind(registered)
+    .execute(pool)
+    .await
+    {
         Ok(_) => 0,
         Err(e) => {
             tracing::error!(error = %e, "purge_orphaned_scheduled_tasks failed");

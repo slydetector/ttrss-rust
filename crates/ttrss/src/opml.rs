@@ -11,7 +11,9 @@
 //! The output is *functionally equivalent* OPML rather than a byte-for-byte match
 //! of PHP's `DOMDocument` output.
 
+use crate::util::ParamExt;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use crate::core::config::SCHEMA_VERSION;
 use crate::core::db::Db;
@@ -308,9 +310,10 @@ async fn build_settings_section(pool: &sqlx::PgPool, uid: i32) -> String {
     let mut out = String::new();
 
     // tt-rss-prefs — the `profile IS NULL` user prefs, by name.
-    out.push_str(&format!(
-        "    <outline text=\"tt-rss-prefs\" schema-version=\"{SCHEMA_VERSION}\">\n"
-    ));
+    let _ = writeln!(
+        out,
+        "    <outline text=\"tt-rss-prefs\" schema-version=\"{SCHEMA_VERSION}\">"
+    );
     let prefs = sqlx::query(
         "SELECT pref_name, value FROM ttrss_user_prefs2 \
          WHERE profile IS NULL AND owner_uid = $1 ORDER BY pref_name",
@@ -320,18 +323,20 @@ async fn build_settings_section(pool: &sqlx::PgPool, uid: i32) -> String {
     .await
     .expect("fetch prefs");
     for r in &prefs {
-        out.push_str(&format!(
-            "      <outline pref-name=\"{}\" value=\"{}\"/>\n",
+        let _ = writeln!(
+            out,
+            "      <outline pref-name=\"{}\" value=\"{}\"/>",
             htmlspecialchars(&r.get::<String, _>(0)),
             htmlspecialchars(&r.get::<String, _>(1))
-        ));
+        );
     }
     out.push_str("    </outline>\n");
 
     // tt-rss-labels — every label with its colors.
-    out.push_str(&format!(
-        "    <outline text=\"tt-rss-labels\" schema-version=\"{SCHEMA_VERSION}\">\n"
-    ));
+    let _ = writeln!(
+        out,
+        "    <outline text=\"tt-rss-labels\" schema-version=\"{SCHEMA_VERSION}\">"
+    );
     let labels =
         sqlx::query("SELECT caption, fg_color, bg_color FROM ttrss_labels2 WHERE owner_uid = $1")
             .bind(uid)
@@ -339,19 +344,21 @@ async fn build_settings_section(pool: &sqlx::PgPool, uid: i32) -> String {
             .await
             .expect("fetch labels");
     for r in &labels {
-        out.push_str(&format!(
-            "      <outline label-name=\"{}\" label-fg-color=\"{}\" label-bg-color=\"{}\"/>\n",
+        let _ = writeln!(
+            out,
+            "      <outline label-name=\"{}\" label-fg-color=\"{}\" label-bg-color=\"{}\"/>",
             htmlspecialchars(&r.get::<String, _>(0)),
             htmlspecialchars(&r.get::<String, _>(1)),
             htmlspecialchars(&r.get::<String, _>(2))
-        ));
+        );
     }
     out.push_str("    </outline>\n");
 
     // tt-rss-filters — one CDATA outline per filter (a JSON snapshot).
-    out.push_str(&format!(
-        "    <outline text=\"tt-rss-filters\" schema-version=\"{SCHEMA_VERSION}\">\n"
-    ));
+    let _ = writeln!(
+        out,
+        "    <outline text=\"tt-rss-filters\" schema-version=\"{SCHEMA_VERSION}\">"
+    );
     let filters = sqlx::query("SELECT id FROM ttrss_filters2 WHERE owner_uid = $1 ORDER BY id")
         .bind(uid)
         .fetch_all(pool)
@@ -359,10 +366,11 @@ async fn build_settings_section(pool: &sqlx::PgPool, uid: i32) -> String {
         .expect("fetch filters");
     for r in &filters {
         let filter_id: i32 = r.get::<i32, _>(0);
-        out.push_str(&format!(
-            "      <outline filter-type=\"2\"><![CDATA[{}]]></outline>\n",
+        let _ = writeln!(
+            out,
+            "      <outline filter-type=\"2\"><![CDATA[{}]]></outline>",
             build_filter_json(pool, filter_id, uid).await
-        ));
+        );
     }
     out.push_str("    </outline>\n");
 
@@ -873,7 +881,7 @@ async fn opml_import_filter(db: &Db, uid: i32, node: &XmlNode, body: &mut String
         .get("inverse")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
-    let title: &str = filter.get("title").and_then(|v| v.as_str()).unwrap_or("");
+    let title: &str = filter.str_or("title", "");
     let filter_id: i32 = match sqlx::query_scalar::<_, i32>(
         "INSERT INTO ttrss_filters2 (match_any_rule, enabled, inverse, title, owner_uid) VALUES ($1, $2, $3, $4, $5) RETURNING id")
         .bind(match_any_rule).bind(enabled).bind(inverse).bind(title).bind(uid)
@@ -914,7 +922,7 @@ async fn opml_import_filter(db: &Db, uid: i32, node: &XmlNode, body: &mut String
                         }
                     }
                 }
-                let reg_exp = rule.get("reg_exp").and_then(|v| v.as_str()).unwrap_or("");
+                let reg_exp = rule.str_or("reg_exp", "");
                 let ftype = rule
                     .get("filter_type")
                     .and_then(|v| v.as_i64())
@@ -929,7 +937,7 @@ async fn opml_import_filter(db: &Db, uid: i32, node: &XmlNode, body: &mut String
                     .bind(&match_on_json).bind(filter_id).bind(ftype).bind(reg_exp).bind(inv)
                     .execute(pool).await.ok();
             } else {
-                let feed = rule.get("feed").and_then(|v| v.as_str()).unwrap_or("");
+                let feed = rule.str_or("feed", "");
                 let cat_filter = rule
                     .get("cat_filter")
                     .and_then(|v| v.as_bool())
@@ -937,7 +945,7 @@ async fn opml_import_filter(db: &Db, uid: i32, node: &XmlNode, body: &mut String
                 let mid = find_by_title(db, feed, cat_filter, uid).await;
                 let feed_id = (mid != 0 && !cat_filter).then_some(mid);
                 let cat_id = (mid != 0 && cat_filter).then_some(mid);
-                let reg_exp = rule.get("reg_exp").and_then(|v| v.as_str()).unwrap_or("");
+                let reg_exp = rule.str_or("reg_exp", "");
                 let ftype = rule
                     .get("filter_type")
                     .and_then(|v| v.as_i64())
@@ -959,10 +967,7 @@ async fn opml_import_filter(db: &Db, uid: i32, node: &XmlNode, body: &mut String
                 .get("action_id")
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0);
-            let action_param = action
-                .get("action_param")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let action_param = action.str_or("action_param", "");
             sqlx::query("INSERT INTO ttrss_filters2_actions (filter_id, action_id, action_param) VALUES ($1, $2, $3)")
                 .bind(filter_id).bind(action_id).bind(action_param)
                 .execute(pool).await.ok();

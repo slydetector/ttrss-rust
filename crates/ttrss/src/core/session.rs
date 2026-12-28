@@ -95,6 +95,10 @@ impl Session {
             _ => None,
         })
     }
+    /// `(uid_or_0, profile_as_i32)` — standard preamble for authenticated handlers.
+    pub fn uid_profile(&self) -> (i32, Option<i32>) {
+        (self.uid().unwrap_or(0), self.profile().map(|p| p as i32))
+    }
     pub fn safe_mode(&self) -> bool {
         self.get_bool("safe_mode").unwrap_or(false)
     }

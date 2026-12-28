@@ -6,6 +6,7 @@
 
 use serde_json::{Map, Value};
 use sha1::Digest as _;
+use std::fmt::Write as _;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// PHP `sha1($s)` — lowercase hex SHA-1 of `$s`.
@@ -18,7 +19,7 @@ pub fn md5_hex(s: impl AsRef<[u8]>) -> String {
     let digest = md5::compute(s.as_ref());
     let mut out = String::with_capacity(32);
     for b in digest.as_slice() {
-        out.push_str(&format!("{b:02x}"));
+        let _ = write!(out, "{b:02x}");
     }
     out
 }
@@ -735,6 +736,47 @@ pub fn basename(url: &str) -> String {
     url.rfind('/')
         .map(|i| url[i + 1..].to_string())
         .unwrap_or_else(|| url.to_string())
+}
+
+/// Concise parameter extraction on `serde_json::Map<String, Value>` and `Value`
+/// request payloads (handles both JSON numbers and form-encoded numeric strings).
+pub trait ParamExt {
+    fn param_value(&self, key: &str) -> Option<&Value>;
+
+    fn opt_str(&self, key: &str) -> Option<&str> {
+        self.param_value(key).and_then(Value::as_str)
+    }
+
+    fn str_or<'a>(&'a self, key: &str, default: &'a str) -> &'a str {
+        self.opt_str(key).unwrap_or(default)
+    }
+
+    fn opt_i64(&self, key: &str) -> Option<i64> {
+        self.param_value(key).and_then(|v| {
+            v.as_i64()
+                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+        })
+    }
+
+    fn i64_or(&self, key: &str, default: i64) -> i64 {
+        self.opt_i64(key).unwrap_or(default)
+    }
+
+    fn i32_or(&self, key: &str, default: i32) -> i32 {
+        self.opt_i64(key).map(|n| n as i32).unwrap_or(default)
+    }
+}
+
+impl ParamExt for Map<String, Value> {
+    fn param_value(&self, key: &str) -> Option<&Value> {
+        self.get(key)
+    }
+}
+
+impl ParamExt for Value {
+    fn param_value(&self, key: &str) -> Option<&Value> {
+        self.get(key)
+    }
 }
 
 /// `Handler::_param_to_bool($p)`: `clean($p) && ($p !== "f" && $p !== "false")`.

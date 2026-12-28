@@ -27,28 +27,24 @@ mod mocked;
 #[cfg(test)]
 mod unit;
 
-use crate::sanitizer::sanitize_core;
+use crate::sanitizer::{SanitizeOpts, sanitize_core};
 
 /// `Sanitizer::sanitize($html)` with empty session state: force=false,
 /// strip_images=false, has_sandbox=false, bw_limit=false, no site URL, no
 /// highlight words. (The Rust `site_url: None` maps to PHP's default base
 /// `http://domain.invalid/`.)
 pub(crate) fn san(html: &str) -> String {
-    sanitize_core(html, false, false, false, false, None, None, None, None)
+    sanitize_core(html, &SanitizeOpts::default())
 }
 
 /// `Sanitizer::sanitize($html, false, null, $site_url)`.
 pub(crate) fn san_site(html: &str, site: &str) -> String {
     sanitize_core(
         html,
-        false,
-        false,
-        false,
-        false,
-        Some(site),
-        None,
-        None,
-        None,
+        &SanitizeOpts {
+            site_url: Some(site),
+            ..Default::default()
+        },
     )
 }
 
@@ -58,30 +54,44 @@ pub(crate) fn san_hw(html: &str, words: &[&str]) -> String {
     let ws: Vec<String> = words.iter().map(|s| s.to_string()).collect();
     sanitize_core(
         html,
-        false,
-        false,
-        false,
-        false,
-        None,
-        Some(&ws),
-        None,
-        None,
+        &SanitizeOpts {
+            highlight_words: Some(&ws),
+            ..Default::default()
+        },
     )
 }
 
 /// `$_SESSION['hasSandbox'] = true` variant.
 pub(crate) fn san_sandbox(html: &str) -> String {
-    sanitize_core(html, false, false, true, false, None, None, None, None)
+    sanitize_core(
+        html,
+        &SanitizeOpts {
+            has_sandbox: true,
+            ..Default::default()
+        },
+    )
 }
 
 /// `Prefs::set(STRIP_IMAGES, true, 1, null)` + session uid 1.
 pub(crate) fn san_strip(html: &str) -> String {
-    sanitize_core(html, false, true, false, false, None, None, None, None)
+    sanitize_core(
+        html,
+        &SanitizeOpts {
+            strip_images: true,
+            ..Default::default()
+        },
+    )
 }
 
 /// `Sanitizer::sanitize($html, true)` — force_remove_images.
 pub(crate) fn san_force(html: &str) -> String {
-    sanitize_core(html, true, false, false, false, None, None, None, None)
+    sanitize_core(
+        html,
+        &SanitizeOpts {
+            force_remove_images: true,
+            ..Default::default()
+        },
+    )
 }
 
 #[cfg(test)]

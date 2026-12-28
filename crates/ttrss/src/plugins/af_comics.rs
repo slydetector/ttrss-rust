@@ -35,6 +35,7 @@ use async_trait::async_trait;
 use regex::Regex;
 use scraper::{ElementRef, Html, Selector};
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 
 use crate::i18n::__;
 use crate::pluginhost::host::{HostCtx, PluginHost};
@@ -770,7 +771,8 @@ impl Plugin for AfComics {
         );
         let comics_header = __("The following comics are currently supported:");
         let feeds_title = __("Feeds supported by af_comics");
-        host.output.push_str(&format!(
+        let _ = write!(
+            host.output,
             "<div dojoType=\"dijit.layout.AccordionPane\"                  title=\"<i class='material-icons'>photo</i> {feeds_title}\">\n\
              \t<h3>{comics_header}</h3>\n\
              \t<ul class='panel panel-scrollable list list-unstyled'>\n\
@@ -779,7 +781,7 @@ impl Plugin for AfComics {
              \t{notice_gocomics}\n\
              \t{notice_filters}\n\
              </div>\n",
-        ));
+        );
     }
 }
 

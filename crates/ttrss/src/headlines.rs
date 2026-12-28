@@ -10,9 +10,11 @@
 //! (regular feed / category / vfeeds / labels / tags / search), not tuned to
 //! the corpus: the same branch conditions assemble the same SQL fragments.
 
+use crate::util::ParamExt;
 use serde_json::{Map, Value, json};
 use sqlx::AssertSqlSafe;
 use sqlx::Row;
+use std::fmt::Write as _;
 
 use crate::AppState;
 use crate::cats::{CAT_LABELS, CAT_UNCATEGORIZED};
@@ -276,50 +278,21 @@ pub(crate) fn row_to_plugin_value(
 /// `Feeds::view`.
 pub async fn view(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> Value {
     let data = sess.data();
-    let uid = data.uid().unwrap_or(0);
-    let profile = data.profile().map(|p| p as i32);
+    let (uid, profile) = data.uid_profile();
     let pool = state.db.pool();
     let rows = prefs::load_rows(&state.db, uid, profile).await;
 
-    let feed_raw = extra
-        .get("feed")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let method = extra
-        .get("m")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let view_mode = extra
-        .get("view_mode")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
+    let feed_raw = extra.str_or("feed", "").to_string();
+    let method = extra.str_or("m", "").to_string();
+    let view_mode = extra.str_or("view_mode", "").to_string();
     let limit = 30;
     let cat_view = param_to_bool(extra.get("cat"));
     // `$next_unread_feed = $_REQUEST["nuf"] ?? 0` — kept raw (string if sent
     // as a string); only its truthiness matters for the `id` below.
     let next_unread_feed = extra.get("nuf").cloned().unwrap_or(Value::from(0));
-    let offset = extra
-        .get("skip")
-        .and_then(|v| {
-            v.as_i64()
-                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-        })
-        .unwrap_or(0);
-    let order_by = extra
-        .get("order_by")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let check_first_id: i32 = extra
-        .get("fid")
-        .and_then(|v| {
-            v.as_i64()
-                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-        })
-        .unwrap_or(0) as i32;
+    let offset = extra.i64_or("skip", 0);
+    let order_by = extra.str_or("order_by", "").to_string();
+    let check_first_id: i32 = extra.i64_or("fid", 0) as i32;
 
     // `if (is_numeric($feed)) $feed = (int) $feed;` (a non-numeric string is a
     // tag name).
@@ -420,16 +393,8 @@ pub async fn view(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> 
     let (override_order, skip_first_id_check) = order_to_override_query(&mut pctx, &order_by).await;
 
     // `$_REQUEST["query"] ?? ""` (no active search in the SPA `view` calls).
-    let search = extra
-        .get("query")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    let search_language = extra
-        .get("search_language")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
+    let search = extra.str_or("query", "").to_string();
+    let search_language = extra.str_or("search_language", "").to_string();
 
     let ret = format_headlines_list(
         state,
@@ -497,8 +462,7 @@ pub async fn view(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> 
 pub async fn search(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> Value {
     let _ = extra;
     let data = sess.data();
-    let uid = data.uid().unwrap_or(0);
-    let profile = data.profile().map(|p| p as i32);
+    let (uid, profile) = data.uid_profile();
     let pool = state.db.pool();
     let rows = prefs::load_rows(&state.db, uid, profile).await;
 
@@ -761,27 +725,21 @@ async fn format_headlines_list(
     )
     .await;
 
-    let mut toolbar = Map::new();
-    toolbar.insert("site_url".into(), json!(feed_site_url));
-    toolbar.insert("title".into(), json!(strip_tags(&feed_title)));
-    toolbar.insert("error".into(), json!(last_error));
-    toolbar.insert(
-        "last_updated".into(),
-        json!(time::make_local_datetime(
-            last_updated.as_deref(),
-            false,
-            &tz
-        )),
-    );
-    toolbar.insert("plugin_menu_items".into(), Value::from(plugin_menu_items));
-    toolbar.insert("plugin_buttons".into(), Value::from(plugin_buttons));
+    let toolbar = json!({
+        "site_url": feed_site_url,
+        "title": strip_tags(&feed_title),
+        "error": last_error,
+        "last_updated": time::make_local_datetime(last_updated.as_deref(), false, &tz),
+        "plugin_menu_items": plugin_menu_items,
+        "plugin_buttons": plugin_buttons,
+    });
 
     let mut reply: Map<String, Value> = Map::new();
     reply.insert("first_id".into(), json!(first_id));
     reply.insert("is_vfeed".into(), json!(is_vfeed));
     reply.insert("search_query".into(), json!([search, search_language]));
     reply.insert("vfeed_group_enabled".into(), json!(vfeed_group_enabled));
-    reply.insert("toolbar".into(), Value::Object(toolbar));
+    reply.insert("toolbar".into(), toolbar);
 
     // `HOOK_HEADLINES_BEFORE` (Feeds.php:195): first page only
     // ($offset == 0); each hook's HTML string is prepended before the
@@ -1154,7 +1112,10 @@ async fn format_headlines_list(
                 __("Collapse article")
             );
             if show_content_preview {
-                cdm_excerpt.push_str(&format!("<span class='excerpt'>{content_preview}</span>"));
+                let _ = write!(
+                    cdm_excerpt,
+                    "<span class='excerpt'>{content_preview}</span>"
+                );
             }
             line.insert("cdm_excerpt".into(), Value::from(cdm_excerpt));
         }
@@ -1263,7 +1224,7 @@ async fn format_headlines_list(
             if query_error_override.is_empty() {
                 msg.push_str(&message);
             } else {
-                msg.push_str(&format!("<strong>{message}</strong>"));
+                let _ = write!(msg, "<strong>{message}</strong>");
             }
             msg.push_str("<p><span class=\"text-muted\">");
             let last_updated_str = time::make_local_datetime(last_updated.as_deref(), false, &tz);
@@ -1273,9 +1234,10 @@ async fn format_headlines_list(
             ));
             if num_errors > 0 {
                 let err_link = __("Some feeds have update errors (click for details)");
-                msg.push_str(&format!(
+                let _ = write!(
+                    msg,
                     "<br/><a class=\"text-muted\" href=\"#\" onclick=\"CommonDialogs.showFeedsWithErrors(); return false\">{err_link}</a>"
-                ));
+                );
             }
             msg.push_str("</span></p></div>");
             reply.insert("content".into(), Value::from(msg));
@@ -1364,13 +1326,13 @@ fn button_xml_roundtrip(result: &str, class_name: &str) -> Option<String> {
     let attrs = parse_attrs(open)?;
     let mut out = format!("<{tag}");
     for (k, v) in attrs {
-        out.push_str(&format!(" {}=\"{}\"", k, xml_escape_attr(&v)));
+        let _ = write!(out, " {}=\"{}\"", k, xml_escape_attr(&v));
     }
-    out.push_str(&format!(" data-plugin-name=\"{}\"", class_name));
+    let _ = write!(out, " data-plugin-name=\"{}\"", class_name);
     if self_closed {
         out.push_str("/>");
     } else {
-        out.push_str(&format!(">{}</{tag}>", xml_escape_body(&body)));
+        let _ = write!(out, ">{}</{tag}>", xml_escape_body(&body));
     }
     Some(out)
 }
@@ -1593,11 +1555,7 @@ async fn format_enclosures(
 
     for mut enc in enclosures {
         // PHP adds `filename` before the per-enclosure chains.
-        let filename = enc
-            .get("content_url")
-            .and_then(Value::as_str)
-            .map(basename)
-            .unwrap_or_default();
+        let filename = enc.opt_str("content_url").map(basename).unwrap_or_default();
         enc["filename"] = json!(filename);
 
         // HOOK_RENDER_ENCLOSURE — per-enclosure inline HTML (af_youtube_embed).

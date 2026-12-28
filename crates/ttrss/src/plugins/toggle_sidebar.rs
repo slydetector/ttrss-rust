@@ -13,6 +13,7 @@ use crate::pluginhost::HOOK_MAIN_TOOLBAR_BUTTON;
 use crate::pluginhost::host::{HostCtx, PluginHost};
 use crate::pluginhost::plugin::{About, Plugin};
 use async_trait::async_trait;
+use std::fmt::Write as _;
 
 /// The `toggle_sidebar` plugin.
 #[derive(Clone, Copy)]
@@ -54,12 +55,13 @@ Plugins.Toggle_Sidebar = {
 
     async fn hook_main_toolbar_button(&self, host: &mut HostCtx) -> () {
         let toggle_title = __("Toggle sidebar");
-        host.output.push_str(&format!(
+        let _ = write!(
+            host.output,
             "<button dojoType=\"dijit.form.Button\" \
              onclick=\"Plugins.Toggle_Sidebar.toggle(this)\">\
              <i class=\"material-icons toggle-sidebar-label\"\
              title=\"{toggle_title}\">chevron_left</i>\
              </button>",
-        ));
+        );
     }
 }

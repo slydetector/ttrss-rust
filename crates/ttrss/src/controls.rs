@@ -6,6 +6,7 @@
 //! order), represented as `&[(&str, String)]`.
 
 use crate::util;
+use std::fmt::Write as _;
 
 /// PHP `attributes_to_string($attributes)`: `k="v"` pairs joined by single
 /// spaces; a falsy `disabled` attribute is dropped (the PHP's special handling).
@@ -80,12 +81,13 @@ pub fn select_tag(
         } else {
             ""
         };
-        rv.push_str(&format!(
+        let _ = write!(
+            rv,
             "<option value=\"{}\" {}>{}</option>",
             util::htmlspecialchars(v),
             is_sel,
             util::htmlspecialchars(v)
-        ));
+        );
     }
     rv.push_str("</select>");
     rv
@@ -120,12 +122,13 @@ pub fn select_hash(
         } else {
             ""
         };
-        rv.push_str(&format!(
+        let _ = write!(
+            rv,
             "<option value=\"{}\" {}>{}</option>",
             util::htmlspecialchars(k),
             is_sel,
             util::htmlspecialchars(v)
-        ));
+        );
     }
     rv.push_str("</select>");
     rv

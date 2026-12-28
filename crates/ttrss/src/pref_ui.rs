@@ -1071,13 +1071,13 @@ fn index_auth_2fa(
 }
 
 fn index_env() -> &'static Environment<'static> {
-    static ENV: std::sync::OnceLock<Environment<'static>> = std::sync::OnceLock::new();
-    ENV.get_or_init(|| {
+    static ENV: std::sync::LazyLock<Environment<'static>> = std::sync::LazyLock::new(|| {
         let mut env = Environment::new();
         env.add_template("index", include_str!("../templates/prefs_index.html.jinja"))
             .expect("valid prefs_index template");
         env
-    })
+    });
+    &ENV
 }
 
 #[cfg(test)]

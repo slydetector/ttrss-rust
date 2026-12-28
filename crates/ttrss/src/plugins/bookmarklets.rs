@@ -19,9 +19,11 @@ use crate::i18n::{__, t_sprintf};
 use crate::pluginhost::HOOK_PREFS_TAB;
 use crate::pluginhost::host::{HostCtx, PluginHost};
 use crate::pluginhost::plugin::{About, MethodOutput, Plugin, PluginError};
+use crate::util::ParamExt;
 use crate::{controls, util};
 use async_trait::async_trait;
 use serde_json::Value;
+use std::fmt::Write as _;
 
 /// PHP's `class Bookmarklets extends Plugin` (stateless → `Copy`).
 #[derive(Clone, Copy)]
@@ -132,7 +134,8 @@ impl Bookmarklets {
         let bl_sub = __("Subscribe in Tiny Tiny RSS");
         let bl_use = __("Use this bookmarklet to publish arbitrary pages using Tiny Tiny RSS");
         let bl_share = __("Share with Tiny Tiny RSS");
-        host.output.push_str(&format!(
+        let _ = write!(
+            host.output,
             "<div dojoType=\"dijit.layout.AccordionPane\" title=\"<i class='material-icons'>bookmark</i> {bl_title}\">\n\
              \t<h3>{bl_drag}</h3>\n\
              \t<label class='dijitButton'>\n\
@@ -147,7 +150,7 @@ impl Bookmarklets {
             subscribe_js = bm_subscribe_js,
             share_js = bm_share_js,
             more_info = more_info_btn,
-        ));
+        );
     }
 
     /// `Bookmarklets::sharepopup` — the share-this-page popup.
@@ -199,21 +202,13 @@ impl Bookmarklets {
             });
         }
 
-        let action = util::clean_str(params.get("action").and_then(|v| v.as_str()).unwrap_or(""));
+        let action = util::clean_str(params.str_or("action", ""));
 
         if action == "share" {
-            let title = util::strip_tags(&util::clean_str(
-                params.get("title").and_then(|v| v.as_str()).unwrap_or(""),
-            ));
-            let url = util::strip_tags(&util::clean_str(
-                params.get("url").and_then(|v| v.as_str()).unwrap_or(""),
-            ));
-            let content = util::strip_tags(&util::clean_str(
-                params.get("content").and_then(|v| v.as_str()).unwrap_or(""),
-            ));
-            let labels = util::strip_tags(&util::clean_str(
-                params.get("labels").and_then(|v| v.as_str()).unwrap_or(""),
-            ));
+            let title = util::strip_tags(&util::clean_str(params.str_or("title", "")));
+            let url = util::strip_tags(&util::clean_str(params.str_or("url", "")));
+            let content = util::strip_tags(&util::clean_str(params.str_or("content", "")));
+            let labels = util::strip_tags(&util::clean_str(params.str_or("labels", "")));
 
             // PHP's `_create_published_article` builds a *fresh*
             // owner-scoped host (`load_all(KIND_ALL, $owner_uid)`) for the
@@ -270,12 +265,8 @@ impl Bookmarklets {
         }
 
         // The form (no action, or action != "share").
-        let title = util::htmlspecialchars(&util::clean_str(
-            params.get("title").and_then(|v| v.as_str()).unwrap_or(""),
-        ));
-        let url = util::htmlspecialchars(&util::clean_str(
-            params.get("url").and_then(|v| v.as_str()).unwrap_or(""),
-        ));
+        let title = util::htmlspecialchars(&util::clean_str(params.str_or("title", "")));
+        let url = util::htmlspecialchars(&util::clean_str(params.str_or("url", "")));
         let csrf = host.owner_uid.map(|_| String::from("")).unwrap_or_default();
 
         let form = format!(
@@ -339,18 +330,8 @@ impl Bookmarklets {
         let login_label = __("Login:");
         let password_label = __("Password:");
 
-        let feed_url = util::clean_str(
-            params
-                .get("feed_url")
-                .and_then(|v| v.as_str())
-                .unwrap_or(""),
-        );
-        let csrf = util::clean_str(
-            params
-                .get("csrf_token")
-                .and_then(|v| v.as_str())
-                .unwrap_or(""),
-        );
+        let feed_url = util::clean_str(params.str_or("feed_url", ""));
+        let csrf = util::clean_str(params.str_or("csrf_token", ""));
 
         let body = if uid == 0 {
             // Not logged in — the login form (simplified).
@@ -438,13 +419,15 @@ impl Bookmarklets {
                     if let Some(feeds) = feeds {
                         let mut options = String::new();
                         for (url, name) in feeds {
-                            options.push_str(&format!(
+                            let _ = write!(
+                                options,
                                 "<option value=\"{}\">{}</option>",
                                 util::htmlspecialchars(url),
                                 util::htmlspecialchars(name.as_str().unwrap_or(url)),
-                            ));
+                            );
                         }
-                        out.push_str(&format!(
+                        let _ = write!(
+                            out,
                             "<form method='post' action='public.php'>\n\
                              <input type='hidden' name='op' value='bookmarklets--subscribe'>\n\
                              <input type='hidden' name='csrf_token' value='{csrf}'>\n\
@@ -455,7 +438,7 @@ impl Bookmarklets {
                              </form>",
                             csrf = csrf,
                             options = options,
-                        ));
+                        );
                     }
                 }
                 5 => out.push_str(&controls::format_error(&t_sprintf(
@@ -473,7 +456,8 @@ impl Bookmarklets {
 
                 if feed_id > 0 {
                     let self_url = &host.self_url;
-                    out.push_str(&format!(
+                    let _ = write!(
+                        out,
                         "<form method='GET' action=\"{self_url}prefs.php\">\n\
                          <input type='hidden' name='tab' value='feeds'>\n\
                          <input type='hidden' name='method' value='editfeed'>\n\
@@ -481,14 +465,14 @@ impl Bookmarklets {
                          <button class='alt-info' type='submit'>{edit_options}</button>\n\
                          <a href='index.php'>{return_to_ttrss}</a>\n\
                          </form>",
-                    ));
+                    );
                 }
             }
 
             if code == 4 {
                 // Already handled in the switch above.
             } else if out.is_empty() {
-                out.push_str(&format!("<a href='index.php'>{return_to_ttrss}</a>"));
+                let _ = write!(out, "<a href='index.php'>{return_to_ttrss}</a>");
             }
 
             format!(

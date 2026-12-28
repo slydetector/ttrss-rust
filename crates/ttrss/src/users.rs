@@ -7,8 +7,10 @@
 //! their template tabs. PHP's rule that the newline immediately after `?>`
 //! is consumed is baked into the templates below.
 
+use crate::util::ParamExt;
 use sqlx::AssertSqlSafe;
 use sqlx::Row;
+use std::fmt::Write as _;
 
 use crate::AppState;
 use crate::core::user;
@@ -131,7 +133,7 @@ pub async fn index(
     // persistence: the reference stores the cleaned term when the `search`
     // key is *present* (even empty — that clears the filter) and re-reads
     // `$_SESSION["prefs_user_search"]` when it is absent.
-    let user_search = match extra.get("search").and_then(|v| v.as_str()) {
+    let user_search = match extra.opt_str("search") {
         Some(raw) => {
             let cleaned = clean_str(raw);
             sess.with_mut(|d| {
@@ -153,11 +155,7 @@ pub async fn index(
     // via `Users.reload(col)`; the reference whitelists the five column
     // names (its list repeats "created") and sorts everything but `login`
     // DESC. The whitelist makes the interpolated clause safe.
-    let sort = extra
-        .get("sort")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
+    let sort = extra.str_or("sort", "").to_string();
     let sort = clean_str(&sort);
     let sort = if sort.is_empty() || sort == "undefined" {
         "login".to_string()
@@ -307,7 +305,8 @@ pub async fn user_details(
         __("Subscribed feeds"),
         __("Stored articles"),
     );
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "<fieldset>\n<label>{registered_l}:</label>\n{0}\n</fieldset>\n\
          <fieldset>\n<label>{last_logged_l}:</label>\n{1}\n</fieldset>\n\
          <fieldset>\n<label>{feeds_l}:</label>\n{2}\n</fieldset>\n\
@@ -317,7 +316,7 @@ pub async fn user_details(
         make_local_datetime(last_login.as_deref(), false, &tz),
         feeds.len(),
         stored_articles,
-    ));
+    );
 
     for f in &feeds {
         let fid: i32 = f.get(0);
@@ -328,13 +327,14 @@ pub async fn user_details(
         } else {
             "images/blank_icon.gif".to_string()
         };
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "<li>\n<img class=\"icon\" src=\"{}\">\n\
              <a target=\"_blank\" href=\"{}\">{}</a>\n</li>",
             htmlspecialchars(&icon_url),
             htmlspecialchars(site_url.as_deref().unwrap_or("")),
             htmlspecialchars(&title),
-        ));
+        );
     }
     out.push_str("</ul>");
     out
@@ -642,7 +642,7 @@ pub async fn edit(state: &AppState, _sess: &Sess, extra: &Map<String, Value>) ->
 pub async fn edit_save(state: &AppState, _sess: &Sess, extra: &Map<String, Value>) -> String {
     let pool = state.db.pool();
     let id = clean_int(extra.get("id")) as i32;
-    let password = clean_str(extra.get("password").and_then(Value::as_str).unwrap_or(""));
+    let password = clean_str(extra.str_or("password", ""));
     let user_exists: Option<i32> = sqlx::query_scalar("SELECT id FROM ttrss_users WHERE id = $1")
         .bind(id)
         .fetch_optional(pool)
@@ -650,7 +650,7 @@ pub async fn edit_save(state: &AppState, _sess: &Sess, extra: &Map<String, Value
         .ok()
         .flatten();
     if user_exists.is_some() {
-        let mut login = clean_str(extra.get("login").and_then(Value::as_str).unwrap_or(""));
+        let mut login = clean_str(extra.str_or("login", ""));
         if id == 1 {
             login = "admin".into();
         }
@@ -658,7 +658,7 @@ pub async fn edit_save(state: &AppState, _sess: &Sess, extra: &Map<String, Value
             return String::new();
         }
         let access_level = clean_int(extra.get("access_level")) as i32;
-        let email = clean_str(extra.get("email").and_then(Value::as_str).unwrap_or(""));
+        let email = clean_str(extra.str_or("email", ""));
         let otp_enabled = checkbox(extra, "otp_enabled");
         // `schema_version >= 143 && !otp_enabled` → force a fresh OTP secret.
         let otp_secret_clause = if otp_enabled {
@@ -711,7 +711,7 @@ pub async fn remove(state: &AppState, sess: &Sess, extra: &Map<String, Value>) {
 /// result message.
 pub async fn add(state: &AppState, _sess: &Sess, extra: &Map<String, Value>) -> String {
     let pool = state.db.pool();
-    let login = clean_str(extra.get("login").and_then(Value::as_str).unwrap_or(""));
+    let login = clean_str(extra.str_or("login", ""));
     if login.is_empty() {
         return String::new();
     }

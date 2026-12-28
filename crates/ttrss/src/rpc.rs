@@ -9,6 +9,7 @@
 
 use crate::core::phpser;
 use crate::core::user;
+use crate::util::ParamExt;
 use axum::body::{Body, to_bytes};
 use axum::extract::{FromRequest, Multipart, Request, State};
 use axum::http::{StatusCode, header};
@@ -812,18 +813,17 @@ async fn sanity_check(
     accept_language: Option<&str>,
 ) -> Value {
     let data = sess.data();
-    let uid = data.uid().unwrap_or(0);
-    let profile = data.profile().map(|p| p as i32);
+    let (uid, profile) = data.uid_profile();
 
     // Stored (not returned) — mirrors `$_SESSION["hasSandbox"/"clientTzOffset"]`.
     sess.with_mut(|s| {
-        if let Some(v) = extra.get("hasSandbox").and_then(Value::as_str) {
+        if let Some(v) = extra.opt_str("hasSandbox") {
             s.set(
                 "hasSandbox",
                 crate::core::phpser::Value::Bool(!v.is_empty() && v != "f" && v != "false"),
             );
         }
-        if let Some(v) = extra.get("clientTzOffset").and_then(Value::as_str) {
+        if let Some(v) = extra.opt_str("clientTzOffset") {
             s.set(
                 "clientTzOffset",
                 crate::core::phpser::Value::Bytes(v.trim().as_bytes().to_vec()),
@@ -832,11 +832,7 @@ async fn sanity_check(
     });
 
     // `$_REQUEST["clientLocation"]` (the request, not the session).
-    let client_location = extra
-        .get("clientLocation")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
+    let client_location = extra.str_or("clientLocation", "").to_string();
 
     let client_scheme = url_scheme(&client_location);
     let server_scheme = url_scheme(&sess.self_url());
@@ -902,8 +898,7 @@ async fn sanity_check(
 /// `RPC::_make_runtime_info`.
 pub(crate) async fn make_runtime_info(state: &AppState, sess: &Sess) -> Value {
     let data = sess.data();
-    let uid = data.uid().unwrap_or(0);
-    let profile = data.profile().map(|p| p as i32);
+    let (uid, profile) = data.uid_profile();
     let access_level = data.access_level().unwrap_or(0);
 
     let (max_feed_id, num_feeds) = feed_counts(state.db.pool(), uid).await;

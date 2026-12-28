@@ -20,6 +20,7 @@ use axum::body::Body;
 use axum::http::{StatusCode, header};
 use axum::response::Response;
 use sqlx::PgPool;
+use std::fmt::Write as _;
 
 use crate::AppState;
 use crate::i18n::{__, t_sprintf};
@@ -154,38 +155,42 @@ fn initial_form(sess: &session::Sess) -> String {
     out.push_str("<form method='POST' action='public.php'>");
     out.push_str("<input type='hidden' name='method' value='do'>");
     out.push_str("<input type='hidden' name='op' value='forgotpass'>");
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "<input type='hidden' name='csrf_token' value='{csrf}'>"
-    ));
+    );
     out.push_str("<fieldset>");
-    out.push_str(&format!("<label>{}</label>", __("Login:")));
+    let _ = write!(out, "<label>{}</label>", __("Login:"));
     out.push_str(
         "<input dojoType='dijit.form.TextBox' type='text' name='login' value='' required>",
     );
     out.push_str("</fieldset>");
     out.push_str("<fieldset>");
-    out.push_str(&format!("<label>{}</label>", __("Email:")));
+    let _ = write!(out, "<label>{}</label>", __("Email:"));
     out.push_str(
         "<input dojoType='dijit.form.TextBox' type='email' name='email' value='' required>",
     );
     out.push_str("</fieldset>");
     out.push_str("<fieldset>");
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "<label>{}</label>",
         t_sprintf("How much is %d + %d:", &[&v1.to_string(), &v2.to_string()])
-    ));
+    );
     out.push_str("<input dojoType='dijit.form.TextBox' type='text' name='test' value='' required>");
     out.push_str("</fieldset>");
     out.push_str("<hr/>");
     out.push_str("<fieldset>");
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "<button dojoType='dijit.form.Button' type='submit' class='alt-danger'>{}</button>",
         __("Reset password")
-    ));
-    out.push_str(&format!(
+    );
+    let _ = write!(
+        out,
         "<a href='index.php'>{}</a>",
         __("Return to Tiny Tiny RSS")
-    ));
+    );
     out.push_str("</fieldset>");
     out.push_str("</form>");
     out

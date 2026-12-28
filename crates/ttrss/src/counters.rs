@@ -8,6 +8,7 @@
 //! and the same row order as the PHP oracle.
 
 use crate::core::db::Db;
+use crate::util::ParamExt;
 use serde_json::{Map, Value, json};
 use sqlx::AssertSqlSafe;
 use sqlx::Row;
@@ -27,19 +28,12 @@ use crate::util::{php_int_cast, scalar_str, truncate_string};
 /// `RPC::getAllCounters`.
 pub async fn get_all_counters(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> Value {
     let data = sess.data();
-    let uid = data.uid().unwrap_or(0);
-    let profile = data.profile().map(|p| p as i32);
+    let (uid, profile) = data.uid_profile();
     let pool = state.db.pool();
     let rows = prefs::load_rows(&state.db, uid, profile).await;
 
     // `@$seq = (int) $_REQUEST['seq']`
-    let seq = extra
-        .get("seq")
-        .and_then(|v| {
-            v.as_i64()
-                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-        })
-        .unwrap_or(0);
+    let seq = extra.i64_or("seq", 0);
 
     // `feed_id_count == -1 ? null : _param_to_int_array(...)` — "return all
     // counters" when absent.
@@ -386,31 +380,23 @@ async fn get_virt(
 async fn labels_counters(pool: &sqlx::PgPool, uid: i32, label_ids: Option<&[i32]>) -> Vec<Value> {
     let rows = match label_ids {
         Some([]) => return Vec::new(),
-        Some(ids) => {
-            let qmarks: Vec<String> = (3..=2 + ids.len())
-                .map(|i| format!("${i}"))
-                .collect();
-            let q = format!(
-                "SELECT id, caption,
-                    SUM(CASE WHEN u1.unread = true THEN 1 ELSE 0 END) AS count_unread,
-                    SUM(CASE WHEN u1.marked = true THEN 1 ELSE 0 END) AS count_marked,
-                    SUM(CASE WHEN u1.published = true THEN 1 ELSE 0 END) AS count_published,
-                    COUNT(u1.unread) AS total
-                FROM ttrss_labels2 LEFT JOIN ttrss_user_labels2 ON
-                    (ttrss_labels2.id = label_id)
-                        LEFT JOIN ttrss_user_entries AS u1 ON u1.ref_id = article_id AND u1.owner_uid = $1
-                            WHERE ttrss_labels2.owner_uid = $2 AND ttrss_labels2.id IN ({})
-                                GROUP BY ttrss_labels2.id, ttrss_labels2.caption",
-                qmarks.join(",")
-            );
-            let mut query = sqlx::query(AssertSqlSafe(q));
-            query = query.bind(uid); // u1.owner_uid (ON clause)
-            query = query.bind(uid); // ttrss_labels2.owner_uid (WHERE clause)
-            for id in ids {
-                query = query.bind(*id);
-            }
-            query.fetch_all(pool).await.unwrap_or_default()
-        }
+        Some(ids) => sqlx::query(
+            "SELECT id, caption,
+                SUM(CASE WHEN u1.unread = true THEN 1 ELSE 0 END) AS count_unread,
+                SUM(CASE WHEN u1.marked = true THEN 1 ELSE 0 END) AS count_marked,
+                SUM(CASE WHEN u1.published = true THEN 1 ELSE 0 END) AS count_published,
+                COUNT(u1.unread) AS total
+            FROM ttrss_labels2 LEFT JOIN ttrss_user_labels2 ON
+                (ttrss_labels2.id = label_id)
+                    LEFT JOIN ttrss_user_entries AS u1 ON u1.ref_id = article_id AND u1.owner_uid = $1
+                        WHERE ttrss_labels2.owner_uid = $1 AND ttrss_labels2.id = ANY($2)
+                            GROUP BY ttrss_labels2.id, ttrss_labels2.caption",
+        )
+        .bind(uid)
+        .bind(ids)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default(),
         _ => sqlx::query(
             "SELECT id, caption,
                 SUM(CASE WHEN u1.unread = true THEN 1 ELSE 0 END) AS count_unread,
@@ -433,23 +419,14 @@ async fn labels_counters(pool: &sqlx::PgPool, uid: i32, label_ids: Option<&[i32]
         .map(|r| {
             let label_id = r.get::<i32, _>(0);
             // SUM columns are NULL for labels without articles; PHP casts to 0.
-            let mut cv = Map::new();
-            cv.insert("id".into(), json!(label_to_feed_id(label_id)));
-            cv.insert(
-                "counter".into(),
-                json!(r.get::<Option<i64>, _>(2).unwrap_or(0)),
-            );
-            cv.insert("auxcounter".into(), json!(r.get::<i64, _>(5)));
-            cv.insert(
-                "markedcounter".into(),
-                json!(r.get::<Option<i64>, _>(3).unwrap_or(0)),
-            );
-            cv.insert(
-                "publishedcounter".into(),
-                json!(r.get::<Option<i64>, _>(4).unwrap_or(0)),
-            );
-            cv.insert("description".into(), json!(r.get::<String, _>(1)));
-            Value::Object(cv)
+            json!({
+                "id": label_to_feed_id(label_id),
+                "counter": r.get::<Option<i64>, _>(2).unwrap_or(0),
+                "auxcounter": r.get::<i64, _>(5),
+                "markedcounter": r.get::<Option<i64>, _>(3).unwrap_or(0),
+                "publishedcounter": r.get::<Option<i64>, _>(4).unwrap_or(0),
+                "description": r.get::<String, _>(1),
+            })
         })
         .collect()
 }
@@ -480,19 +457,16 @@ fn format_feed(
     } else {
         0
     };
-    let mut out = Map::new();
-    out.insert("id".into(), json!(feed_id_i64));
-    out.insert(
-        "title".into(),
-        json!(truncate_string(title, 30, "&hellip;")),
-    );
-    out.insert("error".into(), json!(last_error));
-    out.insert("updated".into(), json!(updated));
-    out.insert("counter".into(), json!(unread));
-    out.insert("markedcounter".into(), json!(marked));
-    out.insert("publishedcounter".into(), json!(published));
-    out.insert("ts".into(), json!(ts));
-    Value::Object(out)
+    json!({
+        "id": feed_id_i64,
+        "title": truncate_string(title, 30, "&hellip;"),
+        "error": last_error,
+        "updated": updated,
+        "counter": unread,
+        "markedcounter": marked,
+        "publishedcounter": published,
+        "ts": ts,
+    })
 }
 
 /// `Counters::get_feeds` (the idiorm query, verbatim).
@@ -511,41 +485,39 @@ async fn get_feeds(
 
     let tz = TzCtx::from_prefs(rows, profile, client_tz_offset);
 
-    let q: String = match feed_ids {
-        Some(ids) => {
-            let qmarks: Vec<String> = (2..=1 + ids.len()).map(|i| format!("${i}")).collect();
-            format!(
-                "SELECT f.id, f.title, f.last_error,
-                    SUM(CASE WHEN ue.unread THEN 1 ELSE 0 END) AS count,
-                    SUM(CASE WHEN ue.marked THEN 1 ELSE 0 END) AS count_marked,
-                    SUM(CASE WHEN ue.published THEN 1 ELSE 0 END) AS count_published,
-                    SUBSTRING_FOR_DATE(f.last_updated,1,19) AS last_updated
-                FROM ttrss_feeds AS f
-                INNER JOIN ttrss_user_entries AS ue ON (ue.feed_id = f.id)
-                WHERE (ue.owner_uid = $1) AND f.id IN ({})
-                GROUP BY f.id",
-                qmarks.join(",")
-            )
-        }
-        _ => "SELECT f.id, f.title, f.last_error,
-                    SUM(CASE WHEN ue.unread THEN 1 ELSE 0 END) AS count,
-                    SUM(CASE WHEN ue.marked THEN 1 ELSE 0 END) AS count_marked,
-                    SUM(CASE WHEN ue.published THEN 1 ELSE 0 END) AS count_published,
-                    SUBSTRING_FOR_DATE(f.last_updated,1,19) AS last_updated
-                FROM ttrss_feeds AS f
-                INNER JOIN ttrss_user_entries AS ue ON (ue.feed_id = f.id)
-                WHERE (ue.owner_uid = $1)
-                GROUP BY f.id"
-            .into(),
+    let rows = match feed_ids {
+        Some(ids) => sqlx::query(
+            "SELECT f.id, f.title, f.last_error,
+                SUM(CASE WHEN ue.unread THEN 1 ELSE 0 END) AS count,
+                SUM(CASE WHEN ue.marked THEN 1 ELSE 0 END) AS count_marked,
+                SUM(CASE WHEN ue.published THEN 1 ELSE 0 END) AS count_published,
+                SUBSTRING_FOR_DATE(f.last_updated,1,19) AS last_updated
+            FROM ttrss_feeds AS f
+            INNER JOIN ttrss_user_entries AS ue ON (ue.feed_id = f.id)
+            WHERE (ue.owner_uid = $1) AND f.id = ANY($2)
+            GROUP BY f.id",
+        )
+        .bind(uid)
+        .bind(ids)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default(),
+        None => sqlx::query(
+            "SELECT f.id, f.title, f.last_error,
+                SUM(CASE WHEN ue.unread THEN 1 ELSE 0 END) AS count,
+                SUM(CASE WHEN ue.marked THEN 1 ELSE 0 END) AS count_marked,
+                SUM(CASE WHEN ue.published THEN 1 ELSE 0 END) AS count_published,
+                SUBSTRING_FOR_DATE(f.last_updated,1,19) AS last_updated
+            FROM ttrss_feeds AS f
+            INNER JOIN ttrss_user_entries AS ue ON (ue.feed_id = f.id)
+            WHERE (ue.owner_uid = $1)
+            GROUP BY f.id",
+        )
+        .bind(uid)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default(),
     };
-    let mut query = sqlx::query(AssertSqlSafe(q));
-    query = query.bind(uid);
-    if let Some(ids) = feed_ids {
-        for id in ids {
-            query = query.bind(*id);
-        }
-    }
-    let rows = query.fetch_all(pool).await.unwrap_or_default();
 
     rows.iter()
         .map(|r| {
@@ -578,7 +550,7 @@ async fn get_direct_cat_counters(
     wanted_cat_ids: Option<&[i32]>,
     children: &std::collections::HashMap<i32, Vec<i32>>,
 ) -> std::collections::HashMap<i32, (i64, i64, i64)> {
-    let (filter, binds): (String, Vec<i32>) = match wanted_cat_ids {
+    let own_rows = match wanted_cat_ids {
         Some(ids) => {
             let mut counted = std::collections::HashSet::new();
             let mut pending: Vec<i32> = ids.to_vec();
@@ -587,38 +559,38 @@ async fn get_direct_cat_counters(
                     pending.extend(children.get(&id).cloned().unwrap_or_default());
                 }
             }
-            if counted.is_empty() {
-                ("AND f.cat_id IS NULL".to_string(), Vec::new())
-            } else {
-                let mut sorted: Vec<i32> = counted.into_iter().collect();
-                sorted.sort_unstable();
-                let qmarks: Vec<String> = (2..=1 + sorted.len()).map(|i| format!("${i}")).collect();
-                (
-                    format!(
-                        "AND (f.cat_id IS NULL OR f.cat_id IN ({}))",
-                        qmarks.join(",")
-                    ),
-                    sorted,
-                )
-            }
+            let sorted: Vec<i32> = counted.into_iter().collect();
+            sqlx::query(
+                "SELECT f.cat_id,
+                        SUM(CASE WHEN unread THEN 1 ELSE 0 END) AS count,
+                        SUM(CASE WHEN marked THEN 1 ELSE 0 END) AS count_marked,
+                        SUM(CASE WHEN published THEN 1 ELSE 0 END) AS count_published
+                 FROM ttrss_feeds f
+                    JOIN ttrss_user_entries ue ON (ue.feed_id = f.id)
+                 WHERE ue.owner_uid = $1 AND (f.cat_id IS NULL OR f.cat_id = ANY($2))
+                 GROUP BY f.cat_id",
+            )
+            .bind(uid)
+            .bind(&sorted)
+            .fetch_all(pool)
+            .await
+            .unwrap_or_default()
         }
-        None => (String::new(), Vec::new()),
+        None => sqlx::query(
+            "SELECT f.cat_id,
+                    SUM(CASE WHEN unread THEN 1 ELSE 0 END) AS count,
+                    SUM(CASE WHEN marked THEN 1 ELSE 0 END) AS count_marked,
+                    SUM(CASE WHEN published THEN 1 ELSE 0 END) AS count_published
+             FROM ttrss_feeds f
+                JOIN ttrss_user_entries ue ON (ue.feed_id = f.id)
+             WHERE ue.owner_uid = $1
+             GROUP BY f.cat_id",
+        )
+        .bind(uid)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default(),
     };
-    let mut query = sqlx::query(AssertSqlSafe(format!(
-        "SELECT f.cat_id,
-                SUM(CASE WHEN unread THEN 1 ELSE 0 END) AS count,
-                SUM(CASE WHEN marked THEN 1 ELSE 0 END) AS count_marked,
-                SUM(CASE WHEN published THEN 1 ELSE 0 END) AS count_published
-         FROM ttrss_feeds f
-            JOIN ttrss_user_entries ue ON (ue.feed_id = f.id)
-         WHERE ue.owner_uid = $1 {filter}
-         GROUP BY f.cat_id"
-    )));
-    query = query.bind(uid);
-    for id in &binds {
-        query = query.bind(id);
-    }
-    let own_rows = query.fetch_all(pool).await.unwrap_or_default();
     let mut own: std::collections::HashMap<i32, (i64, i64, i64)> = std::collections::HashMap::new();
     for r in &own_rows {
         own.insert(
@@ -727,13 +699,13 @@ async fn get_cats(
         } else {
             totals.get(&id).copied().unwrap_or((0, 0, 0))
         };
-        let mut out_r = Map::new();
-        out_r.insert("id".into(), json!(id));
-        out_r.insert("kind".into(), json!("cat"));
-        out_r.insert("markedcounter".into(), json!(marked));
-        out_r.insert("publishedcounter".into(), json!(published));
-        out_r.insert("counter".into(), json!(unread));
-        out.push(Value::Object(out_r));
+        out.push(json!({
+            "id": id,
+            "kind": "cat",
+            "markedcounter": marked,
+            "publishedcounter": published,
+            "counter": unread,
+        }));
     }
     out
 }
@@ -1033,21 +1005,16 @@ pub async fn cat_children_unread(pool: &sqlx::PgPool, uid: i32, cat: i32) -> i64
     if child_cats.is_empty() {
         return 0;
     }
-    let qmarks: Vec<String> = (2..=1 + child_cats.len())
-        .map(|i| format!("${i}"))
-        .collect();
-    let q = format!(
+    sqlx::query_scalar::<_, i64>(
         "SELECT COUNT(*) FROM ttrss_user_entries ue
             JOIN ttrss_feeds f ON (f.id = ue.feed_id)
-         WHERE f.cat_id IN ({}) AND ue.unread = true AND ue.owner_uid = $1",
-        qmarks.join(",")
-    );
-    let mut query = sqlx::query_scalar::<_, i64>(AssertSqlSafe(q));
-    query = query.bind(uid);
-    for id in &child_cats {
-        query = query.bind(id);
-    }
-    query.fetch_one(pool).await.unwrap_or(0)
+         WHERE f.cat_id = ANY($2) AND ue.unread = true AND ue.owner_uid = $1",
+    )
+    .bind(uid)
+    .bind(&child_cats)
+    .fetch_one(pool)
+    .await
+    .unwrap_or(0)
 }
 /// `Feeds::_cats_of` — distinct cats of the given feeds (+ parent cats when
 /// `with_parents`).
@@ -1058,41 +1025,23 @@ pub async fn cats_of(pool: &sqlx::PgPool, uid: i32, feeds: &[i32], with_parents:
     if feeds.is_empty() {
         return Vec::new();
     }
-    let qmarks: Vec<String> = (2..=1 + feeds.len()).map(|i| format!("${i}")).collect();
-    let (parents_qpart, extra_bind) = if with_parents {
-        (
-            "UNION
-                SELECT fc.parent_cat FROM ttrss_feed_categories fc
-                    JOIN cats c ON (fc.id = c.id)
-                    WHERE fc.owner_uid = $X AND fc.parent_cat IS NOT NULL"
-                .to_string(),
-            true,
-        )
-    } else {
-        (String::new(), false)
-    };
-    let mut q = format!(
+    let sql = if with_parents {
         "WITH RECURSIVE cats AS (
             SELECT DISTINCT cat_id AS id FROM ttrss_feeds
-                WHERE owner_uid = $1 AND id IN ({})
-            {parents_qpart}
+                WHERE owner_uid = $1 AND id = ANY($2)
+            UNION
+                SELECT fc.parent_cat FROM ttrss_feed_categories fc
+                    JOIN cats c ON (fc.id = c.id)
+                    WHERE fc.owner_uid = $1 AND fc.parent_cat IS NOT NULL
          )
-         SELECT id FROM cats",
-        qmarks.join(",")
-    );
-    // The parent arm binds `uid` again; number it after the feed ids.
-    if extra_bind {
-        q = q.replace("$X", &format!("${}", feeds.len() + 2));
-    }
-    let mut query = sqlx::query_scalar::<_, Option<i32>>(AssertSqlSafe(q));
-    query = query.bind(uid);
-    for id in feeds {
-        query = query.bind(id);
-    }
-    if extra_bind {
-        query = query.bind(uid);
-    }
-    query
+         SELECT id FROM cats"
+    } else {
+        "SELECT DISTINCT cat_id AS id FROM ttrss_feeds
+            WHERE owner_uid = $1 AND id = ANY($2)"
+    };
+    sqlx::query_scalar::<_, Option<i32>>(sql)
+        .bind(uid)
+        .bind(feeds)
         .fetch_all(pool)
         .await
         .unwrap_or_default()

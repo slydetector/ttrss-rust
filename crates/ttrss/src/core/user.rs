@@ -4,6 +4,7 @@
 
 use sha1::{Digest as _, Sha1};
 use sha2::{Sha256, Sha512};
+use std::fmt::Write as _;
 
 // ---------------------------------------------------------------------------
 // Password hashing
@@ -65,7 +66,7 @@ pub fn get_salt() -> String {
     rand::rng().fill_bytes(&mut bytes);
     let mut s = String::with_capacity(250);
     for b in bytes {
-        s.push_str(&format!("{b:02x}"));
+        let _ = write!(s, "{b:02x}");
     }
     s
 }

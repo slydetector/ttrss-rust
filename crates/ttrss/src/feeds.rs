@@ -8,7 +8,9 @@
 //! real categories as a flat top-level list (no `root` node); mode 0 wraps
 //! everything in a single `root` node.
 
+use crate::util::ParamExt;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::fs;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -131,8 +133,7 @@ pub async fn inactive_feeds(state: &AppState, sess: &Sess) -> Value {
 /// `Pref_Feeds::getfeedtree` → `_makefeedtree()`.
 pub async fn getfeedtree(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> Value {
     let data = sess.data();
-    let uid = data.uid().unwrap_or(0);
-    let profile = data.profile().map(|p| p as i32);
+    let (uid, profile) = data.uid_profile();
     let pool = state.db.pool();
     let rows = prefs::load_rows(&state.db, uid, profile).await;
     let enable_cats = prefs::resolve(prefs::ENABLE_FEED_CATS, &rows, profile).as_bool();
@@ -141,11 +142,7 @@ pub async fn getfeedtree(state: &AppState, sess: &Sess, extra: &Map<String, Valu
 
     let mode_is_2 = is_mode_2(extra);
     let search = if mode_is_2 {
-        extra
-            .get("search")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string()
+        extra.str_or("search", "").to_string()
     } else {
         // `$_SESSION["prefs_feed_search"] ?? ""` — the prefs-tab search term
         // is stamped into the session by `pref_ui` (PHP `index_feeds`).
@@ -307,18 +304,18 @@ pub async fn getfeedtree(state: &AppState, sess: &Sess, extra: &Map<String, Valu
         let n = items.len() as i64;
         if n > 0 || show_empty_cats {
             root_children += n;
-            let mut unc = Map::new();
-            unc.insert("id".into(), json!("CAT:0"));
-            unc.insert("bare_id".into(), json!(0i64));
-            unc.insert("auxcounter".into(), json!(-1));
-            unc.insert("name".into(), json!(__("Uncategorized")));
-            unc.insert("items".into(), Value::Array(items));
-            unc.insert("type".into(), json!("category"));
-            unc.insert("checkbox".into(), json!(false));
-            unc.insert("unread".into(), json!(-1));
-            unc.insert("child_unread".into(), json!(-1));
-            unc.insert("param".into(), json!(nfeeds(n as i32)));
-            root_items.push(Value::Object(unc));
+            root_items.push(json!({
+                "id": "CAT:0",
+                "bare_id": 0i64,
+                "auxcounter": -1,
+                "name": __("Uncategorized"),
+                "items": items,
+                "type": "category",
+                "checkbox": false,
+                "unread": -1,
+                "child_unread": -1,
+                "param": nfeeds(n as i32),
+            }));
         }
     } else {
         // Cats disabled: every feed directly under the root (appended after
@@ -332,20 +329,20 @@ pub async fn getfeedtree(state: &AppState, sess: &Sess, extra: &Map<String, Valu
     let items = if mode_is_2 {
         Value::Array(root_items)
     } else {
-        let mut root = Map::new();
-        root.insert("id".into(), json!("root"));
-        root.insert("name".into(), json!(__("Feeds")));
-        root.insert("items".into(), Value::Array(root_items));
-        root.insert("param".into(), json!(nfeeds(root_children as i32)));
-        root.insert("type".into(), json!("category"));
-        Value::Array(vec![Value::Object(root)])
+        json!([{
+            "id": "root",
+            "name": __("Feeds"),
+            "items": root_items,
+            "param": nfeeds(root_children as i32),
+            "type": "category",
+        }])
     };
 
-    let mut out = Map::new();
-    out.insert("identifier".into(), json!("id"));
-    out.insert("label".into(), json!("name"));
-    out.insert("items".into(), items);
-    Value::Object(out)
+    json!({
+        "identifier": "id",
+        "label": "name",
+        "items": items,
+    })
 }
 
 /// `Pref_Feeds::index` — the feeds settings tab: a `TabContainer` with the
@@ -360,7 +357,7 @@ pub async fn index(state: &AppState, sess: &Sess, extra: &Map<String, Value>) ->
     // `index_feeds`: the feed-tree search term — `$_REQUEST["search"]` when
     // present (also cached in the session), else the cached value.
     let feed_search = if extra.contains_key("search") {
-        let s = util::clean_str(extra.get("search").and_then(Value::as_str).unwrap_or(""));
+        let s = util::clean_str(extra.str_or("search", ""));
         sess.with_mut(|d| {
             d.set(
                 "prefs_feed_search",
@@ -500,8 +497,7 @@ pub async fn index(state: &AppState, sess: &Sess, extra: &Map<String, Value>) ->
 
 /// The minijinja environment holding `feeds_index` (parsed once).
 fn feeds_index_env() -> &'static Environment<'static> {
-    static ENV: std::sync::OnceLock<Environment<'static>> = std::sync::OnceLock::new();
-    ENV.get_or_init(|| {
+    static ENV: std::sync::LazyLock<Environment<'static>> = std::sync::LazyLock::new(|| {
         let mut env = Environment::new();
         env.add_template(
             "feeds_index",
@@ -509,23 +505,24 @@ fn feeds_index_env() -> &'static Environment<'static> {
         )
         .expect("valid feeds_index template");
         env
-    })
+    });
+    &ENV
 }
 
 /// A special-feed or label node: `feedlist_init_feed(feed_id)`.
 async fn special_feed(pool: &sqlx::PgPool, uid: i32, feed_id: i32, fresh_max_age: i64) -> Value {
     let unread = counters(pool, uid, feed_id, fresh_max_age).await;
-    let mut m = Map::new();
-    m.insert("id".into(), json!(format!("FEED:{feed_id}")));
-    m.insert("name".into(), json!(special_title(feed_id)));
-    m.insert("unread".into(), json!(unread));
-    m.insert("type".into(), json!("feed"));
-    m.insert("error".into(), json!(""));
-    m.insert("updated".into(), json!(""));
-    m.insert("icon".into(), json!(special_icon(feed_id)));
-    m.insert("bare_id".into(), json!(feed_id));
-    m.insert("auxcounter".into(), json!(0));
-    Value::Object(m)
+    json!({
+        "id": format!("FEED:{feed_id}"),
+        "name": special_title(feed_id),
+        "unread": unread,
+        "type": "feed",
+        "error": "",
+        "updated": "",
+        "icon": special_icon(feed_id),
+        "bare_id": feed_id,
+        "auxcounter": 0,
+    })
 }
 
 /// `Feeds::_get_title` for the virtual feeds.
@@ -860,8 +857,7 @@ pub async fn catchup_scope(
 /// the next unread feed).
 pub async fn catchup_feed(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> Value {
     let data = sess.data();
-    let uid = data.uid().unwrap_or(0);
-    let profile = data.profile().map(|p| p as i32);
+    let (uid, profile) = data.uid_profile();
     let pool = state.db.pool();
     let rows = prefs::load_rows(&state.db, uid, profile).await;
     // PHP: `clean(...)` = `strip_tags` + trim — use `clean_str` (not a bare
@@ -1003,9 +999,9 @@ pub async fn batch_add_feeds(state: &AppState, sess: &Sess, extra: &Map<String, 
     let cat_id = util::clean_int(extra.get("cat")) as i32;
     // `$cat_id ?: null` — an empty/`0` category means uncategorized (NULL).
     let cat_id_sql: Option<i32> = (cat_id != 0).then_some(cat_id);
-    let feeds_raw = util::clean_str(extra.get("feeds").and_then(|v| v.as_str()).unwrap_or(""));
-    let login = util::clean_str(extra.get("login").and_then(|v| v.as_str()).unwrap_or(""));
-    let pass = util::clean_str(extra.get("pass").and_then(|v| v.as_str()).unwrap_or(""));
+    let feeds_raw = util::clean_str(extra.str_or("feeds", ""));
+    let login = util::clean_str(extra.str_or("login", ""));
+    let pass = util::clean_str(extra.str_or("pass", ""));
 
     for feed in feeds_raw.split('\n') {
         let feed = feed.trim();
@@ -1370,7 +1366,7 @@ pub async fn add(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> V
     let access_level = sess.data().access_level().unwrap_or(0) as i32;
     let pool = state.db.pool();
 
-    let feed = util::clean_str(extra.get("feed").and_then(|v| v.as_str()).unwrap_or(""));
+    let feed = util::clean_str(extra.str_or("feed", ""));
     let cat = util::clean_int(extra.get("cat")) as i32;
     let need_auth = extra.get("need_auth").is_some();
     let get_opt = |k: &str| util::clean_str(extra.get(k).and_then(|v| v.as_str()).unwrap_or(""));
@@ -1548,7 +1544,7 @@ pub async fn updatedebugger(
     // `action=do_update` (the form's hidden field): run the update, capturing
     // its `Debug::log` output for the `<pre>` below.
     let mut log = crate::updates::FeedDebugLog::default();
-    if extra.get("action").and_then(Value::as_str) == Some("do_update") {
+    if extra.opt_str("action") == Some("do_update") {
         let _ = crate::updates::fetch_one_feed(
             pool,
             &state.config,
@@ -1616,7 +1612,7 @@ fn render_debug_log(log: &crate::updates::FeedDebugLog, xdebug: i64) -> String {
     for entry in &log.entries {
         match entry {
             DebugEntry::Xml(xml) => {
-                out.push_str(&format!("<code class='feed-xml'>{}</code>\n", esc(xml)));
+                let _ = writeln!(out, "<code class='feed-xml'>{}</code>", esc(xml));
             }
             DebugEntry::Log { level, message } => {
                 // The PHP gate: `self::$loglevel < $level` → skip.
@@ -1626,10 +1622,11 @@ fn render_debug_log(log: &crate::updates::FeedDebugLog, xdebug: i64) -> String {
                 if message == DEBUG_SEPARATOR {
                     out.push_str("<hr/>\n");
                 } else {
-                    out.push_str(&format!(
-                        "<span class='log-timestamp'>{ts}</span> <span class='log-message'>{}</span>\n",
+                    let _ = writeln!(
+                        out,
+                        "<span class='log-timestamp'>{ts}</span> <span class='log-message'>{}</span>",
                         esc(message)
-                    ));
+                    );
                 }
             }
         }
@@ -1711,30 +1708,21 @@ fn build_cat_items(
 
 /// A regular feed node (category feed, uncategorized, or flat list).
 fn feed_node(state: &AppState, f: &FeedRow, tz: &TzCtx, self_url: &str) -> Value {
-    let mut out = Map::new();
-    out.insert("id".into(), json!(format!("FEED:{}", f.id)));
-    out.insert("bare_id".into(), json!(f.id));
-    out.insert("auxcounter".into(), json!(-1));
-    out.insert("name".into(), json!(f.title.clone()));
-    out.insert("checkbox".into(), json!(false));
-    out.insert("unread".into(), json!(-1));
-    out.insert("error".into(), json!(f.last_error.clone()));
-    out.insert(
-        "icon".into(),
-        json!(feed_icon_url(&state.config, self_url, f.id)),
-    );
-    out.insert(
-        "param".into(),
-        json!(articles_param(
+    json!({
+        "id": format!("FEED:{}", f.id),
+        "bare_id": f.id,
+        "auxcounter": -1,
+        "name": f.title,
+        "checkbox": false,
+        "unread": -1,
+        "error": f.last_error,
+        "icon": feed_icon_url(&state.config, self_url, f.id),
+        "param": articles_param(
             f.num_articles,
             &crate::time::make_local_datetime(f.last_updated.as_deref(), false, tz)
-        )),
-    );
-    out.insert(
-        "updates_disabled".into(),
-        json!((f.update_interval < 0) as i64),
-    );
-    Value::Object(out)
+        ),
+        "updates_disabled": (f.update_interval < 0) as i64,
+    })
 }
 
 /// `Feeds::_get_icon_url(feed_id)` — the `public.php?op=feed_icon` URL if the
@@ -1755,7 +1743,7 @@ fn feed_icon_url(cfg: &Config, self_url: &str, feed_id: i32) -> String {
 fn calculate_children_count(items: &[Value]) -> i64 {
     let mut c = 0i64;
     for child in items {
-        if child.get("type").and_then(Value::as_str) == Some("category") {
+        if child.opt_str("type") == Some("category") {
             if let Some(sub) = child.get("items").and_then(Value::as_array) {
                 c += calculate_children_count(sub);
             }
@@ -2044,50 +2032,85 @@ async fn editsaveops(
         let mut tx = pool.begin().await.expect("begin");
         let mut touched: i64 = 0;
         if extra.contains_key("update_interval") {
-            let sql = batch_update_sql("update_interval = $1", &feed_ids);
-            touched += run_val(&mut tx, &sql, upd_intl as i32, &feed_ids, uid).await;
+            touched += batch_update_field(
+                &mut tx,
+                "update_interval = $1",
+                upd_intl as i32,
+                &feed_ids,
+                uid,
+            )
+            .await;
         }
         if extra.contains_key("purge_interval") {
-            let sql = batch_update_sql("purge_interval = $1", &feed_ids);
-            touched += run_val(&mut tx, &sql, purge_intl as i32, &feed_ids, uid).await;
+            touched += batch_update_field(
+                &mut tx,
+                "purge_interval = $1",
+                purge_intl as i32,
+                &feed_ids,
+                uid,
+            )
+            .await;
         }
         if extra.contains_key("auth_login") {
-            let sql = batch_update_sql("auth_login = $1", &feed_ids);
-            touched += run_str(&mut tx, &sql, &auth_login, &feed_ids, uid).await;
+            touched +=
+                batch_update_field(&mut tx, "auth_login = $1", &auth_login, &feed_ids, uid).await;
         }
         if extra.contains_key("auth_pass") {
-            let sql = batch_update_sql("auth_pass = $1, auth_pass_encrypted = false", &feed_ids);
-            touched += run_str(&mut tx, &sql, &auth_pass, &feed_ids, uid).await;
+            touched += batch_update_field(
+                &mut tx,
+                "auth_pass = $1, auth_pass_encrypted = false",
+                &auth_pass,
+                &feed_ids,
+                uid,
+            )
+            .await;
         }
         if extra.contains_key("private") {
-            let sql = batch_update_sql("private = $1", &feed_ids);
-            touched += run_bool(&mut tx, &sql, private, &feed_ids, uid).await;
+            touched += batch_update_field(&mut tx, "private = $1", private, &feed_ids, uid).await;
         }
         if extra.contains_key("include_in_digest") {
-            let sql = batch_update_sql("include_in_digest = $1", &feed_ids);
-            touched += run_bool(&mut tx, &sql, include_in_digest, &feed_ids, uid).await;
+            touched += batch_update_field(
+                &mut tx,
+                "include_in_digest = $1",
+                include_in_digest,
+                &feed_ids,
+                uid,
+            )
+            .await;
         }
         if extra.contains_key("always_display_enclosures") {
-            let sql = batch_update_sql("always_display_enclosures = $1", &feed_ids);
-            touched += run_bool(&mut tx, &sql, always_display_enclosures, &feed_ids, uid).await;
+            touched += batch_update_field(
+                &mut tx,
+                "always_display_enclosures = $1",
+                always_display_enclosures,
+                &feed_ids,
+                uid,
+            )
+            .await;
         }
         if extra.contains_key("mark_unread_on_update") {
-            let sql = batch_update_sql("mark_unread_on_update = $1", &feed_ids);
-            touched += run_bool(&mut tx, &sql, mark_unread_on_update, &feed_ids, uid).await;
+            touched += batch_update_field(
+                &mut tx,
+                "mark_unread_on_update = $1",
+                mark_unread_on_update,
+                &feed_ids,
+                uid,
+            )
+            .await;
         }
         if extra.contains_key("cache_images") {
-            let sql = batch_update_sql("cache_images = $1", &feed_ids);
-            touched += run_bool(&mut tx, &sql, cache_images, &feed_ids, uid).await;
+            touched +=
+                batch_update_field(&mut tx, "cache_images = $1", cache_images, &feed_ids, uid)
+                    .await;
         }
         if extra.contains_key("hide_images") {
-            let sql = batch_update_sql("hide_images = $1", &feed_ids);
-            touched += run_bool(&mut tx, &sql, hide_images, &feed_ids, uid).await;
+            touched +=
+                batch_update_field(&mut tx, "hide_images = $1", hide_images, &feed_ids, uid).await;
         }
         if enable_cats && extra.contains_key("cat_id") {
-            let sql = batch_update_sql("cat_id = $1", &feed_ids);
-            touched += run_opt(
+            touched += batch_update_field(
                 &mut tx,
-                &sql,
+                "cat_id = $1",
                 (cat_id != 0).then_some(cat_id),
                 &feed_ids,
                 uid,
@@ -2095,91 +2118,36 @@ async fn editsaveops(
             .await;
         }
         if extra.contains_key("feed_language") {
-            let sql = batch_update_sql("feed_language = $1", &feed_ids);
-            touched += run_str(&mut tx, &sql, &feed_language, &feed_ids, uid).await;
+            touched += batch_update_field(
+                &mut tx,
+                "feed_language = $1",
+                &feed_language,
+                &feed_ids,
+                uid,
+            )
+            .await;
         }
         tx.commit().await.expect("commit");
         touched
     }
 }
 
-/// `UPDATE ttrss_feeds SET <set> WHERE id IN ($2..$n+1) AND owner_uid = $(n+2)`.
-/// `<set>` uses `$1` for the value.
-fn batch_update_sql(set_expr: &str, feed_ids: &[i32]) -> String {
-    let ids = (2..=feed_ids.len() + 1)
-        .map(|i| format!("${i}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let uid_pos = feed_ids.len() + 2;
-    format!("UPDATE ttrss_feeds SET {set_expr} WHERE id IN ({ids}) AND owner_uid = ${uid_pos}")
-}
-
-async fn run_val(
+/// `UPDATE ttrss_feeds SET <set_expr> WHERE id = ANY($2) AND owner_uid = $3`.
+async fn batch_update_field<'a, T>(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    sql: &str,
-    v: i32,
+    set_expr: &str,
+    v: T,
     feed_ids: &[i32],
     uid: i32,
-) -> i64 {
-    let mut q = sqlx::query(AssertSqlSafe(sql)).bind(v);
-    for id in feed_ids {
-        q = q.bind(*id);
-    }
-    q.bind(uid)
-        .execute(&mut **tx)
-        .await
-        .map(|r| r.rows_affected() as i64)
-        .unwrap_or(0)
-}
-
-async fn run_str(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    sql: &str,
-    v: &str,
-    feed_ids: &[i32],
-    uid: i32,
-) -> i64 {
-    let mut q = sqlx::query(AssertSqlSafe(sql)).bind(v);
-    for id in feed_ids {
-        q = q.bind(*id);
-    }
-    q.bind(uid)
-        .execute(&mut **tx)
-        .await
-        .map(|r| r.rows_affected() as i64)
-        .unwrap_or(0)
-}
-
-async fn run_bool(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    sql: &str,
-    v: bool,
-    feed_ids: &[i32],
-    uid: i32,
-) -> i64 {
-    let mut q = sqlx::query(AssertSqlSafe(sql)).bind(v);
-    for id in feed_ids {
-        q = q.bind(*id);
-    }
-    q.bind(uid)
-        .execute(&mut **tx)
-        .await
-        .map(|r| r.rows_affected() as i64)
-        .unwrap_or(0)
-}
-
-async fn run_opt(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    sql: &str,
-    v: Option<i32>,
-    feed_ids: &[i32],
-    uid: i32,
-) -> i64 {
-    let mut q = sqlx::query(AssertSqlSafe(sql)).bind(v);
-    for id in feed_ids {
-        q = q.bind(*id);
-    }
-    q.bind(uid)
+) -> i64
+where
+    T: sqlx::Encode<'a, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send + 'a,
+{
+    let sql = format!("UPDATE ttrss_feeds SET {set_expr} WHERE id = ANY($2) AND owner_uid = $3");
+    sqlx::query(AssertSqlSafe(sql))
+        .bind(v)
+        .bind(feed_ids)
+        .bind(uid)
         .execute(&mut **tx)
         .await
         .map(|r| r.rows_affected() as i64)
@@ -2307,7 +2275,7 @@ pub async fn remove_feed(state: &AppState, id: i32, uid: i32, self_url: &str) {
 /// `Pref_Feeds::addCat` — add a feed category (`Feeds::_add_cat`).
 pub async fn add_cat(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> Value {
     let uid = sess.data().uid().unwrap_or(0);
-    let title = util::clean_str(extra.get("cat").and_then(|v| v.as_str()).unwrap_or(""));
+    let title = util::clean_str(extra.str_or("cat", ""));
     let pool = state.db.pool();
     // Find an existing category for this owner + parent (NULL) + title.
     let existing = sqlx::query_scalar::<_, i32>(
@@ -2335,7 +2303,7 @@ pub async fn add_cat(state: &AppState, sess: &Sess, extra: &Map<String, Value>) 
 pub async fn rename_cat(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> Value {
     let uid = sess.data().uid().unwrap_or(0);
     let id = util::clean_int(extra.get("id")) as i32;
-    let title = util::clean_str(extra.get("title").and_then(|v| v.as_str()).unwrap_or(""));
+    let title = util::clean_str(extra.str_or("title", ""));
     let pool = state.db.pool();
     if !title.is_empty() {
         let found = sqlx::query_scalar::<_, i32>(
@@ -2638,10 +2606,7 @@ async fn process_category_order(
         let mut order_id: i32 = 1;
         if let Some(Value::Array(children)) = data_map.get(&item_id) {
             for item in children {
-                let id = item
-                    .get("_reference")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("");
+                let id = item.str_or("_reference", "");
                 let bare = bare_id(id);
                 if !id.is_empty() {
                     if id.starts_with("FEED") {
@@ -2711,7 +2676,7 @@ async fn process_category_order(
 /// `Pref_Feeds::savefeedorder` — persist the dojo feed-tree order (`payload`).
 pub async fn savefeedorder(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> Value {
     let uid = sess.data().uid().unwrap_or(0);
-    let payload = extra.get("payload").and_then(|v| v.as_str()).unwrap_or("");
+    let payload = extra.str_or("payload", "");
     let data: Value = serde_json::from_str(payload).unwrap_or(Value::Null);
     // `$data['items']` — already an array, or a JSON-encoded string to decode.
     let items: Value = match &data {
@@ -2729,7 +2694,7 @@ pub async fn savefeedorder(state: &AppState, sess: &Sess, extra: &Map<String, Va
         let mut data_map: Map<String, Value> = Map::new();
         let mut root_item = String::new();
         for item in items_list {
-            let id = item.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            let id = item.str_or("id", "");
             if let Some(items_field) = item.get("items").filter(|v| v.is_array() || v.is_object()) {
                 let val = if items_field.get("_reference").is_some() {
                     json!([items_field])
@@ -2925,12 +2890,13 @@ pub async fn select_feeds_cats(
             .push((*id, title.clone()));
     }
     let mut ret = String::new();
-    ret.push_str(&format!(
+    let _ = write!(
+        ret,
         "<select name=\"{}\"\n                        id=\"\"\n                        default=\"{}\"\n                        dojoType=\"fox.form.Select\" {}>",
         util::htmlspecialchars(name),
         default_id.map(|d| d.to_string()).unwrap_or_default(),
         attributes
-    ));
+    );
     let mut found = 0usize;
     // Pre-order DFS with an explicit stack; children are pushed in reverse so the
     // first child is emitted first.
@@ -2955,10 +2921,11 @@ pub async fn select_feeds_cats(
                 indented.insert(0, '\u{2003}');
             }
             if !title.is_empty() {
-                ret.push_str(&format!(
+                let _ = write!(
+                    ret,
                     "<option {is_selected} value='{id}'>{}</option>",
                     util::htmlspecialchars(&indented)
-                ));
+                );
             }
             if let Some(children) = by_parent.get(&Some(id)) {
                 for (cid, _) in children.iter().rev() {
@@ -2968,10 +2935,11 @@ pub async fn select_feeds_cats(
         }
     }
     if found > 0 {
-        ret.push_str(&format!(
+        let _ = write!(
+            ret,
             "<option disabled=\"1\">{}</option>",
             "\u{2015}".repeat(15)
-        ));
+        );
     }
     // PHP `$default_id == 0`: `null == 0` is true, so a null default (the
     // `editfeeds` batch form) also selects `Uncategorized`.
@@ -2980,10 +2948,11 @@ pub async fn select_feeds_cats(
     } else {
         ""
     };
-    ret.push_str(&format!(
+    let _ = write!(
+        ret,
         "<option {is_selected} value=\"0\">{unc}</option>",
         unc = __("Uncategorized"),
-    ));
+    );
     ret.push_str("</select>");
     ret
 }
@@ -3199,8 +3168,7 @@ pub async fn editfeeds(state: &AppState, sess: &Sess, extra: &Map<String, Value>
     let pool = state.db.pool();
 
     let feed_ids = extra
-        .get("ids")
-        .and_then(Value::as_str)
+        .opt_str("ids")
         .map(util::clean_str)
         .unwrap_or_default();
 
@@ -3452,8 +3420,7 @@ fn update_intervals_with_default(default_interval: i64) -> Map<String, Value> {
 
 /// The minijinja environment holding `editfeeds` (parsed once).
 fn editfeeds_env() -> &'static Environment<'static> {
-    static ENV: std::sync::OnceLock<Environment<'static>> = std::sync::OnceLock::new();
-    ENV.get_or_init(|| {
+    static ENV: std::sync::LazyLock<Environment<'static>> = std::sync::LazyLock::new(|| {
         let mut env = Environment::new();
         env.add_template(
             "editfeeds",
@@ -3461,7 +3428,8 @@ fn editfeeds_env() -> &'static Environment<'static> {
         )
         .expect("valid editfeeds template");
         env
-    })
+    });
+    &ENV
 }
 
 #[cfg(test)]

@@ -207,11 +207,8 @@ const VOID_ELEMENTS: &[&str] = &[
 
 /// Leading-`auto` strip for the `sizes` attribute (PHP `preg_replace`,
 /// case-insensitive): `^\s*auto\s*(,|$)`.
-static SIZES_AUTO_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-
-fn sizes_auto_re() -> &'static Regex {
-    SIZES_AUTO_RE.get_or_init(|| Regex::new(r"(?i)^\s*auto\s*(,|$)").unwrap())
-}
+static SIZES_AUTO_RE: std::sync::LazyLock<Regex> =
+    std::sync::LazyLock::new(|| Regex::new(r"(?i)^\s*auto\s*(,|$)").unwrap());
 
 /// The allowed-elements set (lowercased), optionally including `iframe`.
 fn allowed_elements(has_sandbox: bool) -> BTreeSet<String> {
@@ -377,23 +374,36 @@ pub fn apply_libxml_implicit_p(tree: &mut Tree<Node>, body_id: NodeId) {
 /// The sanitized fragment HTML — the sync **core** (M7.6): parse, rewrite
 /// links/images, sandbox + wrap iframes, strip disallowed elements/attributes,
 /// highlight words. `admitted` is the M7.11 `HOOK_IFRAME_WHITELISTED` host set —
+/// Options for [`sanitize_core`].
+#[derive(Default)]
+pub(crate) struct SanitizeOpts<'a> {
+    pub force_remove_images: bool,
+    pub strip_images: bool,
+    pub has_sandbox: bool,
+    pub bw_limit: bool,
+    pub site_url: Option<&'a str>,
+    pub highlight_words: Option<&'a [String]>,
+    pub admitted: Option<&'a BTreeSet<String>>,
+    pub article_url: Option<&'a str>,
+}
+
+/// Core sanitizer pass. `admitted` is the `HOOK_IFRAME_WHITELISTED` host set:
 /// an iframe whose src host is in it keeps the loose PHP sandbox value, the rest
 /// get the restrictive one. Production read paths call [`sanitize`] (which
 /// computes the set by firing the hook, runs this core, then the `HOOK_SANITIZE`
 /// stage); the parity/unit tests drive this core directly (no runtime) with
 /// `admitted: None`.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn sanitize_core(
-    input: &str,
-    force_remove_images: bool,
-    strip_images: bool,
-    has_sandbox: bool,
-    bw_limit: bool,
-    site_url: Option<&str>,
-    highlight_words_opt: Option<&[String]>,
-    admitted: Option<&BTreeSet<String>>,
-    article_url: Option<&str>,
-) -> String {
+pub(crate) fn sanitize_core(input: &str, opts: &SanitizeOpts<'_>) -> String {
+    let SanitizeOpts {
+        force_remove_images,
+        strip_images,
+        has_sandbox,
+        bw_limit,
+        site_url,
+        highlight_words: highlight_words_opt,
+        admitted,
+        article_url,
+    } = *opts;
     let res = input.trim();
     if res.is_empty() {
         return String::new();
@@ -710,7 +720,7 @@ fn rewrite_single_element(
     // 'sizes="auto"' lays the image out at a 300x150 placeholder unless width
     // and height survive; both are stripped, so drop a leading 'auto' token.
     if let Some(sizes) = sizes {
-        let stripped = sizes_auto_re().replace(&sizes, "");
+        let stripped = SIZES_AUTO_RE.replace(&sizes, "");
         let trimmed = crate::util::php_trim(&stripped);
         if trimmed.is_empty() {
             remove_attr(tree, node_id, "sizes");
@@ -927,14 +937,16 @@ pub async fn sanitize(
     }
     let mut out = sanitize_core(
         input,
-        force_remove_images,
-        strip_images,
-        has_sandbox,
-        bw_limit,
-        site_url,
-        highlight_words_opt,
-        Some(&admitted),
-        article_url,
+        &SanitizeOpts {
+            force_remove_images,
+            strip_images,
+            has_sandbox,
+            bw_limit,
+            site_url,
+            highlight_words: highlight_words_opt,
+            admitted: Some(&admitted),
+            article_url,
+        },
     );
     if let Some(plugins) = plugins {
         let order = plugins.hook_order(HOOK_SANITIZE);
@@ -1635,7 +1647,13 @@ mod tests {
     use super::*;
 
     fn san(html: &str) -> String {
-        sanitize_core(html, false, false, true, false, None, None, None, None)
+        sanitize_core(
+            html,
+            &SanitizeOpts {
+                has_sandbox: true,
+                ..Default::default()
+            },
+        )
     }
 
     #[test]

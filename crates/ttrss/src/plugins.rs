@@ -124,8 +124,7 @@ pub async fn get_plugins_list(state: &AppState, sess: &Sess) -> Value {
 /// are dropped, and the rest is comma-joined into the `_ENABLED_PLUGINS` pref.
 pub async fn set_plugins(state: &AppState, sess: &Sess, extra: &Map<String, Value>) {
     let data = sess.data();
-    let uid = data.uid().unwrap_or(0);
-    let profile: Option<i32> = data.profile().map(|p| p as i32);
+    let (uid, profile) = data.uid_profile();
 
     // `$_REQUEST['plugins']` is an array (see `rpc_form_from_urlencoded`, which
     // turns `name[]` fields into the bare key as an array); tolerate a lone

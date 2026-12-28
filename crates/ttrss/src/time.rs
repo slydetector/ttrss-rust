@@ -94,8 +94,7 @@ impl TzCtx {
         state: &crate::AppState,
         data: &crate::core::session::Session,
     ) -> Self {
-        let uid = data.uid().unwrap_or(0);
-        let profile = data.profile().map(|p| p as i32);
+        let (uid, profile) = data.uid_profile();
         let rows = crate::prefs::load_rows(&state.db, uid, profile).await;
         Self::from_prefs(&rows, profile, data.get_int("clientTzOffset").unwrap_or(0))
     }

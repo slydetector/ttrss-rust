@@ -12,6 +12,7 @@
 //! directly (the owner's label *definitions*); `Labels::label_to_feed_id` is the
 //! port's [`crate::labels::label_to_feed_id`].
 
+use crate::util::ParamExt;
 use async_trait::async_trait;
 use regex::Regex;
 use serde_json::{Value, json};
@@ -70,8 +71,8 @@ impl Plugin for AutoAssignLabels {
                     .join(",")
             })
             .unwrap_or_default();
-        let content = article.get("content").and_then(Value::as_str).unwrap_or("");
-        let title = article.get("title").and_then(Value::as_str).unwrap_or("");
+        let content = article.str_or("content", "");
+        let title = article.str_or("title", "");
         // The PHP's `"$tags_str " . strip_tags($article["content"]) . " " . $article["title"]`.
         let haystack = format!("{tags_str} {} {}", strip_tags(content), title);
 

@@ -324,8 +324,7 @@ async fn prefs_page(
 /// `init_plugins()`: system from `TTRSS_PLUGINS` + user from
 /// `_ENABLED_PLUGINS`). Called once per request.
 async fn resolve_active_plugins(state: &AppState, data: &core_session::Session) -> Vec<String> {
-    let uid = data.uid().unwrap_or(0);
-    let profile = data.profile().map(|p| p as i32);
+    let (uid, profile) = data.uid_profile();
     let system: Vec<String> = state
         .config
         .plugins
@@ -473,8 +472,7 @@ async fn theme_css_link(state: &AppState, data: &core_session::Session) -> Strin
     if data.safe_mode() {
         return String::new();
     }
-    let uid = data.uid().unwrap_or(0);
-    let profile = data.profile().map(|p| p as i32);
+    let (uid, profile) = data.uid_profile();
     let rows = crate::prefs::load_rows_cached(&state.prefs_cache, &state.db, uid, profile).await;
     let pref = crate::prefs::resolve("USER_CSS_THEME", &rows, profile);
     let theme = pref.as_str();
@@ -491,8 +489,7 @@ async fn theme_css_link(state: &AppState, data: &core_session::Session) -> Strin
 /// `theme_css_link`, it has no safe-mode guard: PHP prints it whenever the
 /// `USER_STYLESHEET` pref is non-empty.
 async fn user_css_style(state: &AppState, data: &core_session::Session) -> String {
-    let uid = data.uid().unwrap_or(0);
-    let profile = data.profile().map(|p| p as i32);
+    let (uid, profile) = data.uid_profile();
     let rows = crate::prefs::load_rows_cached(&state.prefs_cache, &state.db, uid, profile).await;
     let value = crate::prefs::resolve(crate::prefs::USER_STYLESHEET, &rows, profile)
         .as_str()

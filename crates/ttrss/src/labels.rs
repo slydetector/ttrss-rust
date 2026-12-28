@@ -34,25 +34,25 @@ pub async fn index(state: &AppState, sess: &Sess, _extra: &Map<String, Value>) -
         "prefLabels",
     )
     .await;
-    let mut ctx = Map::new();
-    ctx.insert("pref_labels_tabs".into(), Value::String(pref_labels_tabs));
-    ctx.insert("t_select".into(), Value::String(__("Select")));
-    ctx.insert("t_all".into(), Value::String(__("All")));
-    ctx.insert("t_none".into(), Value::String(__("None")));
-    ctx.insert("t_remove".into(), Value::String(__("Remove")));
-    ctx.insert("t_create_label".into(), Value::String(__("Create label")));
-    ctx.insert("t_clear_colors".into(), Value::String(__("Clear colors")));
+    let ctx = json!({
+        "pref_labels_tabs": pref_labels_tabs,
+        "t_select": __("Select"),
+        "t_all": __("All"),
+        "t_none": __("None"),
+        "t_remove": __("Remove"),
+        "t_create_label": __("Create label"),
+        "t_clear_colors": __("Clear colors"),
+    });
     labels_index_env()
         .get_template("labels_index")
         .expect("labels_index template")
-        .render(crate::render::mj_value(serde_json::Value::Object(ctx)))
+        .render(crate::render::mj_value(ctx))
         .expect("labels_index template render")
 }
 
 /// The minijinja environment holding `labels_index` (parsed once).
 fn labels_index_env() -> &'static Environment<'static> {
-    static ENV: std::sync::OnceLock<Environment<'static>> = std::sync::OnceLock::new();
-    ENV.get_or_init(|| {
+    static ENV: std::sync::LazyLock<Environment<'static>> = std::sync::LazyLock::new(|| {
         let mut env = Environment::new();
         env.add_template(
             "labels_index",
@@ -60,7 +60,8 @@ fn labels_index_env() -> &'static Environment<'static> {
         )
         .expect("valid labels_index template");
         env
-    })
+    });
+    &ENV
 }
 /// `LABEL_BASE_INDEX` (functions.php) — the base of the label id space.
 pub const LABEL_BASE_INDEX: i32 = -1024;

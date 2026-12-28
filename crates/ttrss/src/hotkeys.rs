@@ -6,6 +6,7 @@
 use crate::i18n::__;
 use crate::util::htmlspecialchars as html_escape;
 use serde_json::{Map, Value};
+use std::fmt::Write as _;
 
 /// `RPC::get_hotkeys_map()` entries — `sequence => action` in PHP declaration
 /// order (drives both the init-params `hotkeys` map and the help-dialog list).
@@ -311,28 +312,27 @@ pub async fn hotkey_help(host: &mut crate::pluginhost::host::HostCtx) -> String 
     let mut out = String::new();
     out.push_str("<ul class='panel panel-scrollable hotkeys-help' style='height : 300px'>");
     for (section, actions) in info_val.as_object().unwrap().iter() {
-        out.push_str(&format!(
-            "\n<li><h3>{}</h3></li>",
-            html_escape(&__(section))
-        ));
+        let _ = write!(out, "\n<li><h3>{}</h3></li>", html_escape(&__(section)));
         if let Some(actions) = actions.as_object() {
             for (action, desc) in actions {
                 if let Some((_, seqs)) = omap.iter().find(|e| e.0 == action) {
                     for seq in seqs {
-                        out.push_str(&format!(
+                        let _ = write!(
+                            out,
                             "\n<li>\n<div class='hk'><code>{}</code></div>\n<div class='desc'>{}</div>\n</li>",
                             html_escape(seq),
                             html_escape(desc.as_str().unwrap_or(""))
-                        ));
+                        );
                     }
                 }
             }
         }
     }
     let close = __("Close this window");
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "\n</ul>\n<footer class='text-center'>\n<button dojoType=\"dijit.form.Button\" class=\"alt-primary\" type=\"submit\">{close}</button></footer>"
-    ));
+    );
     out
 }
 

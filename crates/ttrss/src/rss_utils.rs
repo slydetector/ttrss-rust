@@ -14,6 +14,7 @@
 //! that arrived *without* a transport-level decode (e.g. no `Content-Encoding`
 //! header): detect it by magic bytes, then decompress.
 
+use crate::util::ParamExt;
 use std::io::Read;
 use std::sync::Arc;
 
@@ -115,14 +116,13 @@ pub fn calculate_article_hash(hashed_fields: &[(String, String)]) -> String {
 /// PHP `RSSUtils::decode_srcset($srcset)` — parse an HTML `srcset` attribute
 /// into `{url, size}` items (size is a `w`/`x` descriptor or empty).
 pub fn decode_srcset(srcset: &str) -> Vec<SourceItem> {
-    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-    let re = RE.get_or_init(|| {
+    static RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| {
         Regex::new(r"^\s*(\S+)(?:\s+(\d+w|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?x))?\s*$").unwrap()
     });
     srcset
         .split(',')
         .filter_map(|tok| {
-            let caps = re.captures(tok)?;
+            let caps = RE.captures(tok)?;
             Some(SourceItem {
                 url: caps[1].to_string(),
                 size: caps
@@ -396,13 +396,11 @@ pub async fn update_basic_info(
                 )
                 .await;
             let t = result
-                .get("title")
-                .and_then(Value::as_str)
+                .opt_str("title")
                 .filter(|s| !s.is_empty())
                 .map(|t| t.to_string());
             let s = result
-                .get("site_url")
-                .and_then(Value::as_str)
+                .opt_str("site_url")
                 .filter(|s| !s.is_empty())
                 .map(|t| t.to_string());
             if t.is_some() || s.is_some() {

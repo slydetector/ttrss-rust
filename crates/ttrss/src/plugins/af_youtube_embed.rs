@@ -9,6 +9,7 @@
 //!
 //! `UrlHelper::url_to_youtube_vid` is the port's [`crate::headlines::url_to_youtube_vid`].
 
+use crate::util::ParamExt;
 use async_trait::async_trait;
 use serde_json::Value;
 
@@ -67,10 +68,7 @@ impl Plugin for AfYoutubeEmbed {
         _article_id: i32,
         _rv: &Value,
     ) -> String {
-        let url = entry
-            .get("content_url")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let url = entry.str_or("content_url", "");
         match crate::headlines::url_to_youtube_vid(url) {
             Some(vid) => embed_markup(&vid),
             None => String::new(),

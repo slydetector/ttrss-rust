@@ -10,6 +10,7 @@ use crate::core::config::VERSION;
 use crate::util::clean_str;
 use crate::with_trailing_slash;
 use regex::Regex;
+use std::fmt::Write as _;
 use std::net::ToSocketAddrs;
 
 /// `UrlHelper::EXTRA_HREF_SCHEMES`.
@@ -21,11 +22,8 @@ const EXTRA_SCHEMES_BY_CONTENT_TYPE: &[(&str, &[&str])] =
 
 /// Data-URI allowlist for `<img src>` (PHP regex on the URL *path*):
 /// `^image/(webp|gif|jpg|png|svg);base64,`.
-static DATA_URI_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-
-fn data_uri_re() -> &'static Regex {
-    DATA_URI_RE.get_or_init(|| Regex::new(r"^image/(webp|gif|jpg|png|svg);base64,").unwrap())
-}
+static DATA_URI_RE: std::sync::LazyLock<Regex> =
+    std::sync::LazyLock::new(|| Regex::new(r"^image/(webp|gif|jpg|png|svg);base64,").unwrap());
 
 /// The components `parse_url` returns (the subset `build_url`/`validate` use).
 #[derive(Clone, Debug, Default)]
@@ -637,7 +635,7 @@ pub(crate) fn rewrite_relative_for(
     }
     // Limited subset of inline base64-encoded images for <img src>.
     if scheme == "data"
-        && data_uri_re().is_match(&rel_parts.path)
+        && DATA_URI_RE.is_match(&rel_parts.path)
         && owner_element == "img"
         && owner_attribute == "src"
     {
@@ -1408,10 +1406,10 @@ fn digest_authorization(
         login, ch.realm, ch.nonce, uri, response
     );
     if let (Some(q), Some(nc), Some(cn)) = (qop, nc, cnonce) {
-        header.push_str(&format!(", qop={q}, nc={nc}, cnonce=\"{cn}\""));
+        let _ = write!(header, ", qop={q}, nc={nc}, cnonce=\"{cn}\"");
     }
     if let Some(op) = &ch.opaque {
-        header.push_str(&format!(", opaque=\"{op}\""));
+        let _ = write!(header, ", opaque=\"{op}\"");
     }
     Some(header)
 }

@@ -4,7 +4,7 @@
 //! `Config::get_self_url()` → `http://localhost/tt-rss` (not https).
 
 use super::{count, san, san_hw, san_sandbox, san_site};
-use crate::sanitizer::sanitize_core;
+use crate::sanitizer::{SanitizeOpts, sanitize_core};
 
 #[test]
 fn test_sanitize_basic_html() {
@@ -157,14 +157,11 @@ fn test_sanitize_links_to_parts_of_the_article() {
     // with the URL of the article: fragment links open the article
     let result = sanitize_core(
         html,
-        false,
-        false,
-        false,
-        false,
-        Some(site_url),
-        None,
-        None,
-        Some("https://example.com/blog/2024/post.html"),
+        &SanitizeOpts {
+            site_url: Some(site_url),
+            article_url: Some("https://example.com/blog/2024/post.html"),
+            ..Default::default()
+        },
     );
     assert!(result.contains("href=\"https://example.com/blog/2024/post.html#fn:1\""));
     assert!(result.contains("href=\"https://example.com/blog/about.html\""));
@@ -185,14 +182,11 @@ fn test_sanitize_rewrites_relative_media_and_frame_src() {
     let input = "<video src=\"/clip.mp4\"><track src=\"clip.vtt\"></video><audio src=\"./clip.mp3\"></audio><iframe src=\"player.html?id=1\"></iframe>";
     let result = sanitize_core(
         input,
-        false,
-        false,
-        true,
-        false,
-        Some("https://example.com/blog/"),
-        None,
-        None,
-        None,
+        &SanitizeOpts {
+            has_sandbox: true,
+            site_url: Some("https://example.com/blog/"),
+            ..Default::default()
+        },
     );
     assert!(
         result.contains("<video src=\"https://example.com/clip.mp4\""),
@@ -226,14 +220,11 @@ fn test_sanitize_keeps_absolute_media_and_frame_src() {
             let input = format!("<{tag} src=\"{src}\"></{tag}>");
             let result = sanitize_core(
                 &input,
-                false,
-                false,
-                true,
-                false,
-                Some("https://example.com/blog/"),
-                None,
-                None,
-                None,
+                &SanitizeOpts {
+                    has_sandbox: true,
+                    site_url: Some("https://example.com/blog/"),
+                    ..Default::default()
+                },
             );
             assert!(
                 result.contains(&format!("<{tag} src=\"{src}\"")),

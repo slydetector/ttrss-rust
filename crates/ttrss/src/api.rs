@@ -14,6 +14,8 @@
 
 use crate::core::phpser::Value as PValue;
 use crate::i18n::__;
+use crate::util::ParamExt;
+use std::fmt::Write as _;
 
 use crate::core::user;
 use axum::body::Body;
@@ -84,18 +86,14 @@ pub async fn handler(state: State<AppState>, sess: Extension<Sess>, req: Request
 
     // `$_REQUEST["sid"]` → load and adopt the addressed session (the API client
     // carries no cookie; `session_id($_REQUEST["sid"]); session_start()`).
-    if let Some(sid) = body.get("sid").and_then(Value::as_str)
+    if let Some(sid) = body.opt_str("sid")
         && !sid.is_empty()
     {
         let data = session::load(&state.db, state.config.encryption_key, sid).await;
         sess.replace(sid.to_string(), data);
     }
 
-    let op = body
-        .get("op")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_ascii_lowercase();
+    let op = body.str_or("op", "").to_ascii_lowercase();
     let seq = clean_int(body.get("seq"));
 
     // `isset($_SERVER["HTTP_SEC_FETCH_MODE"])` — browsers only.
@@ -286,8 +284,8 @@ pub(crate) async fn login(
 ) -> (i64, Value) {
     let self_url = sess.self_url();
     let pool = state.db.pool();
-    let login_name = clean_str(body.get("user").and_then(Value::as_str).unwrap_or(""));
-    let password = clean_str(body.get("password").and_then(Value::as_str).unwrap_or(""));
+    let login_name = clean_str(body.str_or("user", ""));
+    let password = clean_str(body.str_or("password", ""));
 
     // `UserHelper::find_user_by_login` (LOWER(login) = LOWER(?)).
     let row = sqlx::query(
@@ -473,7 +471,7 @@ async fn get_config(state: &AppState, uid: Option<i32>, self_url: &str) -> Value
 async fn get_unread(state: &AppState, uid: Option<i32>, body: &Map<String, Value>) -> (i64, Value) {
     let uid = uid.unwrap_or(0);
     let pool = state.db.pool();
-    let feed_id = clean_str(body.get("feed_id").and_then(Value::as_str).unwrap_or(""));
+    let feed_id = clean_str(body.str_or("feed_id", ""));
     let is_cat = param_to_bool(body.get("is_cat"));
 
     let unread = if feed_id.is_empty() {
@@ -524,9 +522,8 @@ pub(crate) async fn get_counters(
 /// `API::getPref` — `Prefs::get($pref_name, uid, profile)` wrapped as `{value}`.
 async fn get_pref(state: &AppState, sess: &Sess, body: &Map<String, Value>) -> (i64, Value) {
     let data = sess.data();
-    let uid = data.uid().unwrap_or(0);
-    let profile = data.profile().map(|p| p as i32);
-    let pref_name = clean_str(body.get("pref_name").and_then(Value::as_str).unwrap_or(""));
+    let (uid, profile) = data.uid_profile();
+    let pref_name = clean_str(body.str_or("pref_name", ""));
     let rows = prefs::load_rows(&state.db, uid, profile).await;
     let value = pref_json(&prefs::resolve(&pref_name, &rows, profile));
     (STATUS_OK, json!({ "value": value }))
@@ -696,10 +693,10 @@ async fn get_feeds(state: &AppState, uid: Option<i32>, body: &Map<String, Value>
     }
     q.push_str(" ORDER BY order_id ASC, title ASC");
     if limit > 0 {
-        q.push_str(&format!(" LIMIT {limit}"));
+        let _ = write!(q, " LIMIT {limit}");
     }
     if offset > 0 {
-        q.push_str(&format!(" OFFSET {offset}"));
+        let _ = write!(q, " OFFSET {offset}");
     }
     let mut query = sqlx::query(AssertSqlSafe(q));
     query = query.bind(uid);
@@ -938,11 +935,7 @@ pub(crate) async fn get_headlines(
     let is_cat = param_to_bool(body.get("is_cat"));
     let show_excerpt = param_to_bool(body.get("show_excerpt"));
     let show_content = param_to_bool(body.get("show_content"));
-    let view_mode = body
-        .get("view_mode")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
+    let view_mode = body.str_or("view_mode", "").to_string();
     let include_attachments = param_to_bool(body.get("include_attachments"));
     let since_id = clean_int(body.get("since_id"));
     let include_nested = param_to_bool(body.get("include_nested"));
@@ -957,25 +950,23 @@ pub(crate) async fn get_headlines(
     // `start_ts`: the frozen reference's `API::getHeadlines` never reads it
     // (unknown body params are dropped), but the internal `Feeds::_get_headlines`
     // supports it and the greader-protocol port (freshapi) needs it for `ot`.
-    let start_ts = clean_str(body.get("start_ts").and_then(Value::as_str).unwrap_or(""));
+    let start_ts = clean_str(body.str_or("start_ts", ""));
 
     // `API::getHeadlines`: `search` (threaded to `_search_to_sql`),
     // `check_first_id` (changed-result-set signal for incremental clients),
     // `force_update` (pre-read forced refresh, 120 s flood control).
     // `filter` is read by the PHP and then dropped — a dead param in the
     // frozen reference (`_api_get_headlines` never uses it), so ignored here.
-    let search = clean_str(body.get("search").and_then(Value::as_str).unwrap_or(""));
+    let search = clean_str(body.str_or("search", ""));
     let check_first_id = clean_int(body.get("check_first_id"));
     let force_update = param_to_bool(body.get("force_update"));
 
     // M7.6: the HOOK_SANITIZE / plugin context (built once per request);
     // the HOOK_HEADLINES_CUSTOM_SORT_OVERRIDE chain (below) needs it.
     let mut pctx = crate::pluginhost::dispatch::session_ctx(state, sess).await;
-    let (override_order, skip_first_id_check) = headlines::order_to_override_query(
-        &mut pctx,
-        &clean_str(body.get("order_by").and_then(Value::as_str).unwrap_or("")),
-    )
-    .await;
+    let (override_order, skip_first_id_check) =
+        headlines::order_to_override_query(&mut pctx, &clean_str(body.str_or("order_by", "")))
+            .await;
 
     let params = headlines::HeadlinesParams {
         feed: feed_id.clone(),
@@ -1505,8 +1496,7 @@ pub async fn catchup_feed(
     body: &Map<String, Value>,
 ) -> (i64, Value) {
     let data = sess.data();
-    let uid = data.uid().unwrap_or(0);
-    let profile = data.profile().map(|p| p as i32);
+    let (uid, profile) = data.uid_profile();
     let pool = state.db.pool();
     let rows = prefs::load_rows(&state.db, uid, profile).await;
     let clean_param = |k: &str| clean_str(body.get(k).and_then(|v| v.as_str()).unwrap_or(""));
@@ -1620,10 +1610,10 @@ pub async fn subscribe_to_feed(
     let access_level = sess.data().access_level().unwrap_or(0) as i32;
     let pool = state.db.pool();
 
-    let feed_url = clean_str(body.get("feed_url").and_then(|v| v.as_str()).unwrap_or(""));
+    let feed_url = clean_str(body.str_or("feed_url", ""));
     let category_id = clean_int(body.get("category_id")) as i32;
-    let login = clean_str(body.get("login").and_then(|v| v.as_str()).unwrap_or(""));
-    let password = clean_str(body.get("password").and_then(|v| v.as_str()).unwrap_or(""));
+    let login = clean_str(body.str_or("login", ""));
+    let password = clean_str(body.str_or("password", ""));
 
     // `filter_var($_REQUEST["update_interval"] ?? 0, FILTER_VALIDATE_INT)` —
     // absent = 0, a present non-int is `false`; then the value must be one
@@ -1687,7 +1677,7 @@ pub async fn update_article(
         return (STATUS_ERR, json!({ "error": E_INCORRECT_USAGE }));
     }
     let mode = clean_int(body.get("mode"));
-    let data = clean_str(body.get("data").and_then(Value::as_str).unwrap_or(""));
+    let data = clean_str(body.str_or("data", ""));
     let field_raw = clean_int(body.get("field"));
 
     // (field column, extra timestamp clause, value). `set_to` is falsy when the
@@ -1716,24 +1706,18 @@ pub async fn update_article(
     }
     let has_param = matches!(val, ArticleVal::Note | ArticleVal::Score(_));
 
-    let k = article_ids.len();
-    let qmarks: Vec<String> = (1..=k).map(|i| format!("${i}")).collect();
-    let uid_param = if has_param { k + 2 } else { k + 1 };
+    let uid_param = if has_param { 3 } else { 2 };
     let value_sql = match &val {
         ArticleVal::Lit(lit) => lit.clone(),
-        ArticleVal::Note | ArticleVal::Score(_) => format!("${}", k + 1),
+        ArticleVal::Note | ArticleVal::Score(_) => "$2".to_string(),
         ArticleVal::Falsy => unreachable!("checked above"),
     };
     let sql = format!(
         "UPDATE ttrss_user_entries SET {field} = {value_sql}{additional} \
-         WHERE ref_id IN ({}) AND owner_uid = ${uid_param}",
-        qmarks.join(", ")
+         WHERE ref_id = ANY($1) AND owner_uid = ${uid_param}"
     );
 
-    let mut q = sqlx::query(AssertSqlSafe(sql));
-    for id in &article_ids {
-        q = q.bind(*id);
-    }
+    let mut q = sqlx::query(AssertSqlSafe(sql)).bind(&article_ids);
     if let ArticleVal::Note = val {
         q = q.bind(&data);
     } else if let ArticleVal::Score(s) = val {
@@ -1832,10 +1816,10 @@ pub async fn share_to_published(
     body: &Map<String, Value>,
 ) -> (i64, Value) {
     let uid = sess.data().uid().unwrap_or(0);
-    let title = clean_str(body.get("title").and_then(Value::as_str).unwrap_or(""));
-    let url = clean_str(body.get("url").and_then(Value::as_str).unwrap_or(""));
+    let title = clean_str(body.str_or("title", ""));
+    let url = clean_str(body.str_or("url", ""));
     let sanitize = param_bool_default(body, "sanitize", true);
-    let content_raw = body.get("content").and_then(Value::as_str).unwrap_or("");
+    let content_raw = body.str_or("content", "");
     let content = if sanitize {
         clean_str(content_raw)
     } else {

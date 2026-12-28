@@ -26,9 +26,11 @@
 //! (theme-override assets) is omitted — the port has no LOCAL_OVERRIDE_*
 //! config.
 
+use crate::util::ParamExt;
 use async_trait::async_trait;
 use serde_json::{Value, json};
 use sqlx::Row;
+use std::fmt::Write as _;
 
 use crate::controls::{button_tag, format_error, format_notice, icon, submit_tag};
 use crate::i18n::__;
@@ -140,14 +142,15 @@ impl Share {
     /// section on the published prefs tab.
     async fn hook_prefs_tab_section_output(&self, host: &mut HostCtx) {
         let unshare_all = __("Unshare all articles");
-        host.output.push_str(&format!(
+        let _ = write!(
+            host.output,
             "<hr/>\n{}\n \
              <button class='alt-danger' dojoType='dijit.form.Button' \
              onclick=\"return Plugins.Share.clearKeys()\">\n    {}\n    \
              {unshare_all}</button>\n",
             format_notice("You can disable all articles shared by unique URLs here."),
             icon("delete")
-        ));
+        );
     }
 
     /// `Share::shareDialog` — the read-side dialog. Looks up the article's
@@ -159,9 +162,7 @@ impl Share {
         host: &mut HostCtx,
         params: &Value,
     ) -> Result<String, PluginError> {
-        let id = crate::util::php_int_cast(&clean_str(
-            params.get("id").and_then(|v| v.as_str()).unwrap_or("0"),
-        )) as i32;
+        let id = crate::util::php_int_cast(&clean_str(params.str_or("id", "0"))) as i32;
         let owner = host.owner_uid.unwrap_or(0);
 
         let mut out = String::new();
@@ -250,7 +251,7 @@ fn footer() -> String {
 
 /// `Share::newkey` — mint a fresh uuid for the article, echo `{"link": …}`.
 async fn new_key(host: &mut HostCtx, params: &Value) -> Result<Value, PluginError> {
-    let id: i32 = clean_str(params.get("id").and_then(|v| v.as_str()).unwrap_or(""))
+    let id: i32 = clean_str(params.str_or("id", ""))
         .parse()
         .map_err(|_| PluginError::Other("invalid article id".to_string()))?;
     let owner = host.owner_uid.unwrap_or(0);
@@ -269,7 +270,7 @@ async fn new_key(host: &mut HostCtx, params: &Value) -> Result<Value, PluginErro
 
 /// `Share::unshare` — clear the article's uuid, echo "Article unshared".
 async fn unshare(host: &mut HostCtx, params: &Value) -> Result<String, PluginError> {
-    let id: i32 = clean_str(params.get("id").and_then(|v| v.as_str()).unwrap_or(""))
+    let id: i32 = clean_str(params.str_or("id", ""))
         .parse()
         .map_err(|_| PluginError::Other("invalid article id".to_string()))?;
     let owner = host.owner_uid.unwrap_or(0);
@@ -300,7 +301,7 @@ async fn clear_article_keys(host: &mut HostCtx) -> Result<String, PluginError> {
 /// `Share::get` — the no-account public route: serve one article by key (or a
 /// 404).
 async fn get(host: &mut HostCtx, params: &Value) -> Result<MethodOutput, PluginError> {
-    let uuid = clean_str(params.get("key").and_then(|v| v.as_str()).unwrap_or(""));
+    let uuid = clean_str(params.str_or("key", ""));
     if !uuid.is_empty() {
         let row: Option<(i32, i32)> =
             sqlx::query_as("SELECT ref_id, owner_uid FROM ttrss_user_entries WHERE uuid = $1")
@@ -391,21 +392,15 @@ async fn format_article(
     // wraps the content in a toggle). The article map is the row the PHP
     // `$line` carries for this route: the selected fields + `tags`.
     let tags = crate::article::get_tags(host.pool(), owner_uid, id, Some(owner_uid), None).await;
-    let mut article = serde_json::Map::new();
-    article.insert("id".into(), serde_json::json!(id));
-    article.insert("title".into(), serde_json::json!(title.clone()));
-    article.insert("link".into(), serde_json::json!(link.clone()));
-    article.insert("lang".into(), serde_json::json!(lang.clone()));
-    article.insert("site_url".into(), serde_json::json!(site_url.clone()));
-    article.insert(
-        "content".into(),
-        serde_json::Value::String(sanitized.clone()),
-    );
-    article.insert(
-        "tags".into(),
-        serde_json::Value::Array(tags.into_iter().map(serde_json::Value::String).collect()),
-    );
-    let mut article_val = serde_json::Value::Object(article);
+    let mut article_val = serde_json::json!({
+        "id": id,
+        "title": title,
+        "link": link,
+        "lang": lang,
+        "site_url": site_url,
+        "content": sanitized,
+        "tags": tags,
+    });
     host.chain_hooks_callback(
         crate::pluginhost::HOOK_RENDER_ARTICLE,
         &mut article_val,
@@ -424,11 +419,7 @@ async fn format_article(
     // (share/init.php:161) — cached media URLs rewrite to the local
     // `op=cached` serve path.
     let content_out = {
-        let raw = article_val
-            .get("content")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let raw = article_val.str_or("content", "").to_string();
         let rewritten =
             crate::diskcache::rewrite_urls(&raw, &host.cache_dir.join("images"), &host.self_url);
         if let Some(slot) = article_val.get_mut("content") {

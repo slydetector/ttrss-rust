@@ -39,10 +39,12 @@
 // lint's alternative (passing `log` directly) would move it (E0382).
 #![allow(clippy::needless_option_as_deref)]
 
+use crate::util::ParamExt;
 use anyhow::{Context, Result, bail};
 use chrono::{NaiveDateTime, Utc};
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, PgPool, Row};
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use crate::core::config::Config;
@@ -1440,36 +1442,12 @@ async fn upsert_article(
                 .hook_enclosure_imported(ctx, &mut enc_val, feed.id)
                 .await;
         }
-        enc.link = enc_val
-            .get("link")
-            .and_then(Value::as_str)
-            .unwrap_or(&enc.link)
-            .to_string();
-        enc.enc_type = enc_val
-            .get("type")
-            .and_then(Value::as_str)
-            .unwrap_or(&enc.enc_type)
-            .to_string();
-        enc.length = enc_val
-            .get("length")
-            .and_then(Value::as_str)
-            .unwrap_or(&enc.length)
-            .to_string();
-        enc.title = enc_val
-            .get("title")
-            .and_then(Value::as_str)
-            .unwrap_or(&enc.title)
-            .to_string();
-        enc.height = enc_val
-            .get("height")
-            .and_then(Value::as_str)
-            .unwrap_or(&enc.height)
-            .to_string();
-        enc.width = enc_val
-            .get("width")
-            .and_then(Value::as_str)
-            .unwrap_or(&enc.width)
-            .to_string();
+        enc.link = enc_val.opt_str("link").unwrap_or(&enc.link).to_string();
+        enc.enc_type = enc_val.opt_str("type").unwrap_or(&enc.enc_type).to_string();
+        enc.length = enc_val.opt_str("length").unwrap_or(&enc.length).to_string();
+        enc.title = enc_val.opt_str("title").unwrap_or(&enc.title).to_string();
+        enc.height = enc_val.opt_str("height").unwrap_or(&enc.height).to_string();
+        enc.width = enc_val.opt_str("width").unwrap_or(&enc.width).to_string();
         match crate::urlhelper::rewrite_relative_for(site_url, &enc.link, "", "", &enc.enc_type) {
             Some(url) => enc.link = url,
             None => {
@@ -1636,30 +1614,20 @@ async fn upsert_article(
             .plugin(idx)
             .hook_article_filter(ctx, &mut article)
             .await;
-        entry_plugin_data.push_str(&format!("{cls},"));
+        let _ = write!(entry_plugin_data, "{cls},");
     }
     // Re-read the (possibly-rewritten) fields; these shadow the raw locals for the rest
     // of the function (base-record insert/update, the user-filter eval, tag storage).
-    let entry_title = article
-        .get("title")
-        .and_then(Value::as_str)
-        .unwrap_or(&entry_title)
-        .to_string();
+    let entry_title = article.opt_str("title").unwrap_or(&entry_title).to_string();
     let entry_content = article
-        .get("content")
-        .and_then(Value::as_str)
+        .opt_str("content")
         .unwrap_or(&entry_content)
         .to_string();
     let entry_author = article
-        .get("author")
-        .and_then(Value::as_str)
+        .opt_str("author")
         .unwrap_or(&entry_author)
         .to_string();
-    let entry_link = article
-        .get("link")
-        .and_then(Value::as_str)
-        .unwrap_or(&entry_link)
-        .to_string();
+    let entry_link = article.opt_str("link").unwrap_or(&entry_link).to_string();
     let existing_tags: Vec<String> = article
         .get("tags")
         .and_then(Value::as_array)
@@ -2336,16 +2304,11 @@ pub async fn claim_feeds(pool: &PgPool, feeds: &[DueFeed]) {
     if feeds.is_empty() {
         return;
     }
-    let qmarks: Vec<String> = (0..feeds.len()).map(|i| format!("${}", i + 1)).collect();
-    let sql = format!(
-        "UPDATE ttrss_feeds SET last_update_started = NOW() WHERE id IN ({})",
-        qmarks.join(", ")
-    );
-    let mut q = sqlx::query(AssertSqlSafe(sql));
-    for feed in feeds {
-        q = q.bind(feed.id);
-    }
-    let _ = q.execute(pool).await;
+    let ids: Vec<i32> = feeds.iter().map(|f| f.id).collect();
+    let _ = sqlx::query("UPDATE ttrss_feeds SET last_update_started = NOW() WHERE id = ANY($1)")
+        .bind(&ids)
+        .execute(pool)
+        .await;
 }
 
 /// The global daemon host ctx — the PHP's `PluginHost::getInstance()` in the

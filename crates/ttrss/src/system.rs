@@ -3,6 +3,7 @@
 use serde_json::{Map, Value, json};
 use sqlx::AssertSqlSafe;
 use sqlx::Row;
+use std::fmt::Write as _;
 
 use crate::i18n::{__, t_sprintf};
 use crate::session::Sess;
@@ -30,7 +31,8 @@ pub async fn getscheduledtasks(state: &AppState, sess: &Sess) -> String {
     .unwrap_or_default();
 
     let mut out = String::new();
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "<table width='100%' class='event-log'>\n<tr>\n\
          <th>{}</th>\n<th>{}</th>\n<th>{}</th>\n\
          <th>{}</th>\n<th>{}</th>\n</tr>\n",
@@ -39,7 +41,7 @@ pub async fn getscheduledtasks(state: &AppState, sess: &Sess) -> String {
         __("Last executed"),
         __("Duration (seconds)"),
         __("Return code"),
-    ));
+    );
     for r in &rows {
         let task_name: String = r.get(0);
         let cron: String = r.get(1);
@@ -51,14 +53,15 @@ pub async fn getscheduledtasks(state: &AppState, sess: &Sess) -> String {
         } else {
             "text-error"
         };
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "<tr>\n<td class=\"{row_style}\">{}</td>\n<td>{}</td>\n<td>{}</td>\n<td>{}</td>\n<td>{}</td>\n</tr>\n",
             htmlspecialchars(&task_name),
             htmlspecialchars(&cron),
             make_local_datetime(Some(&last_run), false, &tz),
             last_duration,
             last_rc,
-        ));
+        );
     }
     out.push_str("</table>");
     out
@@ -171,7 +174,8 @@ async fn log_viewer(state: &AppState, sess: &Sess, page: i64, severity: i64) -> 
     let mut out = String::new();
     out.push_str("<div dojoType='dijit.layout.BorderContainer' gutters='false'>\n");
     out.push_str("\t\t<div region='top' dojoType='fox.Toolbar'>\n");
-    out.push_str(&format!(
+    let _ = write!(
+        out,
         "\t\t\t<button dojoType='dijit.form.Button' onclick='Helpers.EventLog.refresh()'>{refresh}</button>\n\
          \t\t\t<button dojoType='dijit.form.Button' {prev_disabled} onclick='Helpers.EventLog.prevPage()'>{prev}</button>\n\
          \t\t\t<button dojoType='dijit.form.Button' disabled>{page_label}</button>\n\
@@ -187,8 +191,9 @@ async fn log_viewer(state: &AppState, sess: &Sess, page: i64, severity: i64) -> 
         next = __("&gt;&gt;"),
         clear = __("Clear"),
         severity_label = __("Severity:"),
-    ));
-    out.push_str(&format!(
+    );
+    let _ = write!(
+        out,
         "\t\t<div style=\"padding : 0px\" dojoType=\"dijit.layout.ContentPane\" region=\"center\">\n\
          \t\t\t<table width='100%' class='event-log'>\n\
          \t\t\t\t<tr>\n\
@@ -203,7 +208,7 @@ async fn log_viewer(state: &AppState, sess: &Sess, page: i64, severity: i64) -> 
         __("Message"),
         __("User"),
         __("Date"),
-    ));
+    );
     for r in &rows {
         let errno: i32 = r.get(0);
         let errstr: String = r.get(1);
@@ -217,7 +222,8 @@ async fn log_viewer(state: &AppState, sess: &Sess, page: i64, severity: i64) -> 
             htmlspecialchars(&errstr),
             htmlspecialchars(&context)
         );
-        out.push_str(&format!(
+        let _ = write!(
+            out,
             "\t\t\t\t<tr>\n\
              \t\t\t\t\t<td class='errno'>{name} ({errno})</td>\n\
              \t\t\t\t\t<td class='filename'>{filename}:{lineno}</td>\n\
@@ -229,7 +235,7 @@ async fn log_viewer(state: &AppState, sess: &Sess, page: i64, severity: i64) -> 
             filename = htmlspecialchars(&filename),
             login = htmlspecialchars(&login.unwrap_or_default()),
             date = make_local_datetime(Some(&created_at), false, &tz),
-        ));
+        );
     }
     out.push_str(
         "\t\t\t</table>\n\
@@ -263,18 +269,20 @@ pub async fn index(state: &AppState, sess: &Sess, extra: &Map<String, Value>) ->
     out.push_str("<div dojoType='dijit.layout.AccordionContainer' region='center'>\n");
 
     // Event log pane (assumes SQL logging — the port's default).
-    out.push_str(&format!(
-        "<div dojoType='dijit.layout.AccordionPane' style='padding : 0' title='<i class=\"material-icons\">report</i> {}'>\n",
+    let _ = writeln!(
+        out,
+        "<div dojoType='dijit.layout.AccordionPane' style='padding : 0' title='<i class=\"material-icons\">report</i> {}'>",
         __("Event log"),
-    ));
+    );
     out.push_str(&log_html);
     out.push_str("</div>\n");
 
     // Email configuration pane (the mailer is a no-op — see send_test_email).
-    out.push_str(&format!(
-        "<div dojoType='dijit.layout.AccordionPane' style='padding : 0' title='<i class=\"material-icons\">mail</i> {}'>\n",
+    let _ = writeln!(
+        out,
+        "<div dojoType='dijit.layout.AccordionPane' style='padding : 0' title='<i class=\"material-icons\">mail</i> {}'>",
         __("Email configuration"),
-    ));
+    );
     out.push_str("\t<div dojoType=\"dijit.layout.ContentPane\">\n");
     out.push_str("\t\t<form dojoType=\"dijit.form.Form\">\n");
     // The success message is injected after the fact (the inline script's JS
@@ -304,7 +312,7 @@ pub async fn index(state: &AppState, sess: &Sess, extra: &Map<String, Value>) ->
     out.push_str(&crate::controls::hidden_tag("op", "Pref_System"));
     out.push_str(&crate::controls::hidden_tag("method", "sendTestEmail"));
     out.push_str("\t\t\t<fieldset>\n");
-    out.push_str(&format!("\t\t\t\t<label>{}</label>\n", __("To:")));
+    let _ = writeln!(out, "\t\t\t\t<label>{}</label>", __("To:"));
     out.push_str(&crate::controls::input_tag(
         "mail_address",
         &email,
@@ -322,10 +330,11 @@ pub async fn index(state: &AppState, sess: &Sess, extra: &Map<String, Value>) ->
     out.push_str("</div>\n");
 
     // Scheduled tasks pane (lazy — loads getscheduledtasks on select).
-    out.push_str(&format!(
-        "<div dojoType='dijit.layout.AccordionPane' title='<i class=\"material-icons\">alarm</i> {}'>\n",
+    let _ = writeln!(
+        out,
+        "<div dojoType='dijit.layout.AccordionPane' title='<i class=\"material-icons\">alarm</i> {}'>",
         __("Scheduled tasks"),
-    ));
+    );
     out.push_str(
         "<script type='dojo/method' event='onSelected' args='evt'>\n\
          if (this.domNode.querySelector('.loading'))\n\
@@ -336,10 +345,11 @@ pub async fn index(state: &AppState, sess: &Sess, extra: &Map<String, Value>) ->
          }, 200);\n\
          </script>\n",
     );
-    out.push_str(&format!(
-        "<span class='loading'>{}</span>\n",
+    let _ = writeln!(
+        out,
+        "<span class='loading'>{}</span>",
         __("Loading, please wait..."),
-    ));
+    );
     out.push_str("</div>\n");
 
     // Server Information pane (lazy — the port surfaces Rust/server diagnostics
@@ -362,10 +372,11 @@ pub async fn index(state: &AppState, sess: &Sess, extra: &Map<String, Value>) ->
          }, 200);\n\
          </script>\n",
     );
-    out.push_str(&format!(
-        "<span class='loading'>{}</span>\n",
+    let _ = writeln!(
+        out,
+        "<span class='loading'>{}</span>",
         __("Loading, please wait..."),
-    ));
+    );
     out.push_str("</div>\n");
 
     // M7.22 item 7 — the `Pref_System::index` plugin chain (PHP site after
@@ -424,17 +435,19 @@ pub fn get_php_info(state: &AppState) -> String {
     let mut out = String::new();
     out.push_str("<table border=\"0\" cellpadding=\"2\" cellspacing=\"0\" style=\"font-family:monospace\">\n");
     let row = |out: &mut String, key: &str, value: &str| {
-        out.push_str(&format!(
-            "<tr><td style=\"text-align:right\">{}</td><td>{}</td></tr>\n",
+        let _ = writeln!(
+            out,
+            "<tr><td style=\"text-align:right\">{}</td><td>{}</td></tr>",
             htmlspecialchars(key),
             htmlspecialchars(value)
-        ));
+        );
     };
     let head = |out: &mut String, title: &str| {
-        out.push_str(&format!(
-            "<tr><th colspan=\"2\" style=\"background:#e8e8e8\">{}</th></tr>\n",
+        let _ = writeln!(
+            out,
+            "<tr><th colspan=\"2\" style=\"background:#e8e8e8\">{}</th></tr>",
             htmlspecialchars(title)
-        ));
+        );
     };
 
     head(&mut out, "Server");

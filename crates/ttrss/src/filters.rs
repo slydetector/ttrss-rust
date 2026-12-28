@@ -1,11 +1,13 @@
 //! `Pref_Filters` backend read handlers (the filters UI in
 //! `backend.php?op=Pref_Filters`).
 
+use crate::util::ParamExt;
 use minijinja::Environment;
 use serde_json::{Map, Value, json};
 use sqlx::AssertSqlSafe;
 use sqlx::Row;
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use crate::AppState;
 use crate::i18n::{__, t_nsprintf, t_sprintf};
@@ -114,11 +116,7 @@ async fn get_rule_name(
         String::new()
     };
     if html_format {
-        let reg_exp = rule
-            .get("reg_exp")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let reg_exp = rule.str_or("reg_exp", "").to_string();
         let inner = t_sprintf(
             "%s on %s in %s %s",
             &[
@@ -136,7 +134,7 @@ async fn get_rule_name(
             if inverse { "inverse" } else { "" }
         )
     } else {
-        let reg_exp = rule.get("reg_exp").and_then(Value::as_str).unwrap_or("");
+        let reg_exp = rule.str_or("reg_exp", "");
         t_sprintf(
             "%s on %s in %s %s",
             &[reg_exp, &filter_type_desc, &feed, &inverse_text],
@@ -256,7 +254,8 @@ async fn rules_list(pool: &sqlx::PgPool, filter_id: i32, uid: i32) -> String {
 
         let inverse_class = if inverse { "inverse" } else { "" };
         let desc = filter_type_description(filter_type).unwrap_or_default();
-        rv.push_str(&format!(
+        let _ = write!(
+            rv,
             "<li class='{inverse_class}'>{}</li>",
             t_sprintf(
                 "%s on %s in %s %s",
@@ -271,7 +270,7 @@ async fn rules_list(pool: &sqlx::PgPool, filter_id: i32, uid: i32) -> String {
                     },
                 ]
             )
-        ));
+        );
     }
     rv
 }
@@ -518,18 +517,12 @@ pub async fn edit(state: &AppState, sess: &Sess, extra: &Map<String, Value>) -> 
         for a in &action_rows {
             let action_id: i32 = a.get::<i32, _>(0);
             let action_param: String = a.get::<String, _>(1);
-            let mut action = Map::new();
-            action.insert("action_id".into(), Value::from(action_id));
-            action.insert("action_param".into(), Value::String(action_param.clone()));
-            action.insert(
-                "action_param_label".into(),
-                Value::String(action_param.clone()),
-            );
-            action.insert(
-                "name".into(),
-                Value::String(action_name(action_id, &action_param)),
-            );
-            actions.push(Value::Object(action));
+            actions.push(json!({
+                "action_id": action_id,
+                "action_param": action_param,
+                "action_param_label": action_param,
+                "name": action_name(action_id, &action_param),
+            }));
         }
     }
 
@@ -589,11 +582,7 @@ pub async fn print_action_name(
     match val.as_object() {
         Some(action) => {
             let action_id: i32 = util::clean_int(action.get("action_id")) as i32;
-            let action_param = action
-                .get("action_param")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string();
+            let action_param = action.str_or("action_param", "").to_string();
             action_name(action_id, &action_param)
         }
         None => "invalid action JSON".to_string(),
@@ -621,24 +610,23 @@ async fn feed_multi_select(
     let mut rv = String::new();
 
     // Open the `<select>` (top level only — the recursive calls nest inside it).
-    rv.push_str(&format!(
-        "<select multiple={tab}rue\" id=\"{}\" name=\"{}\" {}>",
-        id,
-        id,
-        attributes,
-        tab = '\t'
-    ));
+    let _ = write!(
+        rv,
+        "<select multiple=\true\" id=\"{}\" name=\"{}\" {}>",
+        id, id, attributes
+    );
     if include_all_feeds {
         let sel = if default_ids.contains(&"0".to_string()) {
             "selected=\"1\""
         } else {
             ""
         };
-        rv.push_str(&format!(
+        let _ = write!(
+            rv,
             "<option {} value=\"0\">{}</option>",
             sel,
             __("All feeds")
-        ));
+        );
     }
 
     if enable_cats {
@@ -722,12 +710,13 @@ async fn feed_multi_select(
                         ""
                     };
                     let indented = indent_str(&title, level);
-                    rv.push_str(&format!(
+                    let _ = write!(
+                        rv,
                         "<option {} value='CAT:{}'>{}</option>",
                         sel,
                         cid,
                         htmlspecialchars(&indented)
-                    ));
+                    );
                     stack.push(Task::EmitFeeds(cid, level + 1));
                     if let Some(children) = by_parent.get(&Some(cid)) {
                         for (child, _) in children.iter().rev() {
@@ -744,12 +733,13 @@ async fn feed_multi_select(
                                 ""
                             };
                             let indented = indent_str(ftitle, indent);
-                            rv.push_str(&format!(
+                            let _ = write!(
+                                rv,
                                 "<option {} value='{}'>{}</option>",
                                 sel,
                                 fid,
                                 htmlspecialchars(&indented)
-                            ));
+                            );
                         }
                     }
                 }
@@ -762,10 +752,7 @@ async fn feed_multi_select(
         } else {
             ""
         };
-        rv.push_str(&format!(
-            "<option {} value='CAT:0'>Uncategorized</option>",
-            sel
-        ));
+        let _ = write!(rv, "<option {} value='CAT:0'>Uncategorized</option>", sel);
         if let Some(feeds) = feeds_by_cat.get(&None) {
             for (fid, ftitle) in feeds {
                 let sel = if default_ids.contains(&fid.to_string()) {
@@ -774,12 +761,13 @@ async fn feed_multi_select(
                     ""
                 };
                 let indented = indent_str(ftitle, 1);
-                rv.push_str(&format!(
+                let _ = write!(
+                    rv,
                     "<option {} value='{}'>{}</option>",
                     sel,
                     fid,
                     htmlspecialchars(&indented)
-                ));
+                );
             }
         }
     } else {
@@ -796,12 +784,13 @@ async fn feed_multi_select(
             } else {
                 ""
             };
-            rv.push_str(&format!(
+            let _ = write!(
+                rv,
                 "<option {} value='{}'>{}</option>",
                 sel,
                 fid,
                 htmlspecialchars(&ftitle)
-            ));
+            );
         }
     }
 
@@ -820,7 +809,7 @@ pub async fn editrule(state: &AppState, sess: &Sess, extra: &Map<String, Value>)
     let pref_rows = prefs::load_rows(&state.db, uid, None).await;
     let enable_cats = prefs::resolve(prefs::ENABLE_FEED_CATS, &pref_rows, profile).as_bool();
 
-    let raw = extra.get("ids").and_then(Value::as_str).unwrap_or("");
+    let raw = extra.str_or("ids", "");
     let ids = util::clean_str(raw);
     let feed_ids: Vec<String> = ids.split(',').map(|s| s.to_string()).collect();
 
@@ -953,14 +942,16 @@ pub async fn test_filter_do(
          WHERE ue.owner_uid = {uid}"
     );
     if !scope_qparts.is_empty() {
-        sql.push_str(&format!(
+        let _ = write!(
+            sql,
             " AND ({})",
             scope_qparts.join(if match_any_rule { " OR " } else { " AND " })
-        ));
+        );
     }
-    sql.push_str(&format!(
+    let _ = write!(
+        sql,
         " ORDER BY e.date_entered DESC LIMIT {limit} OFFSET {offset}"
-    ));
+    );
 
     let rows = match sqlx::query(AssertSqlSafe(sql)).fetch_all(pool).await {
         Ok(r) => r,
@@ -1216,8 +1207,7 @@ pub async fn index(state: &AppState, sess: &Sess, extra: &Map<String, Value>) ->
 
 /// The minijinja environment holding `filters_index` (parsed once).
 fn filters_index_env() -> &'static Environment<'static> {
-    static ENV: std::sync::OnceLock<Environment<'static>> = std::sync::OnceLock::new();
-    ENV.get_or_init(|| {
+    static ENV: std::sync::LazyLock<Environment<'static>> = std::sync::LazyLock::new(|| {
         let mut env = Environment::new();
         env.add_template(
             "filters_index",
@@ -1225,7 +1215,8 @@ fn filters_index_env() -> &'static Environment<'static> {
         )
         .expect("valid filters_index template");
         env
-    })
+    });
+    &ENV
 }
 
 // ---------------------------------------------------------------------------
@@ -1253,7 +1244,7 @@ pub async fn savefilterorder(
 ) -> Result<(), sqlx::Error> {
     let uid = sess.data().uid().unwrap_or(0);
     let pool = state.db.pool();
-    let Some(payload) = extra.get("payload").and_then(Value::as_str) else {
+    let Some(payload) = extra.opt_str("payload") else {
         return Ok(());
     };
     let data: Value = serde_json::from_str(payload).unwrap_or(Value::Null);
@@ -1276,7 +1267,7 @@ pub async fn savefilterorder(
     };
     let mut index = 0;
     for item in inner {
-        let ref_str = item.get("_reference").and_then(Value::as_str).unwrap_or("");
+        let ref_str = item.str_or("_reference", "");
         let filter_id = util::php_int_cast(&ref_str.replace("FILTER", "").replace(':', "")) as i32;
         if filter_id > 0 {
             sqlx::query("UPDATE ttrss_filters2 SET order_id = $1 WHERE id = $2 AND owner_uid = $3")
@@ -1376,12 +1367,7 @@ async fn save_rules_and_actions(
         if !json_truthy(rule) {
             continue;
         }
-        let reg_exp = rule
-            .get("reg_exp")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_string();
+        let reg_exp = rule.str_or("reg_exp", "").trim().to_string();
         let inverse = rule.get("inverse").is_some_and(|v| !v.is_null()); // isset($rule["inverse"])
         let filter_type = util::clean_int(rule.get("filter_type")) as i32;
         let match_on = rule
@@ -1402,16 +1388,8 @@ async fn save_rules_and_actions(
             continue;
         }
         let action_id = util::clean_int(action.get("action_id")) as i32;
-        let action_param = action
-            .get("action_param")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let action_param_label = action
-            .get("action_param_label")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
+        let action_param = action.str_or("action_param", "").to_string();
+        let action_param_label = action.str_or("action_param_label", "").to_string();
         let action_param = match action_id {
             ACTION_LABEL => action_param_label,
             ACTION_SCORE => util::php_int_cast(&action_param.replace('+', "")).to_string(),

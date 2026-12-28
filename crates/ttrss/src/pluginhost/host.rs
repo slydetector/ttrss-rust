@@ -56,6 +56,7 @@
 //!   (no first-party plugin implements it; no such trait in the port yet).
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -185,7 +186,7 @@ pub fn method_url(
         urlencode(method)
     );
     for (k, v) in params {
-        q.push_str(&format!("&{}={}", urlencode(k), urlencode(v)));
+        let _ = write!(q, "&{}={}", urlencode(k), urlencode(v));
     }
     format!("{}/backend.php?{}", self_url.trim_end_matches('/'), q)
 }
@@ -212,7 +213,7 @@ pub fn public_method_url(
         ))
     );
     for (k, v) in params {
-        q.push_str(&format!("&{}={}", urlencode(k), urlencode(v)));
+        let _ = write!(q, "&{}={}", urlencode(k), urlencode(v));
     }
     Some(format!(
         "{}/public.php?{}",
