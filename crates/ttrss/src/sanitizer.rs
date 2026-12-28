@@ -467,7 +467,11 @@ pub(crate) fn sanitize_core(
 
     let rewrite_base = site_url.unwrap_or("http://domain.invalid/");
 
-    // 1. Rewrite links/images (a[@href], img/source[src|srcset], video[poster]).
+    // 1. Relative src on media/frames would load from tt-rss instead of the
+    // site; absolute URLs are left as they are.
+    rewrite_relative_media_and_frame_src(&mut tree, body_id, rewrite_base);
+
+    // 2. Rewrite links/images (a[@href], img/source[src|srcset], video[poster]).
     rewrite_url_elements(
         &mut tree,
         body_id,
@@ -478,17 +482,17 @@ pub(crate) fn sanitize_core(
         bw_limit,
     );
 
-    // 2. iframes: sandbox.
+    // 3. iframes: sandbox.
     process_iframes(&mut tree, body_id, admitted);
 
-    // 3. Strip disallowed elements (whole subtree) + disallowed attributes.
+    // 4. Strip disallowed elements (whole subtree) + disallowed attributes.
     strip_harmful_tags(&mut tree, body_id, &allowed_elements(has_sandbox));
 
-    // 4. Wrap surviving iframes in <div class="embed-responsive">
+    // 5. Wrap surviving iframes in <div class="embed-responsive">
     // (Sanitizer.php: the second `//iframe` pass, after strip_harmful_tags).
     wrap_iframes_in_div(&mut tree, body_id);
 
-    // 5. Highlight words (if the feed has any).
+    // 6. Highlight words (if the feed has any).
     if let Some(words) = highlight_words_opt
         && !words.is_empty()
     {
@@ -503,6 +507,44 @@ pub(crate) fn sanitize_core(
         }
     }
     out
+}
+
+/// Resolve relative `src` on `audio`/`iframe`/`track`/`video` against the
+/// site base URL, leaving absolute URLs untouched.
+fn rewrite_relative_media_and_frame_src(tree: &mut Tree<Node>, root_id: NodeId, base: &str) {
+    let mut stack = vec![root_id];
+    while let Some(node_id) = stack.pop() {
+        let candidate = tree
+            .get(node_id)
+            .and_then(|n| n.value().as_element())
+            .and_then(|el| {
+                let name = lower(&el_name(el));
+                if matches!(name.as_str(), "audio" | "iframe" | "track" | "video") {
+                    el.attrs
+                        .get(&attr_name("src"))
+                        .map(|s| (name, s.to_string()))
+                } else {
+                    None
+                }
+            });
+        if let Some((name, raw_src)) = candidate {
+            let src = raw_src.trim_matches(|c: char| (c as u32) <= 0x20);
+            if !src.is_empty()
+                && let Some(parts) = parse_url(src)
+                && parts.scheme.is_none()
+                && parts.host.is_none()
+                && let Some(rewritten) = rewrite_relative(base, src, &name, "src", "")
+                && !rewritten.is_empty()
+            {
+                set_attr(tree, node_id, "src", libxml_space_encode(&rewritten));
+            }
+        }
+        if let Some(n) = tree.get(node_id) {
+            for c in n.children() {
+                stack.push(c.id());
+            }
+        }
+    }
 }
 
 /// Pass 1: rewrite `href`/`src`/`srcset`/`poster`, decorate `<a>`/`<img>`,
@@ -1952,7 +1994,7 @@ fn escape_text(s: &str, out: &mut String) {
                 '<' => out.push_str("&lt;"),
                 '>' => out.push_str("&gt;"),
                 '\0' => out.push(' '),
-                '\t' | '\n' | '\r' => out.push(c),
+                '\t' | '\n' | '\x0c' | '\r' => out.push(c),
                 _ if cp < 0x20 => {}
                 _ => out.push(c),
             }
@@ -1985,7 +2027,7 @@ fn escape_attr(s: &str, out: &mut String, escape_quote: bool) {
                 '>' => out.push_str("&gt;"),
                 '"' if escape_quote => out.push_str("&quot;"),
                 '\0' => out.push(' '),
-                '\t' | '\n' | '\r' => out.push(c),
+                '\t' | '\n' | '\x0c' | '\r' => out.push(c),
                 _ if cp < 0x20 => {}
                 _ => out.push(c),
             }

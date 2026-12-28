@@ -181,6 +181,69 @@ fn test_sanitize_rewrites_relative_image_src() {
 }
 
 #[test]
+fn test_sanitize_rewrites_relative_media_and_frame_src() {
+    let input = "<video src=\"/clip.mp4\"><track src=\"clip.vtt\"></video><audio src=\"./clip.mp3\"></audio><iframe src=\"player.html?id=1\"></iframe>";
+    let result = sanitize_core(
+        input,
+        false,
+        false,
+        true,
+        false,
+        Some("https://example.com/blog/"),
+        None,
+        None,
+        None,
+    );
+    assert!(
+        result.contains("<video src=\"https://example.com/clip.mp4\""),
+        "got: {result}"
+    );
+    assert!(
+        result.contains("<track src=\"https://example.com/blog/clip.vtt\""),
+        "got: {result}"
+    );
+    assert!(
+        result.contains("<audio src=\"https://example.com/blog/clip.mp3\""),
+        "got: {result}"
+    );
+    assert!(
+        result.contains("<iframe src=\"https://example.com/blog/player.html?id=1\""),
+        "got: {result}"
+    );
+}
+
+#[test]
+fn test_sanitize_keeps_absolute_media_and_frame_src() {
+    for src in [
+        "http://192.168.1.50:8096/clip.mp4",
+        "\x0chttp://192.168.1.50/clip.mp4",
+        "//cdn.example.org/clip.mp4",
+        "data:video/mp4;base64,AAAA",
+        "about:blank",
+        "",
+    ] {
+        for tag in ["video", "audio", "iframe"] {
+            let input = format!("<{tag} src=\"{src}\"></{tag}>");
+            let result = sanitize_core(
+                &input,
+                false,
+                false,
+                true,
+                false,
+                Some("https://example.com/blog/"),
+                None,
+                None,
+                None,
+            );
+            assert!(
+                result.contains(&format!("<{tag} src=\"{src}\"")),
+                "tag={tag} src={src:?} got: {result}"
+            );
+        }
+    }
+}
+
+#[test]
 fn test_sanitize_empty_string() {
     assert_eq!(san(""), "");
 }
