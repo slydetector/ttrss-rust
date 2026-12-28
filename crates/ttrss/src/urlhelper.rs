@@ -319,6 +319,16 @@ fn domain_to_ascii(host: &str) -> Result<String, idna::Errors> {
     idna::domain_to_ascii(host)
 }
 
+/// `UrlHelper::has_disallowed_ip($url, false)` for callers outside this module
+/// (e.g. `sanitizer.rs`) that only check IP literals and localhost names without
+/// doing DNS resolution.
+pub(crate) fn has_disallowed_ip_url(url: &str) -> bool {
+    match parse_url(url) {
+        Some(tokens) => has_disallowed_ip(&tokens, false),
+        None => false,
+    }
+}
+
 /// PHP `UrlHelper::has_disallowed_ip($tokens, $validate_resolved_ip)` — true if
 /// the URL targets localhost / a loopback / link-local / reserved address.
 /// (Reached via `validate` only with a standard port, so the non-standard-port
@@ -332,7 +342,8 @@ fn has_disallowed_ip(tokens: &ParsedUrl, validate_resolved_ip: bool) -> bool {
     let port = tokens.port.as_deref();
     let is_standard_port = port.is_none() || port == Some("80") || port == Some("443");
 
-    if host.is_empty() || host == "localhost" {
+    // RFC 6761: *.localhost names are loopback; resolvers may map them locally.
+    if host.is_empty() || host == "localhost" || host.ends_with(".localhost") {
         return true;
     }
 
@@ -355,32 +366,7 @@ fn has_disallowed_ip(tokens: &ParsedUrl, validate_resolved_ip: bool) -> bool {
     }
 
     for ip in &ips {
-        let mut bin = ip_to_bytes(ip);
-        // Unwrap IPv4-mapped IPv6 (`::ffff:127.0.0.1` → `127.0.0.1`) before
-        // the range checks — the PHP canonicalizes + unwraps via
-        // `inet_pton`/`inet_ntop` for the same reason: without this, a
-        // mapped *public* IP trips the 0000::/8 "zero bytes" reserved rule.
-        if let Some(b) = &bin
-            && b.len() == 16
-            && let Ok(arr) = <[u8; 16]>::try_from(b.as_slice())
-            && let Some(v4) = std::net::Ipv6Addr::from(arr).to_ipv4_mapped()
-        {
-            bin = Some(v4.octets().to_vec());
-        }
-        // reject loopback, link-local, and reserved ranges (regardless of port)
-        if !valid_ip_no_res_range(&bin) {
-            return true;
-        }
-        // IPv6 ULA (fc00::/7) on a non-standard port
-        if !is_standard_port
-            && bin
-                .as_ref()
-                .is_some_and(|b| b.len() == 16 && b[0] & 0xfe == 0xfc)
-        {
-            return true;
-        }
-        // reject RFC1918 / private ranges on a non-standard port
-        if !is_standard_port && !valid_ip_no_priv_range(&bin) {
+        if is_disallowed_ip_str(ip, is_standard_port) {
             return true;
         }
     }
@@ -388,30 +374,67 @@ fn has_disallowed_ip(tokens: &ParsedUrl, validate_resolved_ip: bool) -> bool {
     false
 }
 
+/// Check a single IP string against loopback / link-local / reserved ranges
+/// (any port) and RFC1918 / IPv6 ULA ranges (non-standard ports).
+fn is_disallowed_ip_str(ip: &str, is_standard_port: bool) -> bool {
+    let mut bin = ip_to_bytes(ip);
+    // Unwrap IPv4-mapped IPv6 (`::ffff:127.0.0.1` → `127.0.0.1`) before
+    // the range checks — without this, a mapped public IP trips the
+    // 0000::/8 reserved rule.
+    if let Some(b) = &bin
+        && b.len() == 16
+        && let Ok(arr) = <[u8; 16]>::try_from(b.as_slice())
+        && let Some(v4) = std::net::Ipv6Addr::from(arr).to_ipv4_mapped()
+    {
+        bin = Some(v4.octets().to_vec());
+    }
+    if !valid_ip_no_res_range(&bin) {
+        return true;
+    }
+    if !is_standard_port
+        && bin
+            .as_ref()
+            .is_some_and(|b| b.len() == 16 && b[0] & 0xfe == 0xfc)
+    {
+        return true;
+    }
+    if !is_standard_port && !valid_ip_no_priv_range(&bin) {
+        return true;
+    }
+    false
+}
+
+/// Check a parsed `IpAddr` against the disallowed ranges for `port`.
+fn is_disallowed_ip_addr(ip: std::net::IpAddr, port: u16) -> bool {
+    let is_standard_port = port == 80 || port == 443;
+    is_disallowed_ip_str(&ip.to_string(), is_standard_port)
+}
+
 /// PHP `UrlHelper::canonicalize_ipv4_literal($host)` — a dotted IPv4 literal
-/// using octal/hex/decimal octets (e.g. `0177.0.0.1`, `0x7f.0.0.1`) → a
+/// using octal/hex/decimal octets (e.g. `0177.0.0.1`, `0x7f.0.0.1`, `0x`) → a
 /// canonical dotted-quad, or `None` if it is not such a literal.
 fn canonicalize_ipv4_literal(host: &str) -> Option<String> {
     let parts: Vec<&str> = host.split('.').collect();
-    // 1 to 4 non-empty base-0 (decimal / 0x-hex / 0-octal) octets
-    if parts.len() > 4 || parts.iter().any(|p| p.is_empty() || !is_int_like(p)) {
+    if parts.is_empty() || parts.len() > 4 {
         return None;
     }
     let n = parts.len();
-    let mut val: u32 = 0;
+    let mut val: u64 = 0;
     for (i, part) in parts.iter().enumerate() {
         let is_last = i == n - 1;
-        let octet = parse_int_any_base(part)?;
-        let max = if is_last {
-            (1u32 << (8 * (5 - n))) - 1
-        } else {
-            255
-        };
-        if octet > max {
+        let octet = parse_int_any_base(part)? as u64;
+        let shift = 8 * (5 - n);
+        let max = (1u64 << shift) - 1;
+        let limit = if is_last { max } else { 255 };
+        if octet > limit {
             return None;
         }
         if is_last {
-            val = (val << (8 * (5 - n))) | octet;
+            val = if n == 1 {
+                octet
+            } else {
+                (val << shift) | octet
+            };
         } else {
             val = (val << 8) | octet;
         }
@@ -425,24 +448,23 @@ fn canonicalize_ipv4_literal(host: &str) -> Option<String> {
     ))
 }
 
-/// A non-empty string of base-0 integer characters (decimal / 0x-hex / 0-octal).
-fn is_int_like(p: &str) -> bool {
-    !p.is_empty() && p.bytes().all(|b| b.is_ascii_hexdigit() || b == b'x')
-}
-/// `intval($part, 0)`: base-0 (`0x` hex, `0` octal, otherwise decimal).
+/// Base-0 integer parser for IPv4 octets: `0x`/`0X` hex (bare `0x` is 0, as
+/// browsers read it), leading `0` octal, otherwise decimal.
 fn parse_int_any_base(part: &str) -> Option<u32> {
-    if part.is_empty() {
-        return Some(0);
+    if let Some(hex) = part.strip_prefix("0x").or_else(|| part.strip_prefix("0X")) {
+        if hex.is_empty() {
+            return Some(0);
+        }
+        return u32::from_str_radix(hex, 16).ok();
     }
-    let lower = part.to_ascii_lowercase();
-    let (digits, radix) = if let Some(s) = lower.strip_prefix("0x") {
-        (s, 16)
-    } else if lower.starts_with('0') && lower.len() > 1 {
-        (lower.as_str(), 8)
+    if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if part.starts_with('0') && part.len() > 1 {
+        u32::from_str_radix(part, 8).ok()
     } else {
-        (lower.as_str(), 10)
-    };
-    u32::from_str_radix(digits, radix).ok()
+        part.parse::<u32>().ok()
+    }
 }
 
 /// `inet_pton($ip)` — the IP's binary form (4 bytes IPv4 / 16 bytes IPv6).
@@ -789,6 +811,10 @@ pub async fn fetch(opts: &FetchOptions) -> FetchResult {
         .timeout(timeout)
         .connect_timeout(connect_timeout)
         .redirect(redirect_policy);
+    let check_ssrf = extended && std::env::var("IS_INTEGRATION_TESTING").is_err();
+    if check_ssrf && !proxy_configured(opts) {
+        builder = builder.dns_resolver(std::sync::Arc::new(SafeDnsResolver::system()));
+    }
     if let Some(proxy) = &opts.proxy
         && let Ok(p) = reqwest::Proxy::all(proxy)
     {
@@ -916,6 +942,103 @@ pub async fn fetch(opts: &FetchOptions) -> FetchResult {
     res.effective_ip = resolve_host_ip(&res.effective_url).await;
     res.body = Some(bytes.to_vec());
     res
+}
+
+type LookupFn = std::sync::Arc<
+    dyn Fn(
+            &str,
+        )
+            -> std::pin::Pin<Box<dyn std::future::Future<Output = Vec<std::net::IpAddr>> + Send>>
+        + Send
+        + Sync,
+>;
+
+/// Custom `reqwest::dns::Resolve` that validates every resolved address before
+/// handing the `SocketAddr`s to hyper, preventing DNS rebinding between
+/// `validate()` and the TCP connect (initial request and every redirect hop).
+struct SafeDnsResolver {
+    lookup: LookupFn,
+}
+
+impl SafeDnsResolver {
+    fn system() -> Self {
+        Self {
+            lookup: std::sync::Arc::new(|host: &str| {
+                let host = host.to_string();
+                Box::pin(async move {
+                    tokio::net::lookup_host((host.as_str(), 0))
+                        .await
+                        .map(|addrs| addrs.map(|a| a.ip()).collect())
+                        .unwrap_or_default()
+                })
+            }),
+        }
+    }
+
+    #[cfg(test)]
+    fn with_lookup<F>(f: F) -> Self
+    where
+        F: Fn(&str) -> Vec<std::net::IpAddr> + Send + Sync + 'static,
+    {
+        let f = std::sync::Arc::new(f);
+        Self {
+            lookup: std::sync::Arc::new(move |host: &str| {
+                let f = f.clone();
+                let host = host.to_string();
+                Box::pin(async move { f(&host) })
+            }),
+        }
+    }
+}
+
+impl reqwest::dns::Resolve for SafeDnsResolver {
+    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+        let host_raw = name.as_str().to_string();
+        let lookup = self.lookup.clone();
+        Box::pin(async move {
+            let host_lower = host_raw.to_ascii_lowercase();
+            let host = host_lower.trim_matches(|c| c == '[' || c == ']' || c == '.');
+            if host.is_empty()
+                || host_raw.starts_with(['-', '+'])
+                || host == "localhost"
+                || host.ends_with(".localhost")
+            {
+                return Err(
+                    Box::new(std::io::Error::other("URL failed extended validation."))
+                        as Box<dyn std::error::Error + Send + Sync>,
+                );
+            }
+            let ips = (lookup)(host).await;
+            if ips.is_empty() || ips.iter().any(|ip| is_disallowed_ip_addr(*ip, 80)) {
+                return Err(
+                    Box::new(std::io::Error::other("URL failed extended validation."))
+                        as Box<dyn std::error::Error + Send + Sync>,
+                );
+            }
+            let addrs: Vec<std::net::SocketAddr> = ips
+                .into_iter()
+                .map(|ip| std::net::SocketAddr::new(ip, 0))
+                .collect();
+            Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+        })
+    }
+}
+
+/// Whether `reqwest` will route through a proxy (which resolves target host
+/// names itself, so `SafeDnsResolver` must not reject a local proxy's address).
+fn proxy_configured(opts: &FetchOptions) -> bool {
+    if opts.proxy.as_deref().is_some_and(|p| !p.is_empty()) {
+        return true;
+    }
+    [
+        "http_proxy",
+        "https_proxy",
+        "HTTPS_PROXY",
+        "all_proxy",
+        "ALL_PROXY",
+    ]
+    .iter()
+    .any(|k| std::env::var(k).is_ok_and(|v| !v.is_empty()))
 }
 
 /// The `auth_type` option ("basic" (default) | "digest" | "any") resolved to
@@ -1240,6 +1363,155 @@ mod tests {
         assert!(!check("http://[2001:db8::1]/feed"));
         assert!(check("http://[fe80::1]/feed"));
         assert!(check("http://[::1]/feed"));
+    }
+
+    #[test]
+    fn canonicalize_ipv4_literal_cases() {
+        assert_eq!(
+            canonicalize_ipv4_literal("0177.0.0.1").as_deref(),
+            Some("127.0.0.1")
+        );
+        assert_eq!(
+            canonicalize_ipv4_literal("0x7f.0.0.1").as_deref(),
+            Some("127.0.0.1")
+        );
+        assert_eq!(
+            canonicalize_ipv4_literal("127.0x.0X.1").as_deref(),
+            Some("127.0.0.1")
+        );
+        assert_eq!(canonicalize_ipv4_literal("0x").as_deref(), Some("0.0.0.0"));
+        assert_eq!(
+            canonicalize_ipv4_literal("127.0.0.1").as_deref(),
+            Some("127.0.0.1")
+        );
+        assert_eq!(canonicalize_ipv4_literal("0xgg.0.0.1"), None);
+        assert_eq!(canonicalize_ipv4_literal("1.2.3.4.5"), None);
+    }
+
+    #[test]
+    fn disallowed_ip_detects_localhost_subdomains() {
+        let check = |url: &str| has_disallowed_ip(parse_url(url).as_ref().unwrap(), false);
+        assert!(check("http://foo.localhost/"));
+        assert!(check("https://a.b.LOCALHOST.:443/"));
+        assert!(!check("http://mylocalhost/"));
+        assert!(!check("http://localhost.example.com/"));
+    }
+
+    #[tokio::test]
+    async fn safe_dns_resolver_pins_and_refuses() {
+        use reqwest::dns::{Name, Resolve};
+        use std::net::IpAddr;
+        use std::str::FromStr;
+
+        let resolver = SafeDnsResolver::with_lookup(|host| match host {
+            "a.test" => vec!["93.184.216.34".parse().unwrap()],
+            "b.test" => vec![
+                "1.1.1.1".parse().unwrap(),
+                "2606:4700::1111".parse().unwrap(),
+            ],
+            "mixed.test" => vec!["8.8.8.8".parse().unwrap(), "127.0.0.1".parse().unwrap()],
+            "meta.test" => vec!["169.254.169.254".parse().unwrap()],
+            "-a.test" | "+a.test" => vec!["93.184.216.34".parse().unwrap()],
+            _ => vec![],
+        });
+
+        // Allowed hosts (including trailing dot and dual-stack).
+        let ips_a: Vec<IpAddr> = resolver
+            .resolve(Name::from_str("a.test").unwrap())
+            .await
+            .unwrap()
+            .map(|a| a.ip())
+            .collect();
+        assert_eq!(ips_a, vec!["93.184.216.34".parse::<IpAddr>().unwrap()]);
+
+        let ips_dot: Vec<IpAddr> = resolver
+            .resolve(Name::from_str("a.test.").unwrap())
+            .await
+            .unwrap()
+            .map(|a| a.ip())
+            .collect();
+        assert_eq!(ips_dot, vec!["93.184.216.34".parse::<IpAddr>().unwrap()]);
+
+        let ips_b: Vec<IpAddr> = resolver
+            .resolve(Name::from_str("b.test").unwrap())
+            .await
+            .unwrap()
+            .map(|a| a.ip())
+            .collect();
+        assert_eq!(
+            ips_b,
+            vec![
+                "1.1.1.1".parse::<IpAddr>().unwrap(),
+                "2606:4700::1111".parse::<IpAddr>().unwrap(),
+            ]
+        );
+
+        // Refused targets: mixed public+loopback, metadata, *.localhost,
+        // leading -/+, unresolvable.
+        for host in [
+            "mixed.test",
+            "meta.test",
+            "x.localhost",
+            "-a.test",
+            "+a.test",
+            "missing.test",
+        ] {
+            let err = resolver
+                .resolve(Name::from_str(host).unwrap())
+                .await
+                .err()
+                .unwrap_or_else(|| panic!("expected refusal for {host}"));
+            assert!(
+                err.to_string().contains("extended validation"),
+                "{host}: {err}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn safe_dns_resolver_blocks_rebinding_on_second_lookup() {
+        use reqwest::dns::{Name, Resolve};
+        use std::str::FromStr;
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let calls_cl = calls.clone();
+        let resolver = SafeDnsResolver::with_lookup(move |_| {
+            if calls_cl.fetch_add(1, Ordering::SeqCst) == 0 {
+                vec!["93.184.216.34".parse().unwrap()]
+            } else {
+                vec!["127.0.0.1".parse().unwrap()]
+            }
+        });
+
+        assert!(
+            resolver
+                .resolve(Name::from_str("rebind.test").unwrap())
+                .await
+                .is_ok()
+        );
+        let err = resolver
+            .resolve(Name::from_str("rebind.test").unwrap())
+            .await
+            .err()
+            .expect("second lookup to loopback must be refused");
+        assert!(err.to_string().contains("extended validation"));
+    }
+
+    #[test]
+    fn check_connected_address_cases() {
+        for ip in [
+            "127.0.0.1",
+            "::1",
+            "::ffff:127.0.0.1",
+            "169.254.169.254",
+            "fe80::1",
+        ] {
+            let addr: std::net::IpAddr = ip.parse().unwrap();
+            assert!(is_disallowed_ip_addr(addr, 80), "{ip}");
+        }
+        assert!(!is_disallowed_ip_addr("1.1.1.1".parse().unwrap(), 443));
+        assert!(!is_disallowed_ip_addr("10.0.0.1".parse().unwrap(), 80));
+        assert!(is_disallowed_ip_addr("10.0.0.1".parse().unwrap(), 8080));
     }
 
     #[test]
