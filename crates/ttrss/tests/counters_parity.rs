@@ -24,6 +24,7 @@ use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::counters::{self, FeedOrTag};
+use ttrss::feeds::{FEED_ALL, FEED_ARCHIVED, FEED_PUBLISHED, FEED_STARRED};
 use ttrss::session::Sess;
 
 /// `DbTestCase::setUp`: `$_SESSION["uid"] = 1`.
@@ -958,6 +959,74 @@ async fn test_counters_get_all_contains_label_entries() {
         let label_entries: Vec<&Value> = result.iter().filter(|v| is_label_entry(v)).collect();
         // Seed data has 2 labels (test-label-1, test-label-2)
         assert_eq!(2, label_entries.len(), "Should contain seed label entries");
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_counters_get_all_matches_individual_counters
+#[tokio::test]
+async fn test_counters_get_all_matches_individual_counters() {
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let pool = db.pool();
+
+        // archive everything in feed 3 (7 is unread, 8 is read and starred), leaving it without articles
+        sqlx::query("UPDATE ttrss_user_entries SET feed_id = NULL WHERE ref_id IN (7, 8)")
+            .execute(pool)
+            .await?;
+        sqlx::query("UPDATE ttrss_user_entries SET marked = true WHERE ref_id = 1")
+            .execute(pool)
+            .await?;
+        sqlx::query("UPDATE ttrss_user_entries SET published = true WHERE ref_id IN (3, 4)")
+            .execute(pool)
+            .await?;
+
+        let all = counters::get_all(&db, SESSION_UID, std::path::Path::new(ICON_DIR)).await;
+        let by_id = |target: Value| {
+            all.iter()
+                .find(|e| e.get("kind").is_none() && e.get("id") == Some(&target))
+                .cloned()
+                .unwrap_or_else(|| panic!("missing entry for id {target}"))
+        };
+
+        assert_eq!(8, by_id(serde_json::json!("global-unread"))["counter"]);
+
+        let expected = [
+            //              (id, unread, total)
+            (FEED_ARCHIVED, 1i64, 2i64),
+            (FEED_STARRED, 1, 4),
+            (FEED_PUBLISHED, 1, 2),
+            (FEED_ALL, 8, 0),
+        ];
+        for (id, unread, total) in expected {
+            let entry = by_id(serde_json::json!(id));
+            assert_eq!(unread, entry["counter"], "unread of feed {id}");
+            assert_eq!(total, entry["auxcounter"], "total of feed {id}");
+        }
+
+        // get_conditional() still queries feeds separately
+        let feeds_of = |list: &[Value]| -> std::collections::BTreeMap<i64, Value> {
+            list.iter()
+                .filter(|e| e.get("ts").is_some())
+                .map(|e| (e["id"].as_i64().unwrap(), e.clone()))
+                .collect()
+        };
+
+        let feeds = feeds_of(&all);
+        let feed_ids: Vec<i64> = feeds.keys().copied().collect();
+        assert_eq!(vec![1, 2, 4], feed_ids);
+
+        let cond = counters::get_conditional(
+            &db,
+            SESSION_UID,
+            Some(&[1, 2, 3, 4]),
+            None,
+            std::path::Path::new(ICON_DIR),
+        )
+        .await;
+        assert_eq!(feeds_of(&cond), feeds);
         Ok(())
     })
     .await

@@ -151,6 +151,75 @@ fn parse_id_list(count: Option<&Value>, ids: Option<&Value>) -> Option<Vec<i32>>
     Some(parsed)
 }
 
+struct FeedStats {
+    unread: i64,
+    marked: i64,
+    marked_unread: i64,
+    published: i64,
+    published_unread: i64,
+    total: i64,
+}
+
+/// Counts all of the user's articles in a single pass, keyed by feed id
+/// (archived articles with `feed_id IS NULL` are under `FEED_ARCHIVED`).
+async fn get_stats_by_feed(
+    pool: &sqlx::PgPool,
+    uid: i32,
+) -> std::collections::HashMap<i32, FeedStats> {
+    let rows = sqlx::query(
+        "SELECT feed_id,
+                COUNT(*) FILTER (WHERE unread) AS unread,
+                COUNT(*) FILTER (WHERE marked) AS marked,
+                COUNT(*) FILTER (WHERE marked AND unread) AS marked_unread,
+                COUNT(*) FILTER (WHERE published) AS published,
+                COUNT(*) FILTER (WHERE published AND unread) AS published_unread,
+                COUNT(*) AS total
+         FROM ttrss_user_entries
+         WHERE owner_uid = $1
+         GROUP BY feed_id",
+    )
+    .bind(uid)
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
+
+    let mut stats = std::collections::HashMap::with_capacity(rows.len());
+    for r in rows {
+        let feed_id = r.get::<Option<i32>, _>(0).unwrap_or(FEED_ARCHIVED);
+        stats.insert(
+            feed_id,
+            FeedStats {
+                unread: r.get(1),
+                marked: r.get(2),
+                marked_unread: r.get(3),
+                published: r.get(4),
+                published_unread: r.get(5),
+                total: r.get(6),
+            },
+        );
+    }
+    stats
+}
+
+fn build_tz(
+    rows: &[(String, Option<i32>, String)],
+    profile: Option<i32>,
+    client_tz_offset: i64,
+) -> TzCtx {
+    TzCtx {
+        user_tz: prefs::resolve(prefs::USER_TIMEZONE, rows, profile)
+            .as_str()
+            .to_string(),
+        client_tz_offset,
+        short_date_format: prefs::resolve(prefs::SHORT_DATE_FORMAT, rows, profile)
+            .as_str()
+            .to_string(),
+        long_date_format: prefs::resolve(prefs::LONG_DATE_FORMAT, rows, profile)
+            .as_str()
+            .to_string(),
+    }
+}
+
 /// `Counters::get_all` / `get_conditional` body (faithful port — the PHP
 /// method takes this many parameters).
 #[allow(clippy::too_many_arguments)]
@@ -167,9 +236,87 @@ pub(crate) async fn all_counters(
 ) -> Vec<Value> {
     let fresh_max_age = prefs::resolve(prefs::FRESH_ARTICLE_MAX_AGE, rows, profile).as_int();
 
+    if feed_ids.is_none() && label_ids.is_none() && cat_ids.is_none() {
+        let stats = get_stats_by_feed(pool, uid).await;
+        let tz = build_tz(rows, profile, client_tz_offset);
+
+        let feeds = sqlx::query(
+            "SELECT id, title, cat_id, last_error,
+                    SUBSTRING_FOR_DATE(last_updated, 1, 19) AS last_updated
+             FROM ttrss_feeds
+             WHERE owner_uid = $1
+             ORDER BY id ASC",
+        )
+        .bind(uid)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
+
+        let mut feed_counters: Vec<Value> = Vec::new();
+        let mut direct_cat_counters: std::collections::HashMap<i32, (i64, i64, i64)> =
+            std::collections::HashMap::new();
+
+        for feed in &feeds {
+            let id: i32 = feed.get(0);
+            let Some(s) = stats.get(&id) else {
+                continue;
+            };
+            let title: String = feed.get(1);
+            let cat_id: i32 = feed.get::<Option<i32>, _>(2).unwrap_or(0);
+            let last_error: String = feed.get(3);
+            let last_updated: Option<String> = feed.get(4);
+
+            feed_counters.push(format_feed(
+                id,
+                &title,
+                &last_error,
+                last_updated.as_deref(),
+                s.unread,
+                s.marked,
+                s.published,
+                icon_dir,
+                &tz,
+            ));
+
+            let entry = direct_cat_counters.entry(cat_id).or_insert((0, 0, 0));
+            entry.0 += s.unread;
+            entry.1 += s.marked;
+            entry.2 += s.published;
+        }
+
+        let global_unread: i64 = stats.values().map(|s| s.unread).sum();
+        let archived = stats
+            .get(&FEED_ARCHIVED)
+            .map(|s| (s.unread, s.total))
+            .unwrap_or((0, 0));
+        let starred = (
+            stats.values().map(|s| s.marked_unread).sum(),
+            stats.values().map(|s| s.marked).sum(),
+        );
+        let published = (
+            stats.values().map(|s| s.published_unread).sum(),
+            stats.values().map(|s| s.published).sum(),
+        );
+
+        let mut virt_known = std::collections::HashMap::new();
+        virt_known.insert(FEED_ARCHIVED, archived);
+        virt_known.insert(FEED_STARRED, starred);
+        virt_known.insert(FEED_PUBLISHED, published);
+        virt_known.insert(FEED_ALL, (global_unread, 0));
+
+        let mut out: Vec<Value> = Vec::new();
+        out.extend(get_global(pool, uid, Some(global_unread)).await);
+        out.extend(get_virt(pool, uid, fresh_max_age, &virt_known).await);
+        out.extend(labels_counters(pool, uid, None).await);
+        out.extend(feed_counters);
+        out.extend(get_cats(pool, uid, None, fresh_max_age, Some(direct_cat_counters)).await);
+        return out;
+    }
+
+    let empty_known = std::collections::HashMap::new();
     let mut out: Vec<Value> = Vec::new();
-    out.extend(get_global(pool, uid).await);
-    out.extend(get_virt(pool, uid, fresh_max_age).await);
+    out.extend(get_global(pool, uid, None).await);
+    out.extend(get_virt(pool, uid, fresh_max_age, &empty_known).await);
     out.extend(labels_counters(pool, uid, label_ids).await);
     out.extend(
         get_feeds(
@@ -183,21 +330,24 @@ pub(crate) async fn all_counters(
         )
         .await,
     );
-    out.extend(get_cats(pool, uid, cat_ids, fresh_max_age).await);
+    out.extend(get_cats(pool, uid, cat_ids, fresh_max_age, None).await);
     out
 }
 
 /// `Counters::get_global`.
-async fn get_global(pool: &sqlx::PgPool, uid: i32) -> Vec<Value> {
-    let global_unread = sqlx::query_scalar::<_, i64>(
-        "SELECT COUNT(int_id)
-         FROM ttrss_user_entries ue
-         WHERE ue.unread = true AND ue.owner_uid = $1",
-    )
-    .bind(uid)
-    .fetch_one(pool)
-    .await
-    .unwrap_or(0);
+async fn get_global(pool: &sqlx::PgPool, uid: i32, unread: Option<i64>) -> Vec<Value> {
+    let global_unread = match unread {
+        Some(n) => n,
+        None => sqlx::query_scalar::<_, i64>(
+            "SELECT COUNT(int_id)
+             FROM ttrss_user_entries ue
+             WHERE ue.unread = true AND ue.owner_uid = $1",
+        )
+        .bind(uid)
+        .fetch_one(pool)
+        .await
+        .unwrap_or(0),
+    };
     let subscribed =
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM ttrss_feeds WHERE owner_uid = $1")
             .bind(uid)
@@ -212,7 +362,12 @@ async fn get_global(pool: &sqlx::PgPool, uid: i32) -> Vec<Value> {
 
 /// `Counters::get_virt` (the five built-in virtual feeds; no plugin-provided
 /// virtual feeds in this deployment).
-async fn get_virt(pool: &sqlx::PgPool, uid: i32, fresh_max_age: i64) -> Vec<Value> {
+async fn get_virt(
+    pool: &sqlx::PgPool,
+    uid: i32,
+    fresh_max_age: i64,
+    known: &std::collections::HashMap<i32, (i64, i64)>,
+) -> Vec<Value> {
     let mut out = Vec::new();
     for feed_id in [
         FEED_ARCHIVED,
@@ -221,11 +376,16 @@ async fn get_virt(pool: &sqlx::PgPool, uid: i32, fresh_max_age: i64) -> Vec<Valu
         FEED_FRESH,
         FEED_ALL,
     ] {
-        let count = feed_counters(pool, uid, feed_id, false, true, true, fresh_max_age).await;
-        let auxctr = if [FEED_ARCHIVED, FEED_STARRED, FEED_PUBLISHED].contains(&feed_id) {
-            feed_counters(pool, uid, feed_id, false, false, true, fresh_max_age).await
+        let (count, auxctr) = if let Some(&(c, a)) = known.get(&feed_id) {
+            (c, a)
         } else {
-            0
+            let c = feed_counters(pool, uid, feed_id, false, true, true, fresh_max_age).await;
+            let a = if [FEED_ARCHIVED, FEED_STARRED, FEED_PUBLISHED].contains(&feed_id) {
+                feed_counters(pool, uid, feed_id, false, false, true, fresh_max_age).await
+            } else {
+                0
+            };
+            (c, a)
         };
         let mut cv = Map::new();
         cv.insert("id".into(), json!(feed_id));
@@ -313,6 +473,47 @@ async fn labels_counters(pool: &sqlx::PgPool, uid: i32, label_ids: Option<&[i32]
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
+fn format_feed(
+    feed_id: i32,
+    title: &str,
+    last_error: &str,
+    last_updated: Option<&str>,
+    unread: i64,
+    marked: i64,
+    published: i64,
+    icon_dir: &std::path::Path,
+    tz: &TzCtx,
+) -> Value {
+    let feed_id_i64 = feed_id as i64;
+    let updated = crate::time::make_local_datetime(last_updated, false, tz);
+    let icon_path = icon_dir.join(feed_id_i64.to_string());
+    let ts = if icon_path.is_file() {
+        icon_path
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let mut out = Map::new();
+    out.insert("id".into(), json!(feed_id_i64));
+    out.insert(
+        "title".into(),
+        json!(truncate_string(title, 30, "&hellip;")),
+    );
+    out.insert("error".into(), json!(last_error));
+    out.insert("updated".into(), json!(updated));
+    out.insert("counter".into(), json!(unread));
+    out.insert("markedcounter".into(), json!(marked));
+    out.insert("publishedcounter".into(), json!(published));
+    out.insert("ts".into(), json!(ts));
+    Value::Object(out)
+}
+
 /// `Counters::get_feeds` (the idiorm query, verbatim).
 async fn get_feeds(
     pool: &sqlx::PgPool,
@@ -327,18 +528,7 @@ async fn get_feeds(
         return Vec::new();
     }
 
-    let tz = TzCtx {
-        user_tz: prefs::resolve(prefs::USER_TIMEZONE, rows, profile)
-            .as_str()
-            .to_string(),
-        client_tz_offset,
-        short_date_format: prefs::resolve(prefs::SHORT_DATE_FORMAT, rows, profile)
-            .as_str()
-            .to_string(),
-        long_date_format: prefs::resolve(prefs::LONG_DATE_FORMAT, rows, profile)
-            .as_str()
-            .to_string(),
-    };
+    let tz = build_tz(rows, profile, client_tz_offset);
 
     let q: String = match feed_ids {
         Some(ids) => {
@@ -378,54 +568,101 @@ async fn get_feeds(
 
     rows.iter()
         .map(|r| {
-            let feed_id = r.get::<i32, _>(0) as i64;
+            let feed_id: i32 = r.get(0);
             let title: String = r.get(1);
             let last_error: String = r.get(2);
             let count: i64 = r.get(3);
             let count_marked: i64 = r.get(4);
             let count_published: i64 = r.get(5);
             let last_updated: Option<String> = r.get(6);
-            let updated = crate::time::make_local_datetime(last_updated.as_deref(), false, &tz);
-            let has_icon = icon_dir.join(feed_id.to_string()).is_file();
-            let ts = if has_icon {
-                icon_dir
-                    .join(feed_id.to_string())
-                    .metadata()
-                    .ok()
-                    .and_then(|m| m.modified().ok())
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|d| d.as_secs() as i64)
-                    .unwrap_or(0)
-            } else {
-                0
-            };
-            let mut out = Map::new();
-            out.insert("id".into(), json!(feed_id));
-            out.insert(
-                "title".into(),
-                json!(truncate_string(&title, 30, "&hellip;")),
-            );
-            out.insert("error".into(), json!(last_error));
-            out.insert("updated".into(), json!(updated));
-            out.insert("counter".into(), json!(count));
-            out.insert("markedcounter".into(), json!(count_marked));
-            out.insert("publishedcounter".into(), json!(count_published));
-            out.insert("ts".into(), json!(ts));
-            Value::Object(out)
+            format_feed(
+                feed_id,
+                &title,
+                &last_error,
+                last_updated.as_deref(),
+                count,
+                count_marked,
+                count_published,
+                icon_dir,
+                &tz,
+            )
         })
         .collect()
+}
+
+/// Counts articles of feeds directly in each category (without subcategories).
+async fn get_direct_cat_counters(
+    pool: &sqlx::PgPool,
+    uid: i32,
+    wanted_cat_ids: Option<&[i32]>,
+    children: &std::collections::HashMap<i32, Vec<i32>>,
+) -> std::collections::HashMap<i32, (i64, i64, i64)> {
+    let (filter, binds): (String, Vec<i32>) = match wanted_cat_ids {
+        Some(ids) => {
+            let mut counted = std::collections::HashSet::new();
+            let mut pending: Vec<i32> = ids.to_vec();
+            while let Some(id) = pending.pop() {
+                if counted.insert(id) {
+                    pending.extend(children.get(&id).cloned().unwrap_or_default());
+                }
+            }
+            if counted.is_empty() {
+                ("AND f.cat_id IS NULL".to_string(), Vec::new())
+            } else {
+                let mut sorted: Vec<i32> = counted.into_iter().collect();
+                sorted.sort_unstable();
+                let qmarks: Vec<String> = (2..=1 + sorted.len()).map(|i| format!("${i}")).collect();
+                (
+                    format!(
+                        "AND (f.cat_id IS NULL OR f.cat_id IN ({}))",
+                        qmarks.join(",")
+                    ),
+                    sorted,
+                )
+            }
+        }
+        None => (String::new(), Vec::new()),
+    };
+    let mut query = sqlx::query(AssertSqlSafe(format!(
+        "SELECT f.cat_id,
+                SUM(CASE WHEN unread THEN 1 ELSE 0 END) AS count,
+                SUM(CASE WHEN marked THEN 1 ELSE 0 END) AS count_marked,
+                SUM(CASE WHEN published THEN 1 ELSE 0 END) AS count_published
+         FROM ttrss_feeds f
+            JOIN ttrss_user_entries ue ON (ue.feed_id = f.id)
+         WHERE ue.owner_uid = $1 {filter}
+         GROUP BY f.cat_id"
+    )));
+    query = query.bind(uid);
+    for id in &binds {
+        query = query.bind(id);
+    }
+    let own_rows = query.fetch_all(pool).await.unwrap_or_default();
+    let mut own: std::collections::HashMap<i32, (i64, i64, i64)> = std::collections::HashMap::new();
+    for r in &own_rows {
+        own.insert(
+            r.get::<Option<i32>, _>(0).unwrap_or(0),
+            (
+                r.get::<Option<i64>, _>(1).unwrap_or(0),
+                r.get::<Option<i64>, _>(2).unwrap_or(0),
+                r.get::<Option<i64>, _>(3).unwrap_or(0),
+            ),
+        );
+    }
+    own
 }
 
 /// `Counters::get_cats` — the Labels category entry, then uncategorized
 /// (id 0) and the wanted categories, each with its subtree counters added.
 /// The category tree and per-category counters are loaded once and summed
 /// in Rust (memoised, cycle-guarded), so the query count does not grow with
-/// category nesting depth (94dae0b).
+/// category nesting depth.
 async fn get_cats(
     pool: &sqlx::PgPool,
     uid: i32,
     cat_ids: Option<&[i32]>,
     _fresh_max_age: i64,
+    direct_cat_counters: Option<std::collections::HashMap<i32, (i64, i64, i64)>>,
 ) -> Vec<Value> {
     if matches!(cat_ids, Some([])) {
         return Vec::new();
@@ -460,63 +697,13 @@ async fn get_cats(
         None => all_cat_ids.clone(),
     };
 
-    // Conditional counters: count feeds in the wanted categories and their
-    // descendants (uncategorized always counts).
-    let counted_cat_ids: std::collections::HashSet<i32> = match cat_ids {
-        Some(_) => {
-            let mut counted = std::collections::HashSet::new();
-            let mut pending: Vec<i32> = wanted_cat_ids.clone();
-            while let Some(id) = pending.pop() {
-                if counted.insert(id) {
-                    pending.extend(children.get(&id).cloned().unwrap_or_default());
-                }
-            }
-            counted
+    let own = match direct_cat_counters {
+        Some(map) => map,
+        None => {
+            let filter_ids = cat_ids.map(|_| wanted_cat_ids.as_slice());
+            get_direct_cat_counters(pool, uid, filter_ids, &children).await
         }
-        None => all_cat_ids.iter().copied().collect(),
     };
-    let (filter, binds): (String, Vec<i32>) = match cat_ids {
-        Some(_) if counted_cat_ids.is_empty() => ("AND f.cat_id IS NULL".to_string(), Vec::new()),
-        Some(_) => {
-            let mut counted: Vec<i32> = counted_cat_ids.iter().copied().collect();
-            counted.sort_unstable();
-            let qmarks: Vec<String> = (2..=1 + counted.len()).map(|i| format!("${i}")).collect();
-            (
-                format!(
-                    "AND (f.cat_id IS NULL OR f.cat_id IN ({}))",
-                    qmarks.join(",")
-                ),
-                counted,
-            )
-        }
-        None => (String::new(), Vec::new()),
-    };
-    let mut query = sqlx::query(AssertSqlSafe(format!(
-        "SELECT f.cat_id,
-                SUM(CASE WHEN unread THEN 1 ELSE 0 END) AS count,
-                SUM(CASE WHEN marked THEN 1 ELSE 0 END) AS count_marked,
-                SUM(CASE WHEN published THEN 1 ELSE 0 END) AS count_published
-         FROM ttrss_feeds f
-            JOIN ttrss_user_entries ue ON (ue.feed_id = f.id)
-         WHERE ue.owner_uid = $1 {filter}
-         GROUP BY f.cat_id"
-    )));
-    query = query.bind(uid);
-    for id in &binds {
-        query = query.bind(id);
-    }
-    let own_rows = query.fetch_all(pool).await.unwrap_or_default();
-    let mut own: std::collections::HashMap<i32, (i64, i64, i64)> = std::collections::HashMap::new();
-    for r in &own_rows {
-        own.insert(
-            r.get::<Option<i32>, _>(0).unwrap_or(0),
-            (
-                r.get::<Option<i64>, _>(1).unwrap_or(0),
-                r.get::<Option<i64>, _>(2).unwrap_or(0),
-                r.get::<Option<i64>, _>(3).unwrap_or(0),
-            ),
-        );
-    }
 
     // Sum a category's own counters with all its descendants (post-order
     // work stack; `visiting` cuts cycles, `totals` memoises).
