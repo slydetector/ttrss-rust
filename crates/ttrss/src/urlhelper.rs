@@ -388,6 +388,34 @@ fn is_disallowed_ip_str(ip: &str, is_standard_port: bool) -> bool {
     {
         bin = Some(v4.octets().to_vec());
     }
+    // Unwrap other IPv6 forms that embed an IPv4 address: NAT64 (64:ff9b::/96),
+    // IPv4-compatible (::/96), and 6to4 (2002::/16).
+    if let Some(b) = &bin
+        && b.len() == 16
+    {
+        let embedded = if b.starts_with(&[0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0])
+            || b.starts_with(&[0; 12])
+        {
+            Some(b[12..16].to_vec())
+        } else if b.starts_with(&[0x20, 0x02]) {
+            Some(b[2..6].to_vec())
+        } else {
+            None
+        };
+        if let Some(v4) = embedded {
+            bin = Some(v4);
+        }
+    }
+    // Reject cloud metadata services outside of the link-local ranges
+    // (Alibaba Cloud, AWS over IPv6).
+    if let Some(b) = &bin {
+        const ALIBABA_META: [u8; 4] = [100, 100, 100, 200];
+        const AWS_V6_META: [u8; 16] =
+            std::net::Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254).octets();
+        if b.as_slice() == ALIBABA_META || b.as_slice() == AWS_V6_META {
+            return true;
+        }
+    }
     if !valid_ip_no_res_range(&bin) {
         return true;
     }
@@ -1395,6 +1423,41 @@ mod tests {
         assert!(check("https://a.b.LOCALHOST.:443/"));
         assert!(!check("http://mylocalhost/"));
         assert!(!check("http://localhost.example.com/"));
+    }
+
+    #[test]
+    fn disallowed_ip_blocks_cloud_metadata_outside_link_local() {
+        let check = |url: &str| has_disallowed_ip(parse_url(url).as_ref().unwrap(), false);
+        assert!(check("http://100.100.100.200/latest/meta-data/"));
+        assert!(check("http://[fd00:ec2::254]/latest/meta-data/"));
+        assert!(check("http://[fd00:0ec2:0:0:0:0:0:0254]/"));
+
+        // surrounding ranges are in legitimate use (e.g. by VPNs)
+        assert!(!check("http://100.100.100.201/"));
+        assert!(!check("http://[fd00:ec2::253]/"));
+    }
+
+    #[test]
+    fn disallowed_ip_checks_ipv4_embedded_in_ipv6() {
+        let check = |url: &str| has_disallowed_ip(parse_url(url).as_ref().unwrap(), false);
+        // NAT64
+        assert!(check("http://[64:ff9b::169.254.169.254]/"));
+        assert!(check("http://[64:ff9b::7f00:1]/"));
+        assert!(check("http://[64:ff9b::6464:64c8]/"));
+        // IPv4-compatible
+        assert!(check("http://[::127.0.0.1]/"));
+        // 6to4
+        assert!(check("http://[2002:7f00:1::]/"));
+        assert!(check("http://[2002:a9fe:a9fe::1]/"));
+
+        // embedded private addresses get the same treatment as plain ones
+        assert!(!check("http://[64:ff9b::10.0.0.1]/"));
+        assert!(check("http://[64:ff9b::10.0.0.1]:8080/"));
+
+        // IPv6-only hosts reach public IPv4 addresses via NAT64
+        assert!(!check("http://[64:ff9b::8.8.8.8]/"));
+        assert!(!check("http://[2002:808:808::1]/"));
+        assert!(!check("http://[2606:4700::1111]/"));
     }
 
     #[tokio::test]
