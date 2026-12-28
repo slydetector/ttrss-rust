@@ -16,21 +16,6 @@ use ttrss::core::db::Db;
 use ttrss::pluginhost::PluginHost;
 use ttrss::updates::{DueFeed, claim_feeds, select_due_feeds};
 
-/// Insert a user (with a recent `last_login`) and return its id.
-async fn create_user(db: &Db, uid: i32, access_level: i32) -> i32 {
-    sqlx::query(
-        "INSERT INTO ttrss_users (id, login, pwd_hash, access_level, last_login) \
-         VALUES ($1, $2, 'SHA1:00', $3, NOW())",
-    )
-    .bind(uid)
-    .bind(format!("test-user-{uid}"))
-    .bind(access_level)
-    .execute(db.pool())
-    .await
-    .expect("create user");
-    uid
-}
-
 /// Insert a feed (with the given `update_interval` + `last_updated`) and return its id.
 async fn create_feed(
     db: &Db,
@@ -72,7 +57,7 @@ async fn test_select_due_feeds_default_interval() {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
         let cfg = tc.cfg.clone();
-        let uid = create_user(&db, 300, 0).await;
+        let uid = common::create_user_active(&db, 300, 0).await;
         let feed_id = create_feed(&db, 300, uid, 0, "NOW() - INTERVAL '2 hour'").await;
 
         let due = select_due_feeds(db.pool(), &cfg, 50).await;
@@ -95,7 +80,7 @@ async fn test_select_due_feeds_not_due() {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
         let cfg = tc.cfg.clone();
-        let uid = create_user(&db, 301, 0).await;
+        let uid = common::create_user_active(&db, 301, 0).await;
         let feed_id = create_feed(&db, 301, uid, 0, "NOW()").await;
 
         let due = select_due_feeds(db.pool(), &cfg, 50).await;
@@ -117,7 +102,7 @@ async fn test_select_due_feeds_disabled() {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
         let cfg = tc.cfg.clone();
-        let uid = create_user(&db, 302, 0).await;
+        let uid = common::create_user_active(&db, 302, 0).await;
         let feed_id = create_feed(&db, 302, uid, -1, "NOW() - INTERVAL '2 hour'").await;
 
         let due = select_due_feeds(db.pool(), &cfg, 50).await;
@@ -139,7 +124,7 @@ async fn test_select_due_feeds_never_updated() {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
         let cfg = tc.cfg.clone();
-        let uid = create_user(&db, 303, 0).await;
+        let uid = common::create_user_active(&db, 303, 0).await;
         let feed_id = create_feed(&db, 303, uid, 0, "NULL").await;
 
         let due = select_due_feeds(db.pool(), &cfg, 50).await;
@@ -161,7 +146,7 @@ async fn test_select_due_feeds_disabled_owner() {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
         let cfg = tc.cfg.clone();
-        let uid = create_user(&db, 304, -2 /* DISABLED */).await;
+        let uid = common::create_user_active(&db, 304, -2 /* DISABLED */).await;
         let feed_id = create_feed(&db, 304, uid, 0, "NOW() - INTERVAL '2 hour'").await;
 
         let due = select_due_feeds(db.pool(), &cfg, 50).await;
@@ -183,7 +168,7 @@ async fn test_select_due_feeds_in_progress() {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
         let cfg = tc.cfg.clone();
-        let uid = create_user(&db, 305, 0).await;
+        let uid = common::create_user_active(&db, 305, 0).await;
         let feed_id = create_feed(&db, 305, uid, 0, "NOW() - INTERVAL '2 hour'").await;
         // Mark the feed as currently being updated (the in-progress marker).
         sqlx::query("UPDATE ttrss_feeds SET last_update_started = NOW() WHERE id = $1")
@@ -209,7 +194,7 @@ async fn test_select_due_feeds_in_progress() {
 async fn test_claim_feeds() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
-        let uid = create_user(&db, 306, 0).await;
+        let uid = common::create_user_active(&db, 306, 0).await;
         let feed_id = create_feed(&db, 306, uid, 0, "NOW() - INTERVAL '2 hour'").await;
         assert!(!last_update_started_is_set(&db, feed_id).await);
 

@@ -17,24 +17,8 @@ use test_db::template::with_test_db;
 
 use serde_json::{Map, Value, json};
 use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
 use ttrss::pluginhost::dispatch::{pluginhandler, public_dispatch};
 use ttrss::pluginhost::plugin::MethodOutput;
-use ttrss::session::Sess;
-
-/// A logged-in session for `uid` with CSRF token `tok` (as login would create).
-fn session(uid: i32) -> Sess {
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(uid as i64));
-    data.set(
-        "access_level",
-        PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
-    );
-    data.set("csrf_token", PValue::Bytes(b"tok".to_vec()));
-    let sess = Sess::new("share-test".into());
-    sess.replace("share-test".into(), data);
-    sess
-}
 
 /// The request map for a `share` plugin method (id-only methods).
 fn req(id: Option<&str>) -> Map<String, Value> {
@@ -44,22 +28,6 @@ fn req(id: Option<&str>) -> Map<String, Value> {
         m.insert("id".into(), json!(i));
     }
     m
-}
-
-fn json_of(v: &MethodOutput) -> &Value {
-    match v {
-        MethodOutput::Json(j) => j,
-        MethodOutput::Raw(s) => panic!("expected JSON, got raw: {s}"),
-        MethodOutput::Response { .. } => panic!("expected JSON, got a response"),
-    }
-}
-
-fn raw(v: &MethodOutput) -> &str {
-    match v {
-        MethodOutput::Raw(s) => s,
-        MethodOutput::Response { body, .. } => body,
-        MethodOutput::Json(j) => panic!("expected raw HTML, got JSON: {j}"),
-    }
 }
 
 /// The article's stored uuid (the seed value or the plugin's key).
@@ -91,13 +59,13 @@ async fn test_newkey_mints_key() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "share".into();
-        let sess = session(1);
+        let sess = common::sess_admin_csrf(1, "tok");
         let before = stored_uuid(state.db.pool(), 1, 1).await;
 
         let v = pluginhandler(&state, &sess, "tok", "newkey", &req(Some("1")))
             .await
             .unwrap();
-        let j = json_of(&v);
+        let j = common::method_json(&v);
         let new_key: String = j["link"].as_str().unwrap().into();
         assert!(!new_key.is_empty());
         assert_ne!(new_key, before, "newkey should overwrite the seed key");
@@ -115,12 +83,12 @@ async fn test_unshare_clears_key() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "share".into();
-        let sess = session(1);
+        let sess = common::sess_admin_csrf(1, "tok");
 
         let v = pluginhandler(&state, &sess, "tok", "unshare", &req(Some("1")))
             .await
             .unwrap();
-        assert_eq!(raw(&v), "Article unshared");
+        assert_eq!(common::method_raw(&v), "Article unshared");
         assert_eq!(stored_uuid(state.db.pool(), 1, 1).await, "");
         Ok(())
     })
@@ -134,7 +102,7 @@ async fn test_clear_article_keys() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "share".into();
-        let sess = session(1);
+        let sess = common::sess_admin_csrf(1, "tok");
         assert!(
             shared_count(state.db.pool(), 1).await > 0,
             "seed should pre-share"
@@ -143,7 +111,7 @@ async fn test_clear_article_keys() {
         let v = pluginhandler(&state, &sess, "tok", "cleararticlekeys", &req(None))
             .await
             .unwrap();
-        assert_eq!(raw(&v), "Shared URLs cleared.");
+        assert_eq!(common::method_raw(&v), "Shared URLs cleared.");
         assert_eq!(shared_count(state.db.pool(), 1).await, 0);
         Ok(())
     })
@@ -158,12 +126,12 @@ async fn test_share_dialog_reuses_key() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "share".into();
-        let sess = session(1);
+        let sess = common::sess_admin_csrf(1, "tok");
 
         let v = pluginhandler(&state, &sess, "tok", "sharedialog", &req(Some("1")))
             .await
             .unwrap();
-        let html = raw(&v);
+        let html = common::method_raw(&v);
         // The seed key is used in the share URL…
         assert!(html.contains("key=uuid-hn-001"), "{html}");
         // …and the footer buttons are present.
@@ -184,7 +152,7 @@ async fn test_share_dialog_mints_when_empty() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "share".into();
-        let sess = session(1);
+        let sess = common::sess_admin_csrf(1, "tok");
 
         // Clear the seed key first.
         pluginhandler(&state, &sess, "tok", "unshare", &req(Some("1")))
@@ -195,7 +163,7 @@ async fn test_share_dialog_mints_when_empty() {
         let v = pluginhandler(&state, &sess, "tok", "sharedialog", &req(Some("1")))
             .await
             .unwrap();
-        let html = raw(&v);
+        let html = common::method_raw(&v);
         // A fresh key was minted (not the seed, not empty).
         let new_key = stored_uuid(state.db.pool(), 1, 1).await;
         assert!(!new_key.is_empty() && new_key != "uuid-hn-001");
@@ -213,12 +181,12 @@ async fn test_share_dialog_no_row() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "share".into();
-        let sess = session(1);
+        let sess = common::sess_admin_csrf(1, "tok");
 
         let v = pluginhandler(&state, &sess, "tok", "sharedialog", &req(Some("9999")))
             .await
             .unwrap();
-        let html = raw(&v);
+        let html = common::method_raw(&v);
         assert!(html.contains("Article not found."), "{html}");
         Ok(())
     })
@@ -233,7 +201,7 @@ async fn test_owner_scoping() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "share".into();
-        let owner2 = session(2);
+        let owner2 = common::sess_admin_csrf(2, "tok");
 
         // owner 2's unshare on owner 1's article is a no-op (no row for owner 2).
         pluginhandler(&state, &owner2, "tok", "unshare", &req(Some("1")))
@@ -249,7 +217,11 @@ async fn test_owner_scoping() {
         let v = pluginhandler(&state, &owner2, "tok", "sharedialog", &req(Some("1")))
             .await
             .unwrap();
-        assert!(raw(&v).contains("Article not found."), "{}", raw(&v));
+        assert!(
+            common::method_raw(&v).contains("Article not found."),
+            "{}",
+            common::method_raw(&v)
+        );
         Ok(())
     })
     .await

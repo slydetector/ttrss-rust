@@ -33,18 +33,6 @@ async fn feed_title(db: &Db, feed_id: i32) -> String {
         .expect("feed title")
 }
 
-/// `ttrss_entries` count for a feed (entries ⋈ user_entries by ref_id).
-async fn entry_count(db: &Db, feed_id: i32) -> i64 {
-    sqlx::query_scalar(
-        "SELECT COUNT(*) FROM ttrss_entries e \
-         JOIN ttrss_user_entries ue ON e.id = ue.ref_id WHERE ue.feed_id = $1",
-    )
-    .bind(feed_id)
-    .fetch_one(db.pool())
-    .await
-    .expect("entry count")
-}
-
 fn make_state(db: Db, tc: &common::TestCfg) -> AppState {
     AppState::new(tc.cfg.clone(), db)
 }
@@ -141,7 +129,7 @@ async fn test_subscribe_immediate_update() {
         // The articles were processed before the response — no daemon pass
         // happened in between.
         assert!(
-            entry_count(&db, feed_id as i32).await > 0,
+            common::entry_count(&db, feed_id as i32).await > 0,
             "immediate update left no articles"
         );
         Ok(())
@@ -208,7 +196,7 @@ async fn test_update_feed_on_demand() {
         assert_eq!(status, 0);
 
         // The on-demand update ingested the feed's article immediately.
-        assert_eq!(entry_count(&db, feed_id).await, 1);
+        assert_eq!(common::entry_count(&db, feed_id).await, 1);
         Ok(())
     })
     .await
@@ -233,7 +221,7 @@ async fn test_update_feed_not_owned() {
         let (status, content) = update_feed(&state, &sess, &body).await;
         assert_eq!(status, 1);
         assert_eq!(content["error"], "E_OPERATION_FAILED");
-        assert_eq!(entry_count(&db, feed_id).await, 0);
+        assert_eq!(common::entry_count(&db, feed_id).await, 0);
         Ok(())
     })
     .await
@@ -261,7 +249,7 @@ async fn test_update_feed_fetch_failed() {
         let (status, content) = update_feed(&state, &sess, &body).await;
         assert_eq!(status, 1);
         assert_eq!(content["error"], "E_OPERATION_FAILED");
-        assert_eq!(entry_count(&db, feed_id).await, 0);
+        assert_eq!(common::entry_count(&db, feed_id).await, 0);
         Ok(())
     })
     .await
@@ -292,7 +280,7 @@ async fn test_update_feed_dedup_when_in_flight() {
         assert_eq!(status, 0);
 
         // The in-flight feed was skipped (no re-fetch, no articles ingested).
-        assert_eq!(entry_count(&db, feed_id).await, 0);
+        assert_eq!(common::entry_count(&db, feed_id).await, 0);
         Ok(())
     })
     .await

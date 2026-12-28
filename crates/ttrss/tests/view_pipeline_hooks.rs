@@ -17,14 +17,11 @@ use serde_json::{Value, json};
 use test_db::template::with_test_db;
 use ttrss::AppState;
 use ttrss::core::db::Db;
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
 use ttrss::pluginhost::host::HostCtx;
 use ttrss::pluginhost::{
     About, HOOK_HEADLINE_TOOLBAR_BUTTON, HOOK_HEADLINE_TOOLBAR_SELECT_MENU_ITEM2,
     HOOK_HEADLINES_BEFORE, HOOK_QUERY_HEADLINES, Plugin, PluginHost,
 };
-use ttrss::session::Sess;
 
 struct ViewStub;
 
@@ -90,25 +87,6 @@ impl Plugin for ViewStub {
     }
 }
 
-fn sess() -> Sess {
-    let mut d = Session::new();
-    d.set("uid", PValue::Int(1));
-    d.set(
-        "access_level",
-        PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
-    );
-    d.set(
-        "pwd_hash",
-        PValue::Bytes(b"SHA1:5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8".to_vec()),
-    );
-    d.set("auth_module", PValue::Bytes(b"auth_internal".to_vec()));
-    d.set("name", PValue::Bytes(b"admin".to_vec()));
-    d.set("csrf_token", PValue::Bytes(b"tok".to_vec()));
-    let s = Sess::new("view-hooks".into());
-    s.replace("view-hooks".into(), d);
-    s
-}
-
 #[tokio::test]
 async fn test_view_runs_headline_toolbar_hooks() {
     with_test_db(|url| async move {
@@ -122,27 +100,12 @@ async fn test_view_runs_headline_toolbar_hooks() {
             host
         });
 
-        let request = axum::http::Request::builder()
-            .method(axum::http::Method::POST)
-            .uri("/backend.php")
-            .header(
-                axum::http::header::CONTENT_TYPE,
-                "application/x-www-form-urlencoded",
-            )
-            .body(axum::body::Body::from(
-                "op=Feeds&method=view&feed=1&csrf_token=tok".to_string(),
-            ))
-            .unwrap();
-        let res = ttrss::rpc::handler(
-            axum::extract::State(state.clone()),
-            axum::extract::Extension(sess()),
-            request,
+        let v = common::post_backend_json(
+            &state,
+            common::admin_csrf_sess("tok"),
+            "op=Feeds&method=view&feed=1&csrf_token=tok",
         )
         .await;
-        let bytes = axum::body::to_bytes(res.into_body(), 10 * 1024 * 1024)
-            .await
-            .unwrap();
-        let v: Value = serde_json::from_slice(&bytes).unwrap();
 
         // `content` is the stub's string followed by the article rows.
         let content = v["headlines"]

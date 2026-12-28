@@ -16,24 +16,9 @@ use test_db::template::with_test_db;
 use serde_json::{Map, Value, json};
 use ttrss::AppState;
 use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
 use ttrss::pluginhost::dispatch::pluginhandler;
 use ttrss::pluginhost::host::HostCtx;
 use ttrss::pluginhost::plugin::MethodOutput;
-use ttrss::session::Sess;
-
-fn session() -> Sess {
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    data.set(
-        "access_level",
-        PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
-    );
-    data.set("csrf_token", PValue::Bytes(b"tok".to_vec()));
-    let sess = Sess::new("nsfw-test".into());
-    sess.replace("nsfw-test".into(), data);
-    sess
-}
 
 fn params(pairs: &[(&str, &str)]) -> Map<String, Value> {
     let mut m = Map::new();
@@ -41,14 +26,6 @@ fn params(pairs: &[(&str, &str)]) -> Map<String, Value> {
         m.insert((*k).into(), json!(v));
     }
     m
-}
-
-fn raw(v: &MethodOutput) -> &str {
-    match v {
-        MethodOutput::Raw(s) => s,
-        MethodOutput::Response { body, .. } => body,
-        MethodOutput::Json(j) => panic!("expected raw output, got JSON: {j}"),
-    }
 }
 
 fn code(v: &MethodOutput) -> &str {
@@ -90,7 +67,7 @@ async fn test_save_roundtrip() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "nsfw".into();
-        let sess = session();
+        let sess = common::sess_admin_csrf(1, "tok");
 
         let v = pluginhandler(
             &state,
@@ -101,7 +78,7 @@ async fn test_save_roundtrip() {
         )
         .await
         .unwrap();
-        assert_eq!(raw(&v), "Configuration saved.");
+        assert_eq!(common::method_raw(&v), "Configuration saved.");
 
         // `save` normalizes (trim, lowercase, de-dup, sort) and stores.
         let mut c = ctx(&state);
@@ -303,7 +280,7 @@ async fn test_csrf_gate() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "nsfw".into();
-        let sess = session();
+        let sess = common::sess_admin_csrf(1, "tok");
 
         // `save` is not `csrf_ignore`d.
         let v = pluginhandler(
@@ -329,7 +306,7 @@ async fn test_disabled_plugin_unknown() {
         // protected path (M7.3's active-aware `get_plugin`).
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "nsfw".into();
-        let sess = session();
+        let sess = common::sess_admin_csrf(1, "tok");
         let v = pluginhandler(
             &state,
             &sess,
@@ -417,34 +394,12 @@ async fn test_cdm_view_runs_render_article_chain() {
             .unwrap();
     }
 
-    fn sess() -> Sess {
-        let mut d = Session::new();
-        d.set("uid", PValue::Int(1));
-        d.set("access_level", PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64));
-        d.set("pwd_hash", PValue::Bytes(b"SHA1:5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8".to_vec()));
-        d.set("auth_module", PValue::Bytes(b"auth_internal".to_vec()));
-        d.set("name", PValue::Bytes(b"admin".to_vec()));
-        d.set("csrf_token", PValue::Bytes(b"tok".to_vec()));
-        let s = Sess::new("nsfw-view".into());
-        s.replace("nsfw-view".into(), d);
-        s
-    }
-    let req = axum::http::Request::builder()
-        .method(axum::http::Method::POST)
-        .uri("/backend.php")
-        .header(axum::http::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-        .body(axum::body::Body::from(
-            "op=Feeds&method=view&feed=1&csrf_token=tok".to_string(),
-        ))
-        .unwrap();
-    let res = ttrss::rpc::handler(
-        axum::extract::State(state.clone()),
-        axum::extract::Extension(sess()),
-        req,
+    let v = common::post_backend_json(
+        &state,
+        common::admin_csrf_sess("tok"),
+        "op=Feeds&method=view&feed=1&csrf_token=tok",
     )
     .await;
-    let bytes = axum::body::to_bytes(res.into_body(), 10 * 1024 * 1024).await.unwrap();
-    let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let content = v
         .pointer("/headlines/content/0/content")
         .and_then(|c| c.as_str())

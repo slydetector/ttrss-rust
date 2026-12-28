@@ -5,12 +5,8 @@
 //! `admin`, access_level 10).
 use crate::common;
 
-use axum::body::to_bytes;
-use axum::extract::{Extension, State};
-use axum::http::{Method, header};
 use serde_json::{Map, Value};
 use test_db::template::with_test_db;
-use ttrss::AppState;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::session::Sess;
@@ -359,25 +355,8 @@ async fn test_admin_gate_denies_non_admin() {
             s
         }
 
-        fn req(body: &str) -> axum::http::Request<axum::body::Body> {
-            axum::http::Request::builder()
-                .method(Method::POST)
-                .uri("/backend.php")
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(axum::body::Body::from(body.to_string()))
-                .unwrap()
-        }
-
-        async fn call(state: &AppState, sess: Sess, body: &str) -> String {
-            let res = ttrss::rpc::handler(State(state.clone()), Extension(sess), req(body)).await;
-            let bytes = to_bytes(res.into_body(), 10 * 1024 * 1024)
-                .await
-                .expect("body");
-            String::from_utf8_lossy(&bytes).into_owned()
-        }
-
         // Non-admin (access_level 0) → the gate rejects with E_UNAUTHORIZED.
-        let s = call(
+        let s = common::post_backend(
             &state,
             sess_with_level(0),
             "op=Pref_Users&method=add&csrf_token=tok&login=gateuser",
@@ -390,7 +369,7 @@ async fn test_admin_gate_denies_non_admin() {
         );
 
         // Admin (access_level 10) → the gate passes and the user is created.
-        let s = call(
+        let s = common::post_backend(
             &state,
             sess_with_level(10),
             "op=Pref_Users&method=add&csrf_token=tok&login=gateuser",

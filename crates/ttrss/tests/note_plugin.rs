@@ -17,27 +17,8 @@ use std::sync::Arc;
 use test_db::template::with_test_db;
 
 use serde_json::{Map, Value, json};
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
 use ttrss::pluginhost::dispatch::pluginhandler;
-use ttrss::pluginhost::plugin::MethodOutput;
 use ttrss::pluginhost::{HostCtx, PluginHost};
-use ttrss::session::Sess;
-
-/// A logged-in session for `uid` with CSRF token `tok` (as login would
-/// create).
-fn session(uid: i32) -> Sess {
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(uid as i64));
-    data.set(
-        "access_level",
-        PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
-    );
-    data.set("csrf_token", PValue::Bytes(b"tok".to_vec()));
-    let sess = Sess::new("note-test".into());
-    sess.replace("note-test".into(), data);
-    sess
-}
 
 fn req(id: &str, note: Option<&str>) -> Map<String, Value> {
     let mut m = Map::new();
@@ -53,22 +34,6 @@ fn code(v: &Value) -> &str {
     v["error"]["code"].as_str().unwrap()
 }
 
-fn raw(v: &MethodOutput) -> &str {
-    match v {
-        MethodOutput::Raw(s) => s,
-        MethodOutput::Response { body, .. } => body,
-        MethodOutput::Json(j) => panic!("expected raw HTML, got JSON: {j}"),
-    }
-}
-
-fn json_of(v: &MethodOutput) -> &Value {
-    match v {
-        MethodOutput::Json(j) => j,
-        MethodOutput::Raw(s) => panic!("expected JSON, got raw HTML: {s}"),
-        MethodOutput::Response { .. } => panic!("expected JSON, got a response"),
-    }
-}
-
 // Save + load: `setnote` writes the note (tags stripped, as `clean()`), and
 // `edit` returns the dialog body with the note in the textarea.
 #[tokio::test]
@@ -76,7 +41,7 @@ async fn test_setnote_then_edit() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "note".into();
-        let sess = session(1);
+        let sess = common::sess_admin_csrf(1, "tok");
 
         let v = pluginhandler(
             &state,
@@ -87,14 +52,14 @@ async fn test_setnote_then_edit() {
         )
         .await
         .unwrap();
-        let j = json_of(&v);
+        let j = common::method_json(&v);
         assert_eq!(j["id"], 1);
         assert_eq!(j["note"], "hello note");
 
         let v = pluginhandler(&state, &sess, "tok", "edit", &req("1", None))
             .await
             .unwrap();
-        let html = raw(&v);
+        let html = common::method_raw(&v);
         // The form the dialog posts back to (hidden op/plugin/method + id).
         assert!(html.contains("name=\"op\""), "{html}");
         assert!(html.contains("value=\"PluginHandler\""), "{html}");
@@ -122,12 +87,12 @@ async fn test_setnote_strips_tags() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "note".into();
-        let sess = session(1);
+        let sess = common::sess_admin_csrf(1, "tok");
 
         let v = pluginhandler(&state, &sess, "tok", "setnote", &req("1", Some("a<b>c")))
             .await
             .unwrap();
-        assert_eq!(json_of(&v)["note"], "ac");
+        assert_eq!(common::method_json(&v)["note"], "ac");
         Ok(())
     })
     .await
@@ -141,12 +106,12 @@ async fn test_edit_no_row_footer_only() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "note".into();
-        let sess = session(1);
+        let sess = common::sess_admin_csrf(1, "tok");
 
         let v = pluginhandler(&state, &sess, "tok", "edit", &req("9999", None))
             .await
             .unwrap();
-        let html = raw(&v);
+        let html = common::method_raw(&v);
         assert!(!html.contains("<textarea"), "{html}");
         assert!(html.contains("<footer class='text-center'>"), "{html}");
         Ok(())
@@ -162,17 +127,17 @@ async fn test_setnote_no_row_noop() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "note".into();
-        let sess = session(1);
+        let sess = common::sess_admin_csrf(1, "tok");
 
         let v = pluginhandler(&state, &sess, "tok", "setnote", &req("9999", Some("x")))
             .await
             .unwrap();
-        assert_eq!(json_of(&v)["id"], 9999);
+        assert_eq!(common::method_json(&v)["id"], 9999);
 
         let v = pluginhandler(&state, &sess, "tok", "edit", &req("9999", None))
             .await
             .unwrap();
-        assert!(!raw(&v).contains("<textarea"));
+        assert!(!common::method_raw(&v).contains("<textarea"));
         Ok(())
     })
     .await
@@ -207,30 +172,25 @@ async fn test_owner_scoping() {
     .await
     .unwrap();
 
-    let sess1 = session(1);
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(2));
-    data.set("access_level", PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64));
-    data.set("csrf_token", PValue::Bytes(b"tok".to_vec()));
-    let sess2 = Sess::new("note-test-2".into());
-    sess2.replace("note-test-2".into(), data);
+    let sess1 = common::sess_admin_csrf(1, "tok");
+    let sess2 = common::sess_admin_csrf(2, "tok");
 
 
     // Owner 1 has no row for the entry: `edit` is footer-only…
     let v = pluginhandler(&state, &sess1, "tok", "edit", &req(&ref_id.to_string(), None)).await.unwrap();
-    assert!(!raw(&v).contains("<textarea"));
+    assert!(!common::method_raw(&v).contains("<textarea"));
     // …and owner 1's `setnote` is a no-op (owner 2's row is untouched)…
     let v = pluginhandler(&state, &sess1, "tok", "setnote", &req(&ref_id.to_string(), Some("sneaky"))).await.unwrap();
-    assert_eq!(json_of(&v)["id"], ref_id);
+    assert_eq!(common::method_json(&v)["id"], ref_id);
 
     // …while owner 2 sets and reads their own note.
     let v = pluginhandler(&state, &sess2, "tok", "setnote", &req(&ref_id.to_string(), Some("o2 note"))).await.unwrap();
-    assert_eq!(json_of(&v)["note"], "o2 note");
+    assert_eq!(common::method_json(&v)["note"], "o2 note");
     let v = pluginhandler(&state, &sess2, "tok", "edit", &req(&ref_id.to_string(), None)).await.unwrap();
-    assert!(raw(&v).contains("name='note'>o2 note</textarea>"));
+    assert!(common::method_raw(&v).contains("name='note'>o2 note</textarea>"));
     // Owner 1 still sees no row of their own.
     let v = pluginhandler(&state, &sess1, "tok", "edit", &req(&ref_id.to_string(), None)).await.unwrap();
-    assert!(!raw(&v).contains("<textarea"));
+    assert!(!common::method_raw(&v).contains("<textarea"));
         Ok(())
     }).await.unwrap();
 }
@@ -242,7 +202,7 @@ async fn test_per_article_scoping() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "note".into();
-        let sess = session(1);
+        let sess = common::sess_admin_csrf(1, "tok");
 
         let v = pluginhandler(
             &state,
@@ -253,19 +213,19 @@ async fn test_per_article_scoping() {
         )
         .await
         .unwrap();
-        assert_eq!(json_of(&v)["note"], "entry one");
+        assert_eq!(common::method_json(&v)["note"], "entry one");
 
         let v = pluginhandler(&state, &sess, "tok", "edit", &req("2", None))
             .await
             .unwrap();
-        let html = raw(&v);
+        let html = common::method_raw(&v);
         assert!(html.contains("<textarea"), "{html}"); // row exists (note empty)
         assert!(!html.contains("entry one"), "{html}");
 
         let v = pluginhandler(&state, &sess, "tok", "edit", &req("1", None))
             .await
             .unwrap();
-        assert!(raw(&v).contains("name='note'>entry one</textarea>"));
+        assert!(common::method_raw(&v).contains("name='note'>entry one</textarea>"));
         Ok(())
     })
     .await
@@ -279,12 +239,12 @@ async fn test_csrf_fail() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "note".into();
-        let sess = session(1);
+        let sess = common::sess_admin_csrf(1, "tok");
 
         let v = pluginhandler(&state, &sess, "WRONG", "setnote", &req("1", Some("x")))
             .await
             .unwrap();
-        assert_eq!(code(json_of(&v)), "E_UNAUTHORIZED");
+        assert_eq!(code(common::method_json(&v)), "E_UNAUTHORIZED");
         Ok(())
     })
     .await
@@ -298,12 +258,12 @@ async fn test_inactive_plugin_unknown() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "auth_internal".into(); // `note` not enabled
-        let sess = session(1);
+        let sess = common::sess_admin_csrf(1, "tok");
 
         let v = pluginhandler(&state, &sess, "tok", "edit", &req("1", None))
             .await
             .unwrap();
-        assert_eq!(code(json_of(&v)), "E_UNKNOWN_PLUGIN");
+        assert_eq!(code(common::method_json(&v)), "E_UNKNOWN_PLUGIN");
         Ok(())
     })
     .await

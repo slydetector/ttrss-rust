@@ -15,21 +15,6 @@ use std::str::FromStr;
 use test_db::template::with_test_db;
 use ttrss::core::db::Db;
 
-/// Insert a user and return its id.
-async fn create_user(db: &Db, uid: i32, access_level: i32) -> i32 {
-    sqlx::query(
-        "INSERT INTO ttrss_users (id, login, pwd_hash, access_level, last_login) \
-         VALUES ($1, $2, 'SHA1:00', $3, NOW())",
-    )
-    .bind(uid)
-    .bind(format!("test-user-{uid}"))
-    .bind(access_level)
-    .execute(db.pool())
-    .await
-    .expect("create user");
-    uid
-}
-
 /// Insert a `ttrss_entries` row (a minimal valid entry) and return its id.
 async fn create_entry(db: &Db, guid: &str) -> i32 {
     sqlx::query_scalar(
@@ -152,7 +137,7 @@ fn test_is_due_hourly() {
 async fn test_purge_orphans() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
-        let uid = create_user(&db, 400, 0).await;
+        let uid = common::create_user_active(&db, 400, 0).await;
         let feed_id = common::create_feed(&db, 400, uid, "http://example.com/f400").await;
 
         // An entry that has a user_entry (should survive).
@@ -191,7 +176,7 @@ async fn test_disable_failed_feeds() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let cfg = common::test_config(); // daemon_unsuccessful_days_limit = 30
-        let uid = create_user(&db, 401, 0).await;
+        let uid = common::create_user_active(&db, 401, 0).await;
 
         // A feed that failed to update for > 30 days but is still being attempted
         // (last_updated within the last day) → should be disabled.
@@ -295,7 +280,7 @@ async fn test_cleanup_feed_icons() {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let tc = common::test_cfg(); // per-test temp cache dir (dropped at test end)
         let cfg = tc.cfg.clone(); // cache_max_days = 7
-        let uid = create_user(&db, 403, 0).await;
+        let uid = common::create_user_active(&db, 403, 0).await;
 
         // The per-test cache dir as the feed-icon cache.
         let dir = tc.cache_dir().to_path_buf();
@@ -484,7 +469,7 @@ async fn test_purge_feed() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let cfg = common::test_config();
-        let uid = create_user(&db, 404, 0).await;
+        let uid = common::create_user_active(&db, 404, 0).await;
         let feed_id = common::create_feed(&db, 404, uid, "http://example.com/f404").await;
 
         // Set the feed's purge_interval to 7 days (so purge_feed(feed_id, 0) uses 7).
@@ -543,7 +528,7 @@ async fn test_purge_feed_disabled() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         let cfg = common::test_config();
-        let uid = create_user(&db, 405, 0).await;
+        let uid = common::create_user_active(&db, 405, 0).await;
         // A feed with purge_interval = 0; set the owner's PURGE_OLD_DAYS pref to 0
         // so the effective interval is 0 (disabled).
         let feed_id = common::create_feed(&db, 405, uid, "http://example.com/f405").await;

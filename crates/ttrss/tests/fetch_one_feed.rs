@@ -14,13 +14,7 @@ use std::sync::Arc;
 
 use test_db::template::with_test_db;
 use ttrss::core::db::Db;
-use ttrss::pluginhost::PluginHost;
 use ttrss::updates::{FeedUpdateFlags, fetch_one_feed};
-/// An empty plugin host — the `HOOK_ARTICLE_FILTER` chain is a no-op with
-/// no plugins (M7.9), so these tests exercise the plugin-free path.
-fn no_plugins() -> PluginHost {
-    PluginHost::startup(&[])
-}
 
 use common::{Canned, MockServer};
 
@@ -84,18 +78,6 @@ async fn update_interval(db: &Db, feed_id: i32) -> i32 {
         .expect("update_interval")
 }
 
-/// `ttrss_entries` count for a feed (entries ⋈ user_entries by ref_id).
-async fn entry_count(db: &Db, feed_id: i32) -> i64 {
-    sqlx::query_scalar(
-        "SELECT COUNT(*) FROM ttrss_entries e \
-         JOIN ttrss_user_entries ue ON e.id = ue.ref_id WHERE ue.feed_id = $1",
-    )
-    .bind(feed_id)
-    .fetch_one(db.pool())
-    .await
-    .expect("entry count")
-}
-
 // A successful update (a 200 with parseable XML): the feed's articles are
 // ingested + the success metadata is stamped.
 #[tokio::test]
@@ -115,7 +97,7 @@ async fn test_fetch_one_feed_success() {
         let outcome = fetch_one_feed(
             db.pool(),
             &cfg,
-            Arc::new(no_plugins()),
+            Arc::new(common::no_plugins()),
             feed_id,
             &FeedUpdateFlags::default(),
             None,
@@ -127,7 +109,7 @@ async fn test_fetch_one_feed_success() {
         assert!(last_successful_update_is_set(&db, feed_id).await);
         assert_eq!(last_error(&db, feed_id).await, "");
         assert!(last_unconditional_is_set(&db, feed_id).await);
-        assert_eq!(entry_count(&db, feed_id).await, 1);
+        assert_eq!(common::entry_count(&db, feed_id).await, 1);
         // The `last_modified` is recorded (for the next conditional request).
         assert_eq!(
             last_modified(&db, feed_id).await,
@@ -192,7 +174,7 @@ async fn test_fetch_one_feed_tsvector_uses_search_language_pref() {
             let outcome = fetch_one_feed(
                 db.pool(),
                 &cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 &FeedUpdateFlags::default(),
                 None,
@@ -243,7 +225,7 @@ async fn test_fetch_one_feed_304() {
     .await
     .expect("seed conditional state");
 
-    let outcome = fetch_one_feed(db.pool(), &cfg, Arc::new(no_plugins()), feed_id, &FeedUpdateFlags::default(), None).await.expect("fetch");
+    let outcome = fetch_one_feed(db.pool(), &cfg, Arc::new(common::no_plugins()), feed_id, &FeedUpdateFlags::default(), None).await.expect("fetch");
     assert!(outcome.success, "expected a 304 to succeed");
     assert_eq!(outcome.new_articles, 0);
     assert_eq!(last_error(&db, feed_id).await, "");
@@ -256,7 +238,7 @@ async fn test_fetch_one_feed_304() {
             .await
             .expect("last_unconditional");
     assert!(lu.is_some());
-    assert_eq!(entry_count(&db, feed_id).await, 0);
+    assert_eq!(common::entry_count(&db, feed_id).await, 0);
         Ok(())
     }).await.unwrap();
 }
@@ -280,7 +262,7 @@ async fn test_fetch_one_feed_429() {
         let outcome = fetch_one_feed(
             db.pool(),
             &cfg,
-            Arc::new(no_plugins()),
+            Arc::new(common::no_plugins()),
             feed_id,
             &FeedUpdateFlags::default(),
             None,
@@ -333,7 +315,7 @@ async fn test_fetch_one_feed_network_error() {
         let outcome = fetch_one_feed(
             db.pool(),
             &cfg,
-            Arc::new(no_plugins()),
+            Arc::new(common::no_plugins()),
             feed_id,
             &FeedUpdateFlags::default(),
             None,
@@ -377,7 +359,7 @@ async fn test_fetch_one_feed_parse_failure() {
         let outcome = fetch_one_feed(
             db.pool(),
             &cfg,
-            Arc::new(no_plugins()),
+            Arc::new(common::no_plugins()),
             feed_id,
             &FeedUpdateFlags::default(),
             None,
@@ -414,7 +396,7 @@ async fn test_fetch_one_feed_readonly_owner() {
         let outcome = fetch_one_feed(
             db.pool(),
             &cfg,
-            Arc::new(no_plugins()),
+            Arc::new(common::no_plugins()),
             feed_id,
             &FeedUpdateFlags::default(),
             None,
@@ -461,7 +443,7 @@ async fn test_fetch_one_feed_resolves_unknown_title_via_basic_info() {
         let outcome = fetch_one_feed(
             db.pool(),
             &cfg,
-            Arc::new(no_plugins()),
+            Arc::new(common::no_plugins()),
             feed_id,
             &FeedUpdateFlags::default(),
             None,

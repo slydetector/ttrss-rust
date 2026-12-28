@@ -16,24 +16,8 @@ use std::sync::Arc;
 use test_db::template::with_test_db;
 
 use ttrss::AppState;
-use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
 use ttrss::pluginhost::host::HostCtx;
 use ttrss::sanitizer;
-use ttrss::session::Sess;
-
-fn session() -> Sess {
-    let mut data = Session::new();
-    data.set("uid", PValue::Int(1));
-    data.set(
-        "access_level",
-        PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
-    );
-    data.set("csrf_token", PValue::Bytes(b"tok".to_vec()));
-    let sess = Sess::new("no-iframe-test".into());
-    sess.replace("no-iframe-test".into(), data);
-    sess
-}
 
 /// The full async `sanitize` (core + the M7.6 `HOOK_SANITIZE` hook stage) with the
 /// given active sets — the full pipeline the read paths use.
@@ -73,7 +57,6 @@ async fn test_pipeline_removes_iframes() {
     with_test_db(|url| async move {
     let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "no_iframes".into();
-    let _sess = session();
 
     // no_iframes active (system list).
     let out = pipeline(
@@ -99,7 +82,6 @@ async fn test_pipeline_noop_when_inactive() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "no_iframes".into();
-        let _sess = session();
 
         // Registered (it is in the registry) but not active for this owner:
         // the hook stage has an empty order and the iframe survives the core
@@ -128,7 +110,6 @@ async fn test_user_enabled() {
     with_test_db(|url| async move {
         let common::TestEnv { mut state, .. } = common::TestEnv::admin(&url).build().await;
         state.config.plugins = "no_iframes".into();
-        let _sess = session();
 
         // no_iframes is not a system plugin: the user-enabled list activates it
         // (the `_ENABLED_PLUGINS` shape the dispatch ctxs use).

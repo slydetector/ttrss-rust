@@ -9,16 +9,11 @@
 
 use crate::common;
 
-use axum::body::to_bytes;
-use axum::extract::{Extension, State};
-use axum::http::{Method, header};
 use serde_json::{Value, json};
 use test_db::template::with_test_db;
 use ttrss::AppState;
 use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
-use ttrss::core::session::Session;
-use ttrss::session::Sess;
 
 /// `$_REQUEST` payload as the handler's `extra` map.
 /// One feed row: the columns `editsaveops` reads/writes.
@@ -1398,42 +1393,8 @@ async fn test_dispatch_case_insensitive() {
         let db: Db = common::make_db_from_url(&url).await.expect("test db");
         let state = AppState::new(common::test_config(), db);
 
-        // A session for `uid = 1` (admin) with the stored pwd hash + a valid csrf
-        // token, so `validate_session` + the CSRF gate pass and routing is the test.
-        fn sess() -> Sess {
-            let mut d = Session::new();
-            d.set("uid", PValue::Int(1));
-            d.set(
-                "access_level",
-                PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
-            );
-            d.set(
-                "pwd_hash",
-                PValue::Bytes(b"SHA1:5baa61e4c9b93f3f0682250b6cf8331b7ee68fd8".to_vec()),
-            );
-            d.set("auth_module", PValue::Bytes(b"auth_internal".to_vec()));
-            d.set("name", PValue::Bytes(b"admin".to_vec()));
-            d.set("csrf_token", PValue::Bytes(b"tok".to_vec()));
-            let s = Sess::new("test-sid".to_string());
-            s.replace("test-sid".to_string(), d);
-            s
-        }
-
-        fn req(body: &str) -> axum::http::Request<axum::body::Body> {
-            axum::http::Request::builder()
-                .method(Method::POST)
-                .uri("/backend.php")
-                .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
-                .body(axum::body::Body::from(body.to_string()))
-                .unwrap()
-        }
-
         async fn call(state: &AppState, body: &str) -> Value {
-            let res = ttrss::rpc::handler(State(state.clone()), Extension(sess()), req(body)).await;
-            let bytes = to_bytes(res.into_body(), 10 * 1024 * 1024)
-                .await
-                .expect("body");
-            serde_json::from_str(&String::from_utf8_lossy(&bytes)).expect("json")
+            common::post_backend_json(state, common::admin_csrf_sess("tok"), body).await
         }
 
         // `batchsubscribe` (lowercased from the frontend's `batchSubscribe`) returns

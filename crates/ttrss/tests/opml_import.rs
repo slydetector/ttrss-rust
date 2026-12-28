@@ -452,17 +452,19 @@ async fn test_dispatch_pref_feeds_importopml() {
   </body>
 </opml>"#;
 
+    use std::fmt::Write as _;
     let boundary = "----testboundary123";
     let mut body = String::new();
     for (name, value) in [("op", "Pref_Feeds"), ("method", "importOpml"), ("csrf_token", "tok")] {
-        body.push_str(&format!(
+        let _ = write!(
+            body,
             "--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
-        ));
+        );
     }
-    body.push_str(&format!(
-        "--{boundary}\r\nContent-Disposition: form-data; name=\"opml_file\"; filename=\"feeds.opml\"\r\nContent-Type: application/octet-stream\r\n\r\n{opml}\r\n"
-    ));
-    body.push_str(&format!("--{boundary}--\r\n"));
+    let _ = write!(
+        body,
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"opml_file\"; filename=\"feeds.opml\"\r\nContent-Type: application/octet-stream\r\n\r\n{opml}\r\n--{boundary}--\r\n"
+    );
 
     let req = axum::http::Request::builder()
         .method(axum::http::Method::POST)

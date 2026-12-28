@@ -1206,10 +1206,11 @@ fn cat_entries(counters: &[Value]) -> Vec<&Value> {
 async fn test_get_all_counters_handler_feed_ids_array() {
     with_test_db(|url| async move {
         let (state, sess) = setup_state(&url).await;
-        let mut extra = Map::new();
-        extra.insert("seq".into(), json!("7"));
-        extra.insert("feed_id_count".into(), json!(2));
-        extra.insert("feed_ids".into(), json!(["1", "2"]));
+        let extra = common::params![
+            ("seq", json!("7")),
+            ("feed_id_count", json!(2)),
+            ("feed_ids", json!(["1", "2"])),
+        ];
         let v = counters::get_all_counters(&state, &sess, &extra).await;
 
         assert_eq!(v["seq"], json!(7), "seq: (int) cast of the string '7'");
@@ -1251,8 +1252,7 @@ async fn test_get_all_counters_handler_feed_ids_array() {
 async fn test_get_all_counters_handler_no_counts_returns_all() {
     with_test_db(|url| async move {
         let (state, sess) = setup_state(&url).await;
-        let mut extra = Map::new();
-        extra.insert("seq".into(), json!(3));
+        let extra = common::params![("seq", json!(3))];
         let v = counters::get_all_counters(&state, &sess, &extra).await;
 
         assert_eq!(v["seq"], json!(3));
@@ -1280,9 +1280,10 @@ async fn test_get_all_counters_handler_no_counts_returns_all() {
 async fn test_get_all_counters_handler_feed_id_count_minus_one() {
     with_test_db(|url| async move {
         let (state, sess) = setup_state(&url).await;
-        let mut extra = Map::new();
-        extra.insert("feed_id_count".into(), json!(-1));
-        extra.insert("feed_ids".into(), json!(["1", "2"]));
+        let extra = common::params![
+            ("feed_id_count", json!(-1)),
+            ("feed_ids", json!(["1", "2"]))
+        ];
         let v = counters::get_all_counters(&state, &sess, &extra).await;
 
         let c = v["counters"].as_array().expect("counters array");
@@ -1311,9 +1312,7 @@ async fn test_get_all_counters_handler_disable_conditional() {
         .await
         .expect("set DISABLE_CONDITIONAL_COUNTERS");
 
-        let mut extra = Map::new();
-        extra.insert("feed_id_count".into(), json!(2));
-        extra.insert("feed_ids".into(), json!(["1", "2"]));
+        let extra = common::params![("feed_id_count", json!(2)), ("feed_ids", json!(["1", "2"]))];
         let v = counters::get_all_counters(&state, &sess, &extra).await;
 
         let c = v["counters"].as_array().expect("counters array");
@@ -1344,11 +1343,12 @@ async fn test_get_all_counters_handler_disable_conditional() {
 async fn test_get_all_counters_handler_label_ids_subset() {
     with_test_db(|url| async move {
         let (state, sess) = setup_state(&url).await;
-        let mut extra = Map::new();
-        extra.insert("feed_id_count".into(), json!(2));
-        extra.insert("feed_ids".into(), json!(["1", "2"]));
-        extra.insert("label_id_count".into(), json!(1));
-        extra.insert("label_ids".into(), json!("1"));
+        let extra = common::params![
+            ("feed_id_count", json!(2)),
+            ("feed_ids", json!(["1", "2"])),
+            ("label_id_count", json!(1)),
+            ("label_ids", json!("1")),
+        ];
         let v = counters::get_all_counters(&state, &sess, &extra).await;
 
         let c = v["counters"].as_array().expect("counters array");
@@ -1392,9 +1392,7 @@ async fn test_all_counters_piggybacks_runtime_info_on_full_poll_only() {
         assert!(ri.get("max_feed_id").is_some());
 
         // Feed-scoped poll → no `runtime-info`.
-        let mut extra = Map::new();
-        extra.insert("feed_id_count".to_string(), json!(1));
-        extra.insert("feed_ids".to_string(), json!([1]));
+        let extra = common::params![("feed_id_count", json!(1)), ("feed_ids", json!([1]))];
         let scoped = counters::get_all_counters(&state, &sess, &extra).await;
         assert!(scoped.get("counters").is_some());
         assert!(

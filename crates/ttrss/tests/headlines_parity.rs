@@ -671,10 +671,11 @@ async fn test_headlines_feed_title_is_cleaned() {
             .await
             .expect("set feed title");
 
-        let mut extra = serde_json::Map::new();
-        extra.insert("feed".into(), serde_json::json!("-4")); // Feeds::FEED_ALL
-        extra.insert("view_mode".into(), serde_json::json!("all_articles"));
-        extra.insert("order_by".into(), serde_json::json!("default"));
+        let extra = common::params![
+            ("feed", serde_json::json!("-4")), // Feeds::FEED_ALL
+            ("view_mode", serde_json::json!("all_articles")),
+            ("order_by", serde_json::json!("default")),
+        ];
         let reply = ttrss::headlines::view(&state, &sess, &extra).await;
 
         let content = reply

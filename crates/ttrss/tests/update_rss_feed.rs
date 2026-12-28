@@ -19,12 +19,6 @@ use ttrss::pluginhost::host::HostCtx;
 use ttrss::pluginhost::{About, HOOK_ARTICLE_FILTER, Plugin, PluginHost};
 use ttrss::updates::{FeedUpdateFlags, update_rss_feed};
 
-/// An empty plugin host — the pipeline's `HOOK_ARTICLE_FILTER` chain is a
-/// no-op with no plugins (M7.9), so these tests exercise the plugin-free path.
-fn no_plugins() -> PluginHost {
-    PluginHost::startup(&[])
-}
-
 /// The recorded mock feed (a single Atom entry, "x-21may2020").
 const MOCK_FEED: &str = include_str!("../../../tt-rss/tests_integration/feed.xml");
 
@@ -49,18 +43,6 @@ const ENCLOSURE_FEED: &str = r#"<?xml version="1.0" encoding="utf-8"?>
     <content type="html">...</content>
   </entry>
 </feed>"#;
-
-/// `ttrss_entries` count for a feed (PHP: entries ⋈ user_entries by ref_id).
-async fn entry_count(db: &Db, feed_id: i32) -> i64 {
-    sqlx::query_scalar(
-        "SELECT COUNT(*) FROM ttrss_entries e \
-         JOIN ttrss_user_entries ue ON e.id = ue.ref_id WHERE ue.feed_id = $1",
-    )
-    .bind(feed_id)
-    .fetch_one(db.pool())
-    .await
-    .expect("entry count")
-}
 
 /// The feed's `last_successful_update` (non-null when a successful update ran).
 async fn last_successful_update_is_set(db: &Db, feed_id: i32) -> bool {
@@ -90,7 +72,7 @@ async fn test_nonexistent_feed_returns_false() {
             !update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 9999,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -119,7 +101,7 @@ async fn test_readonly_user_cannot_update_feed() {
             !update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -147,7 +129,7 @@ async fn test_successful_update_returns_true() {
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -156,7 +138,7 @@ async fn test_successful_update_returns_true() {
             .await
             .expect("update")
         );
-        assert_eq!(entry_count(&db, feed_id).await, 1);
+        assert_eq!(common::entry_count(&db, feed_id).await, 1);
         Ok(())
     })
     .await
@@ -191,7 +173,7 @@ async fn test_custom_icon_missing_file_flag_cleared() {
         update_rss_feed(
             db.pool(),
             &tc.cfg,
-            Arc::new(no_plugins()),
+            Arc::new(common::no_plugins()),
             feed_id,
             MOCK_FEED,
             &FeedUpdateFlags::default(),
@@ -235,7 +217,7 @@ async fn test_feed_metadata_updated() {
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -265,7 +247,7 @@ async fn test_article_fields_stored_correctly() {
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -323,7 +305,7 @@ async fn test_enclosure_stored_on_update() {
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 ENCLOSURE_FEED,
                 &FeedUpdateFlags::default(),
@@ -376,7 +358,7 @@ async fn test_second_update_does_not_create_duplicate() {
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -385,13 +367,13 @@ async fn test_second_update_does_not_create_duplicate() {
             .await
             .expect("update #1")
         );
-        assert_eq!(entry_count(&db, feed_id).await, 1);
+        assert_eq!(common::entry_count(&db, feed_id).await, 1);
 
         assert!(
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -400,7 +382,7 @@ async fn test_second_update_does_not_create_duplicate() {
             .await
             .expect("update #2")
         );
-        assert_eq!(entry_count(&db, feed_id).await, 1); // still 1, not 2
+        assert_eq!(common::entry_count(&db, feed_id).await, 1); // still 1, not 2
         Ok(())
     })
     .await
@@ -420,7 +402,7 @@ async fn test_parse_error_returns_false() {
             !update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 BAD_FEED,
                 &FeedUpdateFlags::default(),
@@ -533,7 +515,7 @@ async fn test_filter_action_drops_article() {
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -544,7 +526,7 @@ async fn test_filter_action_drops_article() {
         );
         // The base entry is created, but the `filter` action drops it (no user entry).
         assert_eq!(
-            entry_count(&db, feed_id).await,
+            common::entry_count(&db, feed_id).await,
             0,
             "article should be filtered out (no user entry)"
         );
@@ -577,7 +559,7 @@ async fn test_score_action_marks_starred() {
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -609,7 +591,7 @@ async fn test_score_action_below_read_threshold() {
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -641,7 +623,7 @@ async fn test_catchup_action_marks_read() {
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -672,7 +654,7 @@ async fn test_tag_action_adds_tags() {
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -705,7 +687,7 @@ async fn test_ignore_tag_removes_tag() {
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -748,7 +730,7 @@ async fn test_blacklisted_tag_removed() {
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),
@@ -790,7 +772,7 @@ async fn test_label_action_assigns_label() {
             update_rss_feed(
                 db.pool(),
                 &tc.cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 MOCK_FEED,
                 &FeedUpdateFlags::default(),

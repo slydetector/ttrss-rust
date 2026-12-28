@@ -18,13 +18,7 @@ use crate::common;
 
 use std::sync::Arc;
 use ttrss::core::db::Db;
-use ttrss::pluginhost::PluginHost;
 use ttrss::updates::{FeedUpdateFlags, fetch_one_feed};
-/// An empty plugin host — the `HOOK_ARTICLE_FILTER` chain is a no-op with
-/// no plugins (M7.9), so these tests exercise the plugin-free path.
-fn no_plugins() -> PluginHost {
-    PluginHost::startup(&[])
-}
 
 use common::{Canned, MockServer};
 use test_db::template::with_test_db;
@@ -207,7 +201,7 @@ async fn test_batch_smoke() {
             let outcome = fetch_one_feed(
                 db.pool(),
                 &cfg,
-                Arc::new(no_plugins()),
+                Arc::new(common::no_plugins()),
                 feed_id,
                 &FeedUpdateFlags::default(),
                 None,

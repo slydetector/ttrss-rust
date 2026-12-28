@@ -183,6 +183,105 @@ pub fn sess_auth_module(uid: i32) -> ttrss::session::Sess {
     sess
 }
 
+/// Full admin session (`uid = 1`, `ACCESS_LEVEL_ADMIN`, fixture `pwd_hash`,
+/// `auth_internal`, `name = "admin"`) plus a CSRF token for `rpc::handler`.
+pub fn admin_csrf_sess(csrf: &str) -> ttrss::session::Sess {
+    use ttrss::core::phpser::Value as PValue;
+    use ttrss::core::session::Session;
+    use ttrss::session::Sess;
+    let mut data = Session::new();
+    data.set("uid", PValue::Int(1));
+    data.set(
+        "access_level",
+        PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
+    );
+    data.set(
+        "pwd_hash",
+        PValue::Bytes(ADMIN_PWD_HASH.as_bytes().to_vec()),
+    );
+    data.set("auth_module", PValue::Bytes(b"auth_internal".to_vec()));
+    data.set("name", PValue::Bytes(b"admin".to_vec()));
+    data.set("csrf_token", PValue::Bytes(csrf.as_bytes().to_vec()));
+    let sess = Sess::new("test-sid".to_string());
+    sess.replace("test-sid".to_string(), data);
+    sess
+}
+
+/// Admin-level session for `uid` with a CSRF token (no `pwd_hash`).
+pub fn sess_admin_csrf(uid: i32, csrf: &str) -> ttrss::session::Sess {
+    use ttrss::core::phpser::Value as PValue;
+    use ttrss::core::session::Session;
+    use ttrss::session::Sess;
+    let mut data = Session::new();
+    data.set("uid", PValue::Int(uid as i64));
+    data.set(
+        "access_level",
+        PValue::Int(ttrss::core::user::ACCESS_LEVEL_ADMIN as i64),
+    );
+    data.set("csrf_token", PValue::Bytes(csrf.as_bytes().to_vec()));
+    let sess = Sess::new("test-sid".to_string());
+    sess.replace("test-sid".to_string(), data);
+    sess
+}
+
+/// POST a form-encoded body to `/backend.php` through `ttrss::rpc::handler`
+/// and return the response body as a `String`.
+pub async fn post_backend(
+    state: &ttrss::AppState,
+    sess: ttrss::session::Sess,
+    body: impl Into<String>,
+) -> String {
+    let req = axum::http::Request::builder()
+        .method(axum::http::Method::POST)
+        .uri("/backend.php")
+        .header(
+            axum::http::header::CONTENT_TYPE,
+            "application/x-www-form-urlencoded",
+        )
+        .body(axum::body::Body::from(body.into()))
+        .unwrap();
+    let res = ttrss::rpc::handler(
+        axum::extract::State(state.clone()),
+        axum::extract::Extension(sess),
+        req,
+    )
+    .await;
+    let bytes = axum::body::to_bytes(res.into_body(), 10 * 1024 * 1024)
+        .await
+        .expect("body");
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// POST a form-encoded body to `/backend.php` and parse the response as JSON.
+pub async fn post_backend_json(
+    state: &ttrss::AppState,
+    sess: ttrss::session::Sess,
+    body: impl Into<String>,
+) -> serde_json::Value {
+    let text = post_backend(state, sess, body).await;
+    serde_json::from_str(&text).expect("json")
+}
+
+/// Extract raw text/HTML from a plugin `MethodOutput`, panicking on JSON.
+pub fn method_raw(v: &ttrss::pluginhost::plugin::MethodOutput) -> &str {
+    use ttrss::pluginhost::plugin::MethodOutput;
+    match v {
+        MethodOutput::Raw(s) => s,
+        MethodOutput::Response { body, .. } => body,
+        MethodOutput::Json(j) => panic!("expected raw output, got JSON: {j}"),
+    }
+}
+
+/// Extract JSON from a plugin `MethodOutput`, panicking on raw/response output.
+pub fn method_json(v: &ttrss::pluginhost::plugin::MethodOutput) -> &serde_json::Value {
+    use ttrss::pluginhost::plugin::MethodOutput;
+    match v {
+        MethodOutput::Json(j) => j,
+        MethodOutput::Raw(s) => panic!("expected JSON, got raw output: {s}"),
+        MethodOutput::Response { .. } => panic!("expected JSON, got a response"),
+    }
+}
+
 /// Build a `serde_json::Map` from `("key", value)` pairs, e.g.
 /// `params![("cat_id", json!(1)), ("search", json!("rust"))]`.
 macro_rules! params {
@@ -209,6 +308,50 @@ pub async fn create_user(db: &Db, uid: i32, access_level: i32) -> i32 {
     .await
     .expect("create user");
     uid
+}
+
+/// Insert a user with a recent `last_login = NOW()` and return its id.
+pub async fn create_user_active(db: &Db, uid: i32, access_level: i32) -> i32 {
+    sqlx::query(
+        "INSERT INTO ttrss_users (id, login, pwd_hash, access_level, last_login) \
+         VALUES ($1, $2, 'SHA1:00', $3, NOW())",
+    )
+    .bind(uid)
+    .bind(format!("test-user-{uid}"))
+    .bind(access_level)
+    .execute(db.pool())
+    .await
+    .expect("create user");
+    uid
+}
+
+/// Count `ttrss_entries` rows linked to `feed_id` via `ttrss_user_entries`.
+pub async fn entry_count(db: &Db, feed_id: i32) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COUNT(*) FROM ttrss_entries e \
+         JOIN ttrss_user_entries ue ON e.id = ue.ref_id WHERE ue.feed_id = $1",
+    )
+    .bind(feed_id)
+    .fetch_one(db.pool())
+    .await
+    .expect("entry count")
+}
+
+/// Default-profile (`profile IS NULL`) pref override for owner 1.
+pub async fn pref_value(db: &sqlx::PgPool, pref_name: &str) -> Option<String> {
+    sqlx::query_scalar(
+        "SELECT value FROM ttrss_user_prefs2 \
+         WHERE owner_uid = 1 AND pref_name = $1 AND profile IS NULL",
+    )
+    .bind(pref_name)
+    .fetch_optional(db)
+    .await
+    .unwrap()
+}
+
+/// An empty [`ttrss::pluginhost::PluginHost`] for plugin-free update tests.
+pub fn no_plugins() -> ttrss::pluginhost::PluginHost {
+    ttrss::pluginhost::PluginHost::startup(&[])
 }
 
 /// Insert a feed owned by `owner_uid` (`Test Feed {id}`) and return its id.
@@ -407,16 +550,17 @@ impl MockServer {
                     let resps = r.lock().unwrap();
                     resps[idx.min(resps.len().saturating_sub(1))].clone()
                 };
+                use std::fmt::Write as _;
                 let mut have_cl = false;
                 let mut s = format!("HTTP/1.1 {} {}\r\n", resp.status, resp.reason);
                 for (k, v) in &resp.headers {
-                    s.push_str(&format!("{k}: {v}\r\n"));
+                    let _ = write!(s, "{k}: {v}\r\n");
                     if k.eq_ignore_ascii_case("content-length") {
                         have_cl = true;
                     }
                 }
                 if !have_cl {
-                    s.push_str(&format!("Content-Length: {}\r\n", resp.body.len()));
+                    let _ = write!(s, "Content-Length: {}\r\n", resp.body.len());
                 }
                 s.push_str("Connection: close\r\n\r\n");
                 let mut out = s.into_bytes();

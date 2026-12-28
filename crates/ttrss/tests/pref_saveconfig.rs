@@ -20,20 +20,6 @@ async fn setup(url: &str) -> common::TestEnv {
     common::TestEnv::uid(url, 1).with_self_url().build().await
 }
 
-/// `$_REQUEST` payload as the handler's `extra` map.
-/// The default-profile (profile IS NULL) override value for a pref (None if
-/// the override row is absent).
-async fn pref_value(db: &Pool, pref_name: &str) -> Option<String> {
-    sqlx::query_scalar(
-        "SELECT value FROM ttrss_user_prefs2 \
-         WHERE owner_uid = 1 AND pref_name = $1 AND profile IS NULL",
-    )
-    .bind(pref_name)
-    .fetch_optional(db)
-    .await
-    .unwrap()
-}
-
 /// Count uid 1's default-profile pref overrides.
 async fn pref_count(db: &Pool) -> i64 {
     sqlx::query_scalar(
@@ -71,12 +57,14 @@ async fn test_saveconfig_sets_prefs() {
 
         // A changed Bool pref is stored as its string form (false -> "").
         assert_eq!(
-            pref_value(db, "COMBINED_DISPLAY_MODE").await.as_deref(),
+            common::pref_value(db, "COMBINED_DISPLAY_MODE")
+                .await
+                .as_deref(),
             Some("")
         );
         // A Str pref is stored verbatim.
         assert_eq!(
-            pref_value(db, "USER_STYLESHEET").await.as_deref(),
+            common::pref_value(db, "USER_STYLESHEET").await.as_deref(),
             Some("body { color: red; }")
         );
         assert_eq!(msg, "The configuration was saved.");
@@ -108,12 +96,14 @@ async fn test_saveconfig_boolean_default() {
         .await;
 
         assert_eq!(
-            pref_value(db, "SHOW_CONTENT_PREVIEW").await.as_deref(),
+            common::pref_value(db, "SHOW_CONTENT_PREVIEW")
+                .await
+                .as_deref(),
             Some("")
         );
         // `HIDE_READ_FEEDS` (default false) set to false is a no-op in `set` (no
         // override row written), so it resolves to the default.
-        assert_eq!(pref_value(db, "HIDE_READ_FEEDS").await, None);
+        assert_eq!(common::pref_value(db, "HIDE_READ_FEEDS").await, None);
         Ok(())
     })
     .await
@@ -137,9 +127,9 @@ async fn test_saveconfig_ignores_invalid_pref() {
         )
         .await;
 
-        assert_eq!(pref_value(db, "NOT_A_PREF").await, None);
+        assert_eq!(common::pref_value(db, "NOT_A_PREF").await, None);
         assert_eq!(
-            pref_value(db, "USER_STYLESHEET").await.as_deref(),
+            common::pref_value(db, "USER_STYLESHEET").await.as_deref(),
             Some("a")
         );
         Ok(())
@@ -164,7 +154,7 @@ async fn test_saveconfig_blacklisted_tags_normalized() {
         .await;
 
         assert_eq!(
-            pref_value(db, "BLACKLISTED_TAGS").await.as_deref(),
+            common::pref_value(db, "BLACKLISTED_TAGS").await.as_deref(),
             Some("main, news, t:5")
         );
         Ok(())
@@ -189,7 +179,7 @@ async fn test_saveconfig_need_reload_on_theme_change() {
 
         assert_eq!(msg, "PREFS_NEED_RELOAD");
         assert_eq!(
-            pref_value(db, "USER_CSS_THEME").await.as_deref(),
+            common::pref_value(db, "USER_CSS_THEME").await.as_deref(),
             Some("dark")
         );
         Ok(())
@@ -242,7 +232,9 @@ async fn test_saveconfig_digest_time_resets() {
 
         assert!(last_digest_sent(db).await.is_none());
         assert_eq!(
-            pref_value(db, "DIGEST_PREFERRED_TIME").await.as_deref(),
+            common::pref_value(db, "DIGEST_PREFERRED_TIME")
+                .await
+                .as_deref(),
             Some("05:00")
         );
         Ok(())
@@ -280,10 +272,10 @@ async fn test_resetconfig_discards_overrides() {
         assert_eq!(msg, "PREFS_NEED_RELOAD");
 
         // The overrides are gone; `_PREFS_MIGRATED` survives.
-        assert_eq!(pref_value(db, "SHOW_CONTENT_PREVIEW").await, None);
-        assert_eq!(pref_value(db, "USER_STYLESHEET").await, None);
+        assert_eq!(common::pref_value(db, "SHOW_CONTENT_PREVIEW").await, None);
+        assert_eq!(common::pref_value(db, "USER_STYLESHEET").await, None);
         assert_eq!(
-            pref_value(db, "_PREFS_MIGRATED").await.as_deref(),
+            common::pref_value(db, "_PREFS_MIGRATED").await.as_deref(),
             Some("1")
         );
         Ok(())

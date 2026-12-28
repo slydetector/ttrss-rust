@@ -10,26 +10,10 @@ use crate::common;
 use serde_json::{Value, json};
 use test_db::template::with_test_db;
 
-type Pool = sqlx::PgPool;
-
 /// The template database + a session carrying `uid = 1` (owner of the
 /// fixture rows).
 async fn setup(url: &str) -> common::TestEnv {
     common::TestEnv::uid(url, 1).with_self_url().build().await
-}
-
-/// `$_REQUEST` payload as the handler's `extra` map.
-/// The default-profile (profile IS NULL) override value for a pref (None if
-/// the override row is absent).
-async fn pref_value(db: &Pool, pref_name: &str) -> Option<String> {
-    sqlx::query_scalar(
-        "SELECT value FROM ttrss_user_prefs2 \
-         WHERE owner_uid = 1 AND pref_name = $1 AND profile IS NULL",
-    )
-    .bind(pref_name)
-    .fetch_optional(db)
-    .await
-    .unwrap()
 }
 
 #[tokio::test]
@@ -50,7 +34,9 @@ async fn test_set_pref_sets_bool() {
         )
         .await;
         assert_eq!(
-            pref_value(db, "COMBINED_DISPLAY_MODE").await.as_deref(),
+            common::pref_value(db, "COMBINED_DISPLAY_MODE")
+                .await
+                .as_deref(),
             Some("")
         );
         assert_eq!(
@@ -79,7 +65,7 @@ async fn test_set_pref_stylesheet_keeps_tags() {
         )
         .await;
         assert_eq!(
-            pref_value(db, "USER_STYLESHEET").await.as_deref(),
+            common::pref_value(db, "USER_STYLESHEET").await.as_deref(),
             Some(posted)
         );
         assert_eq!(rv, json!({ "param": "USER_STYLESHEET", "value": posted }));
@@ -107,7 +93,7 @@ async fn test_set_pref_strips_tags_other() {
         )
         .await;
         assert_eq!(
-            pref_value(db, "SHORT_DATE_FORMAT").await.as_deref(),
+            common::pref_value(db, "SHORT_DATE_FORMAT").await.as_deref(),
             Some("M d")
         );
         assert_eq!(
@@ -135,7 +121,7 @@ async fn test_toggle_pref_flips_bool() {
         )
         .await;
         assert_eq!(
-            pref_value(db, "HIDE_READ_FEEDS").await.as_deref(),
+            common::pref_value(db, "HIDE_READ_FEEDS").await.as_deref(),
             Some("1")
         );
         assert_eq!(rv1, json!({ "param": "HIDE_READ_FEEDS", "value": true }));
@@ -147,7 +133,10 @@ async fn test_toggle_pref_flips_bool() {
             &common::params![("key", json!("HIDE_READ_FEEDS"))],
         )
         .await;
-        assert_eq!(pref_value(db, "HIDE_READ_FEEDS").await.as_deref(), Some(""));
+        assert_eq!(
+            common::pref_value(db, "HIDE_READ_FEEDS").await.as_deref(),
+            Some("")
+        );
         assert_eq!(rv2, json!({ "param": "HIDE_READ_FEEDS", "value": false }));
         Ok(())
     })
@@ -165,7 +154,7 @@ async fn test_set_widescreen() {
             ttrss::settings::set_widescreen(&state, &sess, &common::params![("wide", json!("1"))])
                 .await;
         assert_eq!(
-            pref_value(db, "WIDESCREEN_MODE").await.as_deref(),
+            common::pref_value(db, "WIDESCREEN_MODE").await.as_deref(),
             Some("1")
         );
         assert_eq!(rv1, json!({ "wide": 1 }));
@@ -173,7 +162,10 @@ async fn test_set_widescreen() {
         let rv2 =
             ttrss::settings::set_widescreen(&state, &sess, &common::params![("wide", json!("0"))])
                 .await;
-        assert_eq!(pref_value(db, "WIDESCREEN_MODE").await.as_deref(), Some(""));
+        assert_eq!(
+            common::pref_value(db, "WIDESCREEN_MODE").await.as_deref(),
+            Some("")
+        );
         assert_eq!(rv2, json!({ "wide": 0 }));
         Ok(())
     })
