@@ -77,6 +77,17 @@ fn test_sanitize_removes_srcdoc_attribute() {
 }
 
 #[test]
+fn test_sanitize_drops_attributes_that_request_an_address() {
+    let input = concat!(
+        "<table background=\"http://localhost/a\"><tr><td background=\"http://localhost/b\">x</td></tr></table>",
+        "<a href=\"https://example.com/\" ping=\"http://localhost/c\">y</a>",
+        "<img src=\"https://example.com/z.png\" attributionsrc=\"http://localhost/d\">",
+    );
+    let result = san(input);
+    assert!(!result.contains("localhost"), "got: {result}");
+}
+
+#[test]
 fn test_sanitize_adds_noopener_noreferrer_to_links() {
     let input = "<a href=\"https://example.com\">Link</a>";
     let result = san(input);

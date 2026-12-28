@@ -184,8 +184,19 @@ const ALLOWED_ELEMENTS: &[&str] = &[
 ];
 
 /// `Sanitizer::$disallowed_attributes` (Sanitizer.php).
-const DISALLOWED_ATTRIBUTES: &[&str] =
-    &["id", "style", "class", "width", "height", "allow", "srcdoc"];
+const DISALLOWED_ATTRIBUTES: &[&str] = &[
+    "id",
+    "style",
+    "class",
+    "width",
+    "height",
+    "allow",
+    "srcdoc",
+    // these make the browser request an address
+    "background",
+    "ping",
+    "attributionsrc",
+];
 
 /// HTML void elements (no closing tag) — for the serializer.
 const VOID_ELEMENTS: &[&str] = &[
