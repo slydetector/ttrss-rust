@@ -190,8 +190,9 @@ pub(crate) async fn all_counters(
 /// `Counters::get_global`.
 async fn get_global(pool: &sqlx::PgPool, uid: i32) -> Vec<Value> {
     let global_unread = sqlx::query_scalar::<_, i64>(
-        "SELECT COALESCE(SUM(CASE WHEN unread THEN 1 ELSE 0 END), 0)
-         FROM ttrss_user_entries ue WHERE ue.owner_uid = $1",
+        "SELECT COUNT(int_id)
+         FROM ttrss_user_entries ue
+         WHERE ue.unread = true AND ue.owner_uid = $1",
     )
     .bind(uid)
     .fetch_one(pool)

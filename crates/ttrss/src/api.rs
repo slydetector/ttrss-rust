@@ -498,8 +498,9 @@ async fn get_unread(state: &AppState, uid: Option<i32>, body: &Map<String, Value
 /// `Feeds::_get_global_unread`.
 async fn global_unread(pool: &sqlx::PgPool, uid: i32) -> i64 {
     sqlx::query_scalar::<_, i64>(
-        "SELECT COALESCE(SUM(CASE WHEN unread THEN 1 ELSE 0 END), 0)
-         FROM ttrss_user_entries WHERE owner_uid = $1",
+        "SELECT COUNT(int_id)
+         FROM ttrss_user_entries ue
+         WHERE ue.unread = true AND ue.owner_uid = $1",
     )
     .bind(uid)
     .fetch_one(pool)
