@@ -67,6 +67,26 @@ impl TzCtx {
 }
 
 impl TzCtx {
+    /// Build a `TzCtx` from already-loaded preference rows.
+    pub fn from_prefs(
+        rows: &[(String, Option<i32>, String)],
+        profile: Option<i32>,
+        client_tz_offset: i64,
+    ) -> Self {
+        Self {
+            user_tz: crate::prefs::resolve(prefs::USER_TIMEZONE, rows, profile)
+                .as_str()
+                .to_string(),
+            client_tz_offset,
+            short_date_format: crate::prefs::resolve(prefs::SHORT_DATE_FORMAT, rows, profile)
+                .as_str()
+                .to_string(),
+            long_date_format: crate::prefs::resolve(prefs::LONG_DATE_FORMAT, rows, profile)
+                .as_str()
+                .to_string(),
+        }
+    }
+
     /// Build the context for the current session (loads the owner's date/time
     /// prefs once). Handlers that render dates via `make_local_datetime` use
     /// this instead of inlining the `prefs::load_rows` + `resolve` sequence.
@@ -77,18 +97,7 @@ impl TzCtx {
         let uid = data.uid().unwrap_or(0);
         let profile = data.profile().map(|p| p as i32);
         let rows = crate::prefs::load_rows(&state.db, uid, profile).await;
-        Self {
-            user_tz: crate::prefs::resolve(prefs::USER_TIMEZONE, &rows, profile)
-                .as_str()
-                .to_string(),
-            client_tz_offset: data.get_int("clientTzOffset").unwrap_or(0),
-            short_date_format: crate::prefs::resolve(prefs::SHORT_DATE_FORMAT, &rows, profile)
-                .as_str()
-                .to_string(),
-            long_date_format: crate::prefs::resolve(prefs::LONG_DATE_FORMAT, &rows, profile)
-                .as_str()
-                .to_string(),
-        }
+        Self::from_prefs(&rows, profile, data.get_int("clientTzOffset").unwrap_or(0))
     }
 }
 

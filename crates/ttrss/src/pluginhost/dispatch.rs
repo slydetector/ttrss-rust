@@ -82,6 +82,13 @@ pub(crate) fn login_ctx(state: &AppState, self_url: &str) -> HostCtx {
     .with_self_url(self_url.to_string())
 }
 
+fn split_plugin_list(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(|s| s.trim().to_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
 pub async fn session_ctx(state: &AppState, sess: &Sess) -> HostCtx {
     let self_url = sess.self_url();
     let data = sess.data();
@@ -89,22 +96,12 @@ pub async fn session_ctx(state: &AppState, sess: &Sess) -> HostCtx {
     let uid = Some(uid_i64);
     let profile = data.profile().map(|p| p as i32);
     let access = data.access_level().unwrap_or(0) as i32;
-    let system: Vec<String> = state
-        .config
-        .plugins
-        .split(',')
-        .map(|s| s.trim().to_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
+    let system = split_plugin_list(&state.config.plugins);
     let pref_rows = crate::prefs::load_rows(&state.db, uid_i64, profile).await;
     let enabled = crate::prefs::resolve(crate::prefs::_ENABLED_PLUGINS, &pref_rows, profile)
         .as_str()
         .to_string();
-    let user: Vec<String> = enabled
-        .split(',')
-        .map(|s| s.trim().to_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
+    let user = split_plugin_list(&enabled);
     let sys: Vec<&str> = system.iter().map(|s| s.as_str()).collect();
     let usr: Vec<&str> = user.iter().map(|s| s.as_str()).collect();
     HostCtx::for_user(
@@ -130,22 +127,12 @@ pub async fn session_ctx(state: &AppState, sess: &Sess) -> HostCtx {
 /// the detected value (request `Host` + `X-Forwarded-Proto`), never the
 /// static config value.
 pub async fn owner_ctx(state: &AppState, owner_uid: i32, self_url: &str) -> HostCtx {
-    let system: Vec<String> = state
-        .config
-        .plugins
-        .split(',')
-        .map(|s| s.trim().to_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
+    let system = split_plugin_list(&state.config.plugins);
     let pref_rows = crate::prefs::load_rows(&state.db, owner_uid, None).await;
     let enabled = crate::prefs::resolve(crate::prefs::_ENABLED_PLUGINS, &pref_rows, None)
         .as_str()
         .to_string();
-    let user: Vec<String> = enabled
-        .split(',')
-        .map(|s| s.trim().to_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
+    let user = split_plugin_list(&enabled);
     let sys: Vec<&str> = system.iter().map(|s| s.as_str()).collect();
     let usr: Vec<&str> = user.iter().map(|s| s.as_str()).collect();
     HostCtx::for_user(
@@ -171,19 +158,15 @@ pub(crate) async fn owner_ctx_from(
     host: Arc<PluginHost>,
     pool: PgPool,
     cfg: crate::core::config::Config,
-    system: &[String],
     self_url: &str,
     owner_uid: i32,
 ) -> HostCtx {
+    let system = split_plugin_list(&cfg.plugins);
     let pref_rows = crate::prefs::load_rows_pool(&pool, owner_uid, None).await;
     let enabled = crate::prefs::resolve(crate::prefs::_ENABLED_PLUGINS, &pref_rows, None)
         .as_str()
         .to_string();
-    let user: Vec<String> = enabled
-        .split(',')
-        .map(|s| s.trim().to_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
+    let user = split_plugin_list(&enabled);
     let sys: Vec<&str> = system.iter().map(|s| s.as_str()).collect();
     let usr: Vec<&str> = user.iter().map(|s| s.as_str()).collect();
     HostCtx::for_user(host, pool, cfg, Some(owner_uid), None, 0, &sys, &usr)

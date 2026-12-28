@@ -35,21 +35,12 @@ use crate::diskcache::DiskCache;
 use crate::pluginhost::host::{HostCtx, PluginHost};
 use crate::pluginhost::plugin::{About, BoxFuture, Plugin};
 use crate::pluginhost::{HOOK_ENCLOSURE_ENTRY, HOOK_SANITIZE};
+use crate::sanitizer::attr_name;
 use crate::urlhelper::{self, FetchOptions};
 use crate::util::sha1_hex;
 
-use html5ever::{LocalName, QualName};
 use scraper::Html;
 use scraper::node::Node;
-
-/// html5ever stores HTML attribute names namespaceless — lookups must match.
-fn attr_name(name: &str) -> QualName {
-    QualName::new(
-        None,
-        html5ever::Namespace::from(""),
-        LocalName::from(name.to_string()),
-    )
-}
 
 /// PHP's `add_scheduled_task` task names (the bare `$task_name` args).
 const TASK_CACHE: &str = "cache_starred_images";

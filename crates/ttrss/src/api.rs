@@ -812,22 +812,14 @@ async fn get_categories(
             if unread != 0 || !unread_only {
                 cats.push(json!({
                     "id": cat_id,
-                    "title": cat_title(cat_id),
+                    "title": crate::cats::special_cat_title(cat_id)
+                        .unwrap_or_else(|| "UNKNOWN".to_string()),
                     "unread": unread,
                 }));
             }
         }
     }
     (STATUS_OK, Value::Array(cats))
-}
-
-fn cat_title(cat_id: i32) -> String {
-    match cat_id {
-        CAT_UNCATEGORIZED => __("Uncategorized"),
-        CAT_SPECIAL => __("Special"),
-        CAT_LABELS => __("Labels"),
-        _ => "UNKNOWN".to_string(),
-    }
 }
 
 /// `API::_is_cat_empty` — the PHP only ever answers `true` for LABELS (no
@@ -1294,8 +1286,15 @@ async fn api_headline_row(
     m.insert("lang".into(), Value::from(lang.unwrap_or_default()));
     m.insert("site_url".into(), Value::from(site_url));
 
-    // M7.16: HOOK_RENDER_ARTICLE_API — the per-article API render hook
-    // (nsfw rewrites <img> tags to blurred placeholders in API responses).
+    finalize_api_article(pctx, m).await
+}
+
+/// Run `HOOK_RENDER_ARTICLE_API` and rewrite cached image URLs on an API
+/// article payload (shared by `getHeadlines` and `getArticle`).
+async fn finalize_api_article(
+    pctx: &mut crate::pluginhost::host::HostCtx,
+    m: Map<String, Value>,
+) -> Value {
     let mut article_val = Value::Object(m);
     pctx.chain_hooks_callback(
         crate::pluginhost::HOOK_RENDER_ARTICLE_API,
@@ -1311,8 +1310,6 @@ async fn api_headline_row(
         |_r, _p| false,
     )
     .await;
-    // `$article['content'] = DiskCache::rewrite_urls($article['content'])`
-    // (API.php:368).
     if let Some(c) = article_val
         .get_mut("content")
         .and_then(|v| v.as_str())
@@ -1494,38 +1491,7 @@ pub(crate) async fn get_article(
         };
         m.insert("content".into(), Value::from(content_out));
 
-        // `API::getArticle` — HOOK_RENDER_ARTICLE_API (API.php:360-366):
-        // the `article` key; the hook's result replaces the row.
-        let mut article_val = Value::Object(m);
-        pctx.chain_hooks_callback(
-            crate::pluginhost::HOOK_RENDER_ARTICLE_API,
-            &mut article_val,
-            |plugin, host, state| {
-                Box::pin(async move {
-                    let params = serde_json::json!({ "article": state.clone() });
-                    let result = plugin.hook_render_article_api(host, &params).await;
-                    *state = result.clone();
-                    result
-                })
-            },
-            |_r, _p| false,
-        )
-        .await;
-
-        // `$headline_row["content"] = DiskCache::rewrite_urls(…)` (API.php:835).
-        if let Some(c) = article_val
-            .get_mut("content")
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
-        {
-            let rewritten =
-                crate::diskcache::rewrite_urls(&c, &pctx.cache_dir.join("images"), &pctx.self_url);
-            if let Some(slot) = article_val.get_mut("content") {
-                *slot = Value::from(rewritten);
-            }
-        }
-
-        out.push(article_val);
+        out.push(finalize_api_article(&mut pctx, m).await);
     }
     (STATUS_OK, Value::Array(out))
 }

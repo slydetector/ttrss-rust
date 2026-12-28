@@ -6,21 +6,12 @@
 //! `mime_content_type()` / libmagic), not the filename, because cached files
 //! are extensionless (`feed-icons/1`).
 
+use crate::sanitizer::attr_name;
 use axum::body::Body;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
-use html5ever::{LocalName, QualName};
 use scraper::{Html, Node};
 use std::path::{Path, PathBuf};
-
-/// html5ever stores HTML attribute names namespaceless — lookups must match.
-fn attr_name(name: &str) -> QualName {
-    QualName::new(
-        None,
-        html5ever::Namespace::from(""),
-        LocalName::from(name.to_string()),
-    )
-}
 
 /// The per-directory opt-out marker: its presence exempts the directory from
 /// the [`expire_all`] sweep and the on-serve mtime refresh (the reference's
@@ -320,7 +311,7 @@ pub fn rewrite_urls(html: &str, image_cache_dir: &Path, self_url: &str) -> Strin
         }
         // Remaining `srcset`: rewrite each entry that has a cached copy.
         if let Some(srcset) = srcset {
-            let mut items = decode_srcset(&srcset);
+            let mut items = crate::rss_utils::decode_srcset(&srcset);
             let mut any = false;
             for item in items.iter_mut() {
                 if let Some(cached) = cached_file_url(image_cache_dir, &item.url, self_url) {
@@ -332,8 +323,10 @@ pub fn rewrite_urls(html: &str, image_cache_dir: &Path, self_url: &str) -> Strin
                 if let Some(mut n) = tree.get_mut(node_id)
                     && let Node::Element(el) = n.value()
                 {
-                    el.attrs
-                        .insert(attr_name("srcset"), encode_srcset(&items).into());
+                    el.attrs.insert(
+                        attr_name("srcset"),
+                        crate::rss_utils::encode_srcset(&items).into(),
+                    );
                 }
                 changed = true;
             }
@@ -368,41 +361,6 @@ fn cached_file_url(image_cache_dir: &Path, url: &str, self_url: &str) -> Option<
 }
 
 /// One `srcset` subitem (`<url> <desc>`).
-struct SrcsetItem {
-    url: String,
-    size: String,
-}
-
-/// `RSSUtils::decode_srcset`: `"<url> <desc>, <url> …"` → items. (A
-/// practical port of the PHP regex; the corpus never rewrites srcset.)
-fn decode_srcset(srcset: &str) -> Vec<SrcsetItem> {
-    let mut out = Vec::new();
-    for part in srcset.split(',') {
-        let part = part.trim();
-        if part.is_empty() {
-            continue;
-        }
-        let (url, size) = match part.split_once(char::is_whitespace) {
-            Some((u, s)) => (u.trim().to_string(), s.trim().to_string()),
-            None => (part.to_string(), String::new()),
-        };
-        if !url.is_empty() {
-            out.push(SrcsetItem { url, size });
-        }
-    }
-    out
-}
-
-/// `RSSUtils::encode_srcset`: items → `"<url> <desc>, …"` (PHP always joins
-/// url + `" "` + desc).
-fn encode_srcset(items: &[SrcsetItem]) -> String {
-    items
-        .iter()
-        .map(|i| format!("{} {}", i.url, i.size))
-        .collect::<Vec<_>>()
-        .join(",")
-}
-
 /// `DiskCache` + its local (filesystem) adapter (classes/DiskCache.php,
 /// classes/Cache_Local.php) — the *storage* side: `exists`/`get`/`put`/
 /// `remove`/`is_writable`/`get_dir`/`get_mtime`/`get_size`/`download` +

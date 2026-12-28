@@ -159,9 +159,9 @@ impl Share {
         host: &mut HostCtx,
         params: &Value,
     ) -> Result<String, PluginError> {
-        let id = php_int_cast(&clean_str(
+        let id = crate::util::php_int_cast(&clean_str(
             params.get("id").and_then(|v| v.as_str()).unwrap_or("0"),
-        ));
+        )) as i32;
         let owner = host.owner_uid.unwrap_or(0);
 
         let mut out = String::new();
@@ -468,26 +468,7 @@ async fn format_article(
         .try_get::<(String, String), _>(0)
         .unwrap_or((String::new(), String::new()));
     let updated = {
-        let ctx = crate::time::TzCtx {
-            user_tz: crate::prefs::resolve(crate::prefs::USER_TIMEZONE, &pref_rows, None)
-                .as_str()
-                .to_string(),
-            client_tz_offset: 0,
-            short_date_format: crate::prefs::resolve(
-                crate::prefs::SHORT_DATE_FORMAT,
-                &pref_rows,
-                None,
-            )
-            .as_str()
-            .to_string(),
-            long_date_format: crate::prefs::resolve(
-                crate::prefs::LONG_DATE_FORMAT,
-                &pref_rows,
-                None,
-            )
-            .as_str()
-            .to_string(),
-        };
+        let ctx = crate::time::TzCtx::from_prefs(&pref_rows, None, 0);
         crate::time::make_local_datetime_fixed(Some(&updated_raw), true, &ctx)
     };
 
@@ -606,19 +587,4 @@ fn collapse_ws(s: &str) -> String {
         }
     }
     out
-}
-
-/// PHP's `(int)` cast: the leading numeric run (sign + digits), else 0.
-fn php_int_cast(s: &str) -> i32 {
-    let b = s.as_bytes();
-    let mut end = 0;
-    if b.first().is_some_and(|c| *c == b'-' || *c == b'+') {
-        end = 1;
-    }
-    while end < b.len() && b[end].is_ascii_digit() {
-        end += 1;
-    }
-    s.get(..end)
-        .and_then(|p| p.parse::<i32>().ok())
-        .unwrap_or(0)
 }

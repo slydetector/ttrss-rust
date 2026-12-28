@@ -219,17 +219,10 @@ pub async fn process_feed(
         "running HOOK_FEED_PARSED handlers...".into(),
     );
     {
-        let system: Vec<String> = cfg
-            .plugins
-            .split(',')
-            .map(|s| s.trim().to_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect();
         let mut ctx = crate::pluginhost::dispatch::owner_ctx_from(
             Arc::clone(&plugins),
             pool.clone(),
             cfg.clone(),
-            &system,
             &cfg.self_url,
             feed.owner_uid,
         )
@@ -443,17 +436,10 @@ pub async fn process_feed(
     // per feed (the owner's enabled set is fixed for the batch). PHP loads the system
     // plugins (KIND_ALL) + the owner's user plugins (KIND_USER) per feed (RSSUtils:
     // 303-304); `owner_ctx_from` mirrors that against a bare pool.
-    let system: Vec<String> = cfg
-        .plugins
-        .split(',')
-        .map(|s| s.trim().to_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
     let mut ctx = crate::pluginhost::dispatch::owner_ctx_from(
         plugins,
         pool.clone(),
         cfg.clone(),
-        &system,
         &cfg.self_url,
         feed.owner_uid,
     )
@@ -752,17 +738,10 @@ pub async fn fetch_one_feed(
         "running HOOK_FETCH_FEED handlers...".into(),
     );
     let plugin_feed_data: String = {
-        let system: Vec<String> = cfg
-            .plugins
-            .split(',')
-            .map(|s| s.trim().to_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect();
         let mut ctx = crate::pluginhost::dispatch::owner_ctx_from(
             Arc::clone(&plugins),
             pool.clone(),
             cfg.clone(),
-            &system,
             &cfg.self_url,
             feed.owner_uid,
         )
@@ -1031,17 +1010,10 @@ pub async fn fetch_one_feed(
     // PHP: `$feed_data_checksum = md5($feed_data)` before the chain.
     let fetched_checksum = sha1_hex(&feed_data);
     {
-        let system: Vec<String> = cfg
-            .plugins
-            .split(',')
-            .map(|s| s.trim().to_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect();
         let mut ctx = crate::pluginhost::dispatch::owner_ctx_from(
             Arc::clone(&plugins),
             pool.clone(),
             cfg.clone(),
-            &system,
             &cfg.self_url,
             feed.owner_uid,
         )
@@ -1498,7 +1470,7 @@ async fn upsert_article(
             .and_then(Value::as_str)
             .unwrap_or(&enc.width)
             .to_string();
-        match crate::sanitizer::rewrite_relative(site_url, &enc.link, "", "", &enc.enc_type) {
+        match crate::urlhelper::rewrite_relative_for(site_url, &enc.link, "", "", &enc.enc_type) {
             Some(url) => enc.link = url,
             None => {
                 dlog(
@@ -2384,17 +2356,10 @@ async fn global_ctx(
     cfg: &Config,
     plugins: &Arc<PluginHost>,
 ) -> crate::pluginhost::host::HostCtx {
-    let system: Vec<String> = cfg
-        .plugins
-        .split(',')
-        .map(|s| s.trim().to_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
     crate::pluginhost::dispatch::owner_ctx_from(
         Arc::clone(plugins),
         pool.clone(),
         cfg.clone(),
-        &system,
         &cfg.self_url,
         0,
     )
@@ -2415,17 +2380,10 @@ pub async fn run_house_keeping_hook(
     plugins: &Arc<PluginHost>,
     owner_uid: i32,
 ) {
-    let system: Vec<String> = cfg
-        .plugins
-        .split(',')
-        .map(|s| s.trim().to_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
     let mut ctx = crate::pluginhost::dispatch::owner_ctx_from(
         Arc::clone(plugins),
         pool.clone(),
         cfg.clone(),
-        &system,
         &cfg.self_url,
         owner_uid,
     )

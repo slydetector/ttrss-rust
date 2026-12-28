@@ -429,11 +429,11 @@ impl Config {
     pub fn db_url(&self) -> String {
         format!(
             "postgres://{}:{}@{}:{}/{}?sslmode={}",
-            urlenc(&self.db_user),
-            urlenc(&self.db_pass),
+            urlencoding::encode(&self.db_user),
+            urlencoding::encode(&self.db_pass),
             self.db_host,
             self.db_port,
-            urlenc(&self.db_name),
+            urlencoding::encode(&self.db_name),
             self.db_sslmode
         )
     }
@@ -507,20 +507,6 @@ pub fn bool_to_sql_bool(s: bool) -> i32 {
 /// PHP `checkbox_to_sql_bool()` (`include/functions.php`): `"on"` → `1`, else `0`.
 pub fn checkbox_to_sql_bool(val: &str) -> i32 {
     if val == "on" { 1 } else { 0 }
-}
-
-/// Percent-encode a connection-string component (userinfo / dbname).
-fn urlenc(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char)
-            }
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
 }
 
 /// The official image's `VAR__FILE` docker-secret expansion (the
@@ -618,12 +604,6 @@ mod tests {
             cfg("http://x/tt-rss").db_url(),
             "postgres://postgres:password@127.0.0.1:5432/postgres?sslmode=prefer"
         );
-    }
-
-    #[test]
-    fn urlenc_special_chars() {
-        assert_eq!(urlenc("p@ss:word"), "p%40ss%3Aword");
-        assert_eq!(urlenc("simple"), "simple");
     }
 
     #[test]

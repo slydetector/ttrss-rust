@@ -34,8 +34,8 @@ use sqlx::AssertSqlSafe;
 use sqlx::Row;
 
 use crate::AppState;
-use crate::sanitizer::rewrite_relative;
 use crate::session::Sess;
+use crate::urlhelper::rewrite_relative;
 
 // `Labels::{label_to_feed_id, feed_to_label_id}` (canonical home: labels.rs).
 pub use crate::labels::{feed_to_label_id, label_to_feed_id};
@@ -508,7 +508,7 @@ pub async fn get_image(
         if !article_image.is_empty() {
             // PHP `_get_image` uses the rewrite defaults (owner
             // element/attribute empty) — no `EXTRA_HREF_SCHEMES` passthrough.
-            match rewrite_relative(site_url, &article_image, "", "", "") {
+            match rewrite_relative(site_url, &article_image) {
                 Some(abs) => {
                     article_image = abs;
                     if article_kind == 0 && (enclosures.len() > 1 || elems.len() > 1) {
@@ -521,7 +521,7 @@ pub async fn get_image(
         }
 
         if !article_stream.is_empty() {
-            if let Some(abs) = rewrite_relative(site_url, &article_stream, "", "", "") {
+            if let Some(abs) = rewrite_relative(site_url, &article_stream) {
                 article_stream = abs;
             } else {
                 article_stream.clear();
@@ -1165,7 +1165,7 @@ pub async fn redirect(
     .flatten();
     match link {
         None => (StatusCode::NOT_FOUND, None, "Article not found.".into()),
-        Some(link) => match crate::sanitizer::validate(&link) {
+        Some(link) => match crate::urlhelper::validate(&link, false) {
             Some(url) => (StatusCode::FOUND, Some(url), String::new()),
             None => (
                 StatusCode::NOT_FOUND,

@@ -201,25 +201,6 @@ async fn get_stats_by_feed(
     stats
 }
 
-fn build_tz(
-    rows: &[(String, Option<i32>, String)],
-    profile: Option<i32>,
-    client_tz_offset: i64,
-) -> TzCtx {
-    TzCtx {
-        user_tz: prefs::resolve(prefs::USER_TIMEZONE, rows, profile)
-            .as_str()
-            .to_string(),
-        client_tz_offset,
-        short_date_format: prefs::resolve(prefs::SHORT_DATE_FORMAT, rows, profile)
-            .as_str()
-            .to_string(),
-        long_date_format: prefs::resolve(prefs::LONG_DATE_FORMAT, rows, profile)
-            .as_str()
-            .to_string(),
-    }
-}
-
 /// `Counters::get_all` / `get_conditional` body (faithful port — the PHP
 /// method takes this many parameters).
 #[allow(clippy::too_many_arguments)]
@@ -238,7 +219,7 @@ pub(crate) async fn all_counters(
 
     if feed_ids.is_none() && label_ids.is_none() && cat_ids.is_none() {
         let stats = get_stats_by_feed(pool, uid).await;
-        let tz = build_tz(rows, profile, client_tz_offset);
+        let tz = TzCtx::from_prefs(rows, profile, client_tz_offset);
 
         let feeds = sqlx::query(
             "SELECT id, title, cat_id, last_error,
@@ -528,7 +509,7 @@ async fn get_feeds(
         return Vec::new();
     }
 
-    let tz = build_tz(rows, profile, client_tz_offset);
+    let tz = TzCtx::from_prefs(rows, profile, client_tz_offset);
 
     let q: String = match feed_ids {
         Some(ids) => {

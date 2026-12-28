@@ -80,14 +80,6 @@ const OTP_TEMPLATE: &str = include_str!("../templates/otp_challenge.html.tpl");
 const SHELL_TEMPLATE: &str = include_str!("../templates/shell.html.tpl");
 const PREFS_TEMPLATE: &str = include_str!("../templates/prefs.html.tpl");
 
-/// Minimal HTML-escape for attribute values (PHP escapes these in `hidden_tag`).
-fn html_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-}
-
 /// Form fields to carry into the OTP challenge hidden inputs.
 pub struct OtpForm {
     pub login: String,
@@ -112,12 +104,12 @@ pub fn render_otp_challenge(config: &Config, return_url: &str, form: &OtpForm) -
         .render(minijinja::context! {
             scripts_ts,
             return_url,
-            login => html_escape(&form.login),
-            password => html_escape(&form.password),
-            bw_limit => html_escape(&form.bw_limit),
-            safe_mode => html_escape(&form.safe_mode),
-            remember_me => html_escape(&form.remember_me),
-            profile => html_escape(&form.profile),
+            login => crate::util::htmlspecialchars(&form.login),
+            password => crate::util::htmlspecialchars(&form.password),
+            bw_limit => crate::util::htmlspecialchars(&form.bw_limit),
+            safe_mode => crate::util::htmlspecialchars(&form.safe_mode),
+            remember_me => crate::util::htmlspecialchars(&form.remember_me),
+            profile => crate::util::htmlspecialchars(&form.profile),
         })
         .unwrap_or_default()
 }

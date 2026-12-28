@@ -17,27 +17,18 @@
 use std::io::Read;
 use std::sync::Arc;
 
-use html5ever::{LocalName, QualName};
 use regex::Regex;
 use scraper::Html;
 use serde_json::Value;
 
 use sqlx::{PgPool, Row};
 
-/// html5ever stores HTML attribute names namespaceless — lookups must match.
-fn attr_name(name: &str) -> QualName {
-    QualName::new(
-        None,
-        html5ever::Namespace::from(""),
-        LocalName::from(name.to_string()),
-    )
-}
-
 use crate::core::config::Config;
 use crate::core::feed::{FeedEnclosure, FeedParser};
 use crate::diskcache::DiskCache;
 use crate::feeds::decrypt_feed_pass;
 use crate::pluginhost::PluginHost;
+use crate::sanitizer::attr_name;
 use crate::urlhelper::{FetchOptions, fetch, rewrite_relative};
 use crate::util::{clean_str, sha1_hex};
 
@@ -124,7 +115,10 @@ pub fn calculate_article_hash(hashed_fields: &[(String, String)]) -> String {
 /// PHP `RSSUtils::decode_srcset($srcset)` — parse an HTML `srcset` attribute
 /// into `{url, size}` items (size is a `w`/`x` descriptor or empty).
 pub fn decode_srcset(srcset: &str) -> Vec<SourceItem> {
-    let re = Regex::new(r"^\s*(\S+)(?:\s+(\d+w|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?x))?\s*$").unwrap();
+    static RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+    let re = RE.get_or_init(|| {
+        Regex::new(r"^\s*(\S+)(?:\s+(\d+w|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?x))?\s*$").unwrap()
+    });
     srcset
         .split(',')
         .filter_map(|tok| {
@@ -377,17 +371,10 @@ pub async fn update_basic_info(
     // `false`), so it's a no-op for the stock set; the call site exists so a
     // community plugin works.
     let hook_basic: Option<(String, String)> = {
-        let system: Vec<String> = cfg
-            .plugins
-            .split(',')
-            .map(|s| s.trim().to_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect();
         let mut ctx = crate::pluginhost::dispatch::owner_ctx_from(
             Arc::clone(plugins),
             pool.clone(),
             cfg.clone(),
-            &system,
             &cfg.self_url,
             owner_uid,
         )

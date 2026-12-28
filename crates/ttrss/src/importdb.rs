@@ -28,11 +28,11 @@ impl Source {
     pub fn url(&self) -> String {
         format!(
             "postgres://{}:{}@{}:{}/{}?sslmode=prefer",
-            urlenc(&self.user),
-            urlenc(&self.pass),
+            urlencoding::encode(&self.user),
+            urlencoding::encode(&self.pass),
             self.host,
             self.port,
-            urlenc(&self.db),
+            urlencoding::encode(&self.db),
         )
     }
 }
@@ -61,20 +61,6 @@ pub fn parse_source_file(text: &str) -> Option<Source> {
         user: m.get("user")?.clone(),
         pass: m.get("pass")?.clone(),
     })
-}
-
-/// Percent-encode a userinfo/path segment of a postgres URL.
-fn urlenc(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char)
-            }
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
 }
 
 /// Write the remembered source (0600 — it carries the source password).
@@ -484,7 +470,7 @@ mod tests {
 
     fn src() -> Source {
         Source {
-            host: "192.168.1.20".into(),
+            host: "192.0.2.20".into(),
             port: 5432,
             db: "tt-rss".into(),
             user: "ttrss".into(),
@@ -513,7 +499,7 @@ mod tests {
         let s = src();
         assert_eq!(
             s.url(),
-            "postgres://ttrss:p%40ss%3Aword%2Fx@192.168.1.20:5432/tt-rss?sslmode=prefer"
+            "postgres://ttrss:p%40ss%3Aword%2Fx@192.0.2.20:5432/tt-rss?sslmode=prefer"
         );
     }
 }

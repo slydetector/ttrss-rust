@@ -21,7 +21,8 @@ use std::collections::BTreeSet;
 
 use crate::pluginhost::host::HostCtx;
 use crate::pluginhost::{HOOK_IFRAME_WHITELISTED, HOOK_SANITIZE};
-use crate::with_trailing_slash;
+use crate::rss_utils::{SourceItem, decode_srcset, encode_srcset};
+use crate::urlhelper::{has_disallowed_ip_url, parse_url, rewrite_relative_for};
 
 type NodeRef<'a> = ego_tree::NodeRef<'a, Node>;
 
@@ -41,7 +42,7 @@ fn qualname(name: &str) -> QualName {
 
 /// Attribute names: html5ever stores HTML attribute names namespaceless
 /// (`ns: None`) — lookups/inserts must match that, or the map misses.
-fn attr_name(name: &str) -> QualName {
+pub(crate) fn attr_name(name: &str) -> QualName {
     QualName::new(None, Namespace::from(""), LocalName::from(name.to_string()))
 }
 
@@ -203,21 +204,6 @@ const VOID_ELEMENTS: &[&str] = &[
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source",
     "track", "wbr",
 ];
-
-/// `UrlHelper::EXTRA_HREF_SCHEMES`.
-const EXTRA_HREF_SCHEMES: &[&str] = &["magnet", "mailto", "tel"];
-
-/// `UrlHelper::EXTRA_SCHEMES_BY_CONTENT_TYPE`.
-const EXTRA_SCHEMES_BY_CONTENT_TYPE: &[(&str, &[&str])] =
-    &[("application/x-bittorrent", &["magnet"])];
-
-/// Data-URI allowlist for `<img src>` (PHP regex on the URL *path*):
-/// `^image/(webp|gif|jpg|png|svg);base64,`.
-static DATA_URI_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
-
-fn data_uri_re() -> &'static Regex {
-    DATA_URI_RE.get_or_init(|| Regex::new(r"^image/(webp|gif|jpg|png|svg);base64,").unwrap())
-}
 
 /// Leading-`auto` strip for the `sizes` attribute (PHP `preg_replace`,
 /// case-insensitive): `^\s*auto\s*(,|$)`.
@@ -531,9 +517,9 @@ fn rewrite_relative_media_and_frame_src(tree: &mut Tree<Node>, root_id: NodeId, 
             let src = raw_src.trim_matches(|c: char| (c as u32) <= 0x20);
             if !src.is_empty()
                 && let Some(parts) = parse_url(src)
-                && parts.scheme.is_none()
-                && parts.host.is_none()
-                && let Some(rewritten) = rewrite_relative(base, src, &name, "src", "")
+                && parts.scheme.is_empty()
+                && parts.host.is_empty()
+                && let Some(rewritten) = rewrite_relative_for(base, src, &name, "src", "")
                 && !rewritten.is_empty()
             {
                 set_attr(tree, node_id, "src", libxml_space_encode(&rewritten));
@@ -628,7 +614,7 @@ fn rewrite_single_element(
         };
         // PHP: `setAttribute('href', rewrite_relative(...))` — a failed
         // rewrite coerces `false` to the empty string (href="").
-        match rewrite_relative(href_base, &href, &name, "href", "") {
+        match rewrite_relative_for(href_base, &href, &name, "href", "") {
             Some(u) => set_attr(tree, node_id, "href", libxml_space_encode(&u)),
             None => set_attr(tree, node_id, "href", String::new()),
         }
@@ -640,11 +626,11 @@ fn rewrite_single_element(
     let mut src_valid = true;
 
     if let Some(src) = src {
-        match rewrite_relative(base, &src, &name, "src", "") {
+        match rewrite_relative_for(base, &src, &name, "src", "") {
             Some(u) if u.to_lowercase().starts_with("data:") => {
                 set_attr(tree, node_id, "src", libxml_space_encode(&u));
             }
-            Some(u) if !has_disallowed_ip(&u) => {
+            Some(u) if !has_disallowed_ip_url(&u) => {
                 set_attr(tree, node_id, "src", libxml_space_encode(&u));
             }
             _ => {
@@ -655,12 +641,15 @@ fn rewrite_single_element(
     }
 
     if let Some(srcset) = srcset {
-        let mut validated: Vec<(String, String)> = Vec::new();
-        for (url, size) in decode_srcset(&srcset) {
-            if let Some(u) = rewrite_relative(base, &url, &name, "srcset", "")
-                && !has_disallowed_ip(&u)
+        let mut validated: Vec<SourceItem> = Vec::new();
+        for item in decode_srcset(&srcset) {
+            if let Some(u) = rewrite_relative_for(base, &item.url, &name, "srcset", "")
+                && !has_disallowed_ip_url(&u)
             {
-                validated.push((u, size));
+                validated.push(SourceItem {
+                    url: u,
+                    size: item.size,
+                });
             }
         }
         if !validated.is_empty() {
@@ -731,8 +720,8 @@ fn rewrite_single_element(
     }
 
     if let Some(poster) = poster {
-        match rewrite_relative(base, &poster, &name, "poster", "") {
-            Some(u) if !has_disallowed_ip(&u) => set_attr(tree, node_id, "poster", u),
+        match rewrite_relative_for(base, &poster, &name, "poster", "") {
+            Some(u) if !has_disallowed_ip_url(&u) => set_attr(tree, node_id, "poster", u),
             _ => remove_attr(tree, node_id, "poster"),
         }
     }
@@ -828,8 +817,8 @@ pub async fn iframe_whitelisted(plugins: &mut HostCtx, src: &str) -> bool {
     };
     // Only http(s) frames can be whitelisted (`javascript://www.youtube.com/`
     // has a whitelisted host too); protocol-relative (no scheme) still counts.
-    if let Some(scheme) = &parts.scheme
-        && !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https")
+    if !parts.scheme.is_empty()
+        && !matches!(parts.scheme.to_ascii_lowercase().as_str(), "http" | "https")
     {
         return false;
     }
@@ -840,8 +829,8 @@ pub async fn iframe_whitelisted(plugins: &mut HostCtx, src: &str) -> bool {
     }
     let host = parts
         .host
-        .map(|h| h.trim_matches(|c| c == '[' || c == ']').to_string())
-        .unwrap_or_default();
+        .trim_matches(|c| c == '[' || c == ']')
+        .to_string();
     if host.is_empty() {
         return false;
     }
@@ -889,8 +878,7 @@ fn collect_iframe_srcs(input: &str) -> Vec<String> {
 /// can feed it to `HOOK_IFRAME_WHITELISTED`.
 pub(crate) fn url_host(src: &str) -> String {
     parse_url(src)
-        .and_then(|p| p.host)
-        .map(|h| h.trim_matches(|c| c == '[' || c == ']').to_string())
+        .map(|p| p.host.trim_matches(|c| c == '[' || c == ']').to_string())
         .unwrap_or_default()
 }
 
@@ -1244,253 +1232,8 @@ pub fn highlight_words(tree: &mut Tree<Node>, root_id: NodeId, words: &[String])
 }
 
 // ---------------------------------------------------------------------------
-// URL validation (UrlHelper)
+// URL validation (delegates to crate::urlhelper)
 // ---------------------------------------------------------------------------
-
-/// URL components, mirroring PHP `parse_url()`. Absent fields are `None`; the
-/// `port` field is `Some("")` when the caller explicitly set an empty port
-/// (`rewrite_relative` does), which `build_url` renders as a bare `:`.
-#[derive(Debug, Clone, Default)]
-struct UrlParts {
-    scheme: Option<String>,
-    host: Option<String>,
-    /// The authority carried `user[:pass]@` (PHP `parse_url` sets `user`/`pass`).
-    has_userinfo: bool,
-    port: Option<String>,
-    path: Option<String>,
-    query: Option<String>,
-    fragment: Option<String>,
-}
-
-/// Lenient port of PHP `parse_url()` for the URL shapes the sanitizer sees.
-/// Returns `None` where PHP returns `false`: empty authority after
-/// `scheme://`, a non-numeric port, or a control character in the
-/// scheme/authority. (PHP is otherwise lenient: spaces in hosts and relative
-/// paths parse fine; the strictness lives in `validate`'s `filter_var` gate.)
-fn parse_url(url: &str) -> Option<UrlParts> {
-    if url.is_empty() {
-        return Some(UrlParts {
-            path: Some(String::new()),
-            ..Default::default()
-        });
-    }
-    let bad = url
-        .chars()
-        .take_while(|&c| !matches!(c, '/' | '?' | '#'))
-        .any(|c| (c as u32) < 0x20 || c == '\u{7f}');
-    if bad {
-        return None;
-    }
-
-    // Fragment: first '#' (not inside an IPv6 bracket).
-    let mut rest = url;
-    let mut fragment: Option<String> = None;
-    let mut in_brackets = false;
-    let mut hash_pos = None;
-    for (i, c) in url.char_indices() {
-        match c {
-            '[' => in_brackets = true,
-            ']' => in_brackets = false,
-            '#' if !in_brackets => {
-                hash_pos = Some(i);
-                break;
-            }
-            _ => {}
-        }
-    }
-    if let Some(i) = hash_pos {
-        fragment = Some(url[i + 1..].to_string());
-        rest = &url[..i];
-    }
-
-    // Authority present: `scheme://...` or `//...`.
-    let scheme_end = rest.find(':').filter(|&i| {
-        let pre = &rest[..i];
-        !pre.is_empty()
-            && pre.bytes().next().unwrap().is_ascii_alphabetic()
-            && pre[1..]
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'-' || b == b'.')
-    });
-    let has_authority = match scheme_end {
-        Some(i) => rest[i + 1..].starts_with("//"),
-        None => rest.starts_with("//"),
-    };
-
-    // Query: first '?' after the authority start (or in the relative part).
-    let auth_start = if has_authority {
-        scheme_end.map(|i| i + 3).unwrap_or(2)
-    } else {
-        0
-    };
-    let mut query: Option<String> = None;
-    if let Some(i) = rest[auth_start..].find('?') {
-        let qi = auth_start + i;
-        query = Some(rest[qi + 1..].to_string());
-        rest = &rest[..qi];
-    }
-
-    let mut parts = UrlParts::default();
-    if let Some(i) = scheme_end {
-        parts.scheme = Some(rest[..i].to_string());
-    }
-
-    if has_authority {
-        let auth = &rest[auth_start..];
-        if auth.is_empty() {
-            return None; // PHP: parse_url("http://") === false
-        }
-        // host[:port][/path]
-        let (hostport, path) = match auth.find('/') {
-            Some(i) => (&auth[..i], Some(auth[i..].to_string())),
-            None => (auth, None),
-        };
-        parts.has_userinfo = hostport.contains('@');
-        let (host, port) = if hostport.starts_with('[') {
-            // IPv6 literal: host keeps the brackets, as PHP does.
-            match hostport.find(']') {
-                Some(j) => {
-                    let after = &hostport[j + 1..];
-                    let port = after.strip_prefix(':').map(|p| p.to_string());
-                    (hostport[..=j].to_string(), port)
-                }
-                // PHP parses "[::1/" leniently (host "[:", port "1"): treat
-                // the first ':' after '[' as the port separator.
-                None => match hostport.find(':') {
-                    Some(i) => (
-                        hostport[..i].to_string(),
-                        Some(hostport[i + 1..].to_string()),
-                    ),
-                    None => (hostport.to_string(), None),
-                },
-            }
-        } else {
-            match hostport.find(':') {
-                Some(i) => (
-                    hostport[..i].to_string(),
-                    Some(hostport[i + 1..].to_string()),
-                ),
-                None => (hostport.to_string(), None),
-            }
-        };
-        if let Some(port) = &port
-            && !port.is_empty()
-            && !port.bytes().all(|b| b.is_ascii_digit())
-        {
-            return None; // PHP: parse_url("http://x:abc/") === false
-        }
-        parts.host = Some(host);
-        parts.port = port.filter(|p| !p.is_empty());
-        parts.path = path;
-    } else if let Some(i) = scheme_end {
-        // scheme without authority: rest after ':' is the (opaque) path.
-        parts.path = Some(rest[i + 1..].to_string());
-    } else if !rest.is_empty() {
-        parts.path = Some(rest.to_string());
-    }
-    parts.query = query;
-    parts.fragment = fragment;
-    Some(parts)
-}
-
-/// `UrlHelper::build_url` (scheme://host[:port][path][?query][#fragment]); the
-/// presence of the `port` key — even empty — emits a bare `:`.
-fn build_url(p: &UrlParts) -> String {
-    let mut out = format!(
-        "{}://{}",
-        p.scheme.as_deref().unwrap_or(""),
-        p.host.as_deref().unwrap_or("")
-    );
-    if let Some(port) = &p.port {
-        out.push(':');
-        out.push_str(port);
-    }
-    if let Some(path) = &p.path {
-        out.push_str(path);
-    }
-    if let Some(query) = &p.query {
-        out.push('?');
-        out.push_str(query);
-    }
-    if let Some(fragment) = &p.fragment {
-        out.push('#');
-        out.push_str(fragment);
-    }
-    out
-}
-
-/// Port of `UrlHelper::validate` (non-extended). Returns the validated URL —
-/// rebuilt from `parse_url` tokens, so the original scheme/host case and raw
-/// (non-encoded) path characters are preserved — or `None`.
-pub(crate) fn validate(url: &str) -> Option<String> {
-    let url = crate::util::clean_str(url);
-    let url = if url.starts_with("//") {
-        format!("https:{url}")
-    } else {
-        url
-    };
-    let mut parts = parse_url(&url)?;
-    let host = parts.host.as_deref().filter(|h| !h.is_empty())?;
-    let scheme = parts.scheme.as_deref().unwrap_or("").to_ascii_lowercase();
-    if scheme != "http" && scheme != "https" {
-        return None;
-    }
-    // IDN host -> punycode (PHP: idn_to_ascii, UTS46 non-transitional).
-    let host_out = if !host.is_ascii() {
-        match url::Url::parse(&format!("http://{host}/")) {
-            Ok(u) => u.host_str()?.to_string(),
-            Err(_) => return None,
-        }
-    } else {
-        host.to_string()
-    };
-    // filter_var(FILTER_VALIDATE_URL) host charset (after punycode).
-    if !host_out
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
-    {
-        return None;
-    }
-    // The filter_var gate runs on the path-encoded variant
-    // (rawurldecode+rawurlencode per segment); a failed parse rejects.
-    let mut filter_parts = parts.clone();
-    if let Some(path) = &parts.path {
-        filter_parts.path = Some(
-            path.split('/')
-                .map(|seg| rawurlencode(&rawurldecode(seg)))
-                .collect::<Vec<_>>()
-                .join("/"),
-        );
-    }
-    let filter_url = build_url(&filter_parts);
-    // (url::Url::parse also rejects out-of-range ports, like filter_var.)
-    if url::Url::parse(&filter_url).is_err() {
-        return None;
-    }
-    parts.host = Some(host_out);
-    Some(build_url(&parts))
-}
-
-/// `rawurldecode` (PHP): decode %XX byte sequences, keep the rest.
-fn rawurldecode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && b[i + 1].is_ascii_hexdigit()
-            && b[i + 2].is_ascii_hexdigit()
-        {
-            out.push(u8::from_str_radix(&s[i + 1..i + 3], 16).unwrap());
-            i += 3;
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
 
 /// libxml serialization quirk we must reproduce for byte-parity with PHP.
 ///
@@ -1508,156 +1251,6 @@ fn rawurldecode(s: &str) -> String {
 /// for such malformed inputs.
 fn libxml_space_encode(url: &str) -> String {
     url.replace(' ', "%20")
-}
-
-/// Port of `UrlHelper::rewrite_relative`: convert a (possibly) relative URL
-/// to an absolute one against `base_url`, with scheme/element exceptions, and
-/// validate it. Returns `None` on failure. Mirrors the PHP algorithm —
-/// including its deliberate *absence* of RFC 3986 dot-segment resolution.
-pub(crate) fn rewrite_relative(
-    base_url: &str,
-    rel_url: &str,
-    owner_element: &str,
-    owner_attribute: &str,
-    content_type: &str,
-) -> Option<String> {
-    if rel_url.is_empty() {
-        return Some(base_url.to_string());
-    }
-    let mut rel = parse_url(rel_url)?;
-
-    if rel.host.as_deref().filter(|h| !h.is_empty()).is_some()
-        && rel.scheme.as_deref().filter(|s| !s.is_empty()).is_some()
-    {
-        return validate(rel_url);
-    }
-    if rel_url.starts_with("//") {
-        return validate(&format!("https:{rel_url}"));
-    }
-    let scheme = rel.scheme.as_deref().unwrap_or("");
-    // Extra schemes for <a href>.
-    if EXTRA_HREF_SCHEMES.contains(&scheme) && owner_element == "a" && owner_attribute == "href" {
-        return Some(rel_url.to_string());
-    }
-    // Extra schemes for links with a feed-specified content type (enclosures).
-    if !content_type.is_empty()
-        && EXTRA_SCHEMES_BY_CONTENT_TYPE
-            .iter()
-            .any(|(ct, ss)| *ct == content_type && ss.iter().any(|s| s == &scheme))
-    {
-        return Some(rel_url.to_string());
-    }
-    // Limited subset of inline base64-encoded images for <img src>.
-    if scheme == "data"
-        && rel
-            .path
-            .as_deref()
-            .is_some_and(|p| data_uri_re().is_match(p))
-        && owner_element == "img"
-        && owner_attribute == "src"
-    {
-        return Some(rel_url.to_string());
-    }
-
-    // Relative: borrow scheme/host/port from the base, resolve the path as
-    // PHP does (dirname() of the base path, "./" stripping, no dot-segments).
-    let base = parse_url(base_url).unwrap_or_default();
-    rel.scheme = Some(base.scheme.clone().unwrap_or_default());
-    rel.host = Some(base.host.clone().unwrap_or_default());
-    rel.port = Some(base.port.clone().unwrap_or_default());
-    if let Some(path) = rel.path.as_deref().filter(|p| !p.is_empty()) {
-        let mut base_path = base.path.clone().unwrap_or_default();
-        if !base_path.ends_with('/') {
-            base_path = with_trailing_slash(&php_dirname(&base_path));
-        }
-        if let Some(stripped) = path.strip_prefix("./") {
-            rel.path = Some(format!("{base_path}{stripped}"));
-        } else if !path.starts_with('/') {
-            rel.path = Some(format!("{base_path}{path}"));
-        }
-    } else {
-        // No path of its own ("#footnote" or "?page=2"): refers to the base
-        // document (RFC 3986 section 5.2.2); keep the base query only if
-        // the relative URL has none of its own.
-        rel.path = base.path.clone();
-        if rel.query.is_none() && base.query.is_some() {
-            rel.query = base.query.clone();
-        }
-    }
-    validate(&build_url(&rel))
-}
-
-/// PHP `dirname()` for URL paths: "/feed" -> "/", "/feed/" -> "/",
-/// "feed" -> ".", "" -> "", "/" -> "/".
-fn php_dirname(path: &str) -> String {
-    let trimmed = path.trim_end_matches('/');
-    match trimmed.rfind('/') {
-        Some(0) => "/".to_string(),
-        Some(i) => trimmed[..i].to_string(),
-        None => {
-            if path.starts_with('/') {
-                "/".to_string()
-            } else if path.is_empty() {
-                String::new()
-            } else {
-                ".".to_string()
-            }
-        }
-    }
-}
-
-/// `rawurlencode` (PHP): encode everything except `A-Za-z0-9_.~-`.
-fn rawurlencode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_' | b'.' | b'-' | b'~' => {
-                out.push(b as char)
-            }
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
-/// Port of `UrlHelper::has_disallowed_ip` (no DNS resolution). Delegates to
-/// `urlhelper::has_disallowed_ip_url` so sanitizer and fetch share one policy.
-fn has_disallowed_ip(url: &str) -> bool {
-    crate::urlhelper::has_disallowed_ip_url(url)
-}
-
-// ---------------------------------------------------------------------------
-// srcset (RSSUtils::decode_srcset / encode_srcset)
-// ---------------------------------------------------------------------------
-
-/// Decode a `srcset` into `(url, size)` pairs.
-fn decode_srcset(srcset: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    for part in srcset.split(',') {
-        let part = part.trim();
-        if part.is_empty() {
-            continue;
-        }
-        let (url, size) = match part.rfind(' ') {
-            Some(i) => {
-                let (u, s) = part.split_at(i);
-                (u.trim(), s.trim())
-            }
-            None => (part, ""),
-        };
-        out.push((url.to_string(), size.to_string()));
-    }
-    out
-}
-
-/// Encode `(url, size)` pairs back to a `srcset` string: `trim(url) + ' ' +
-/// trim(size)` joined by `,`.
-fn encode_srcset(items: &[(String, String)]) -> String {
-    items
-        .iter()
-        .map(|(u, s)| format!("{} {}", u.trim(), s.trim()))
-        .collect::<Vec<_>>()
-        .join(",")
 }
 
 // ---------------------------------------------------------------------------
@@ -2134,11 +1727,11 @@ mod tests {
     }
     #[test]
     fn has_disallowed_ip_checks() {
-        assert!(has_disallowed_ip("http://127.0.0.1/x"));
-        assert!(has_disallowed_ip("http://localhost/x"));
-        assert!(has_disallowed_ip("http://10.0.0.1:8080/x"));
-        assert!(!has_disallowed_ip("http://10.0.0.1/x"));
-        assert!(!has_disallowed_ip("https://arstechnica.com/x"));
+        assert!(has_disallowed_ip_url("http://127.0.0.1/x"));
+        assert!(has_disallowed_ip_url("http://localhost/x"));
+        assert!(has_disallowed_ip_url("http://10.0.0.1:8080/x"));
+        assert!(!has_disallowed_ip_url("http://10.0.0.1/x"));
+        assert!(!has_disallowed_ip_url("https://arstechnica.com/x"));
     }
 
     #[test]
@@ -2147,9 +1740,18 @@ mod tests {
         assert_eq!(
             decoded,
             vec![
-                ("a.jpg".into(), "1x".into()),
-                ("b.jpg".into(), "2x".into()),
-                ("c.jpg".into(), "".into())
+                SourceItem {
+                    url: "a.jpg".into(),
+                    size: "1x".into()
+                },
+                SourceItem {
+                    url: "b.jpg".into(),
+                    size: "2x".into()
+                },
+                SourceItem {
+                    url: "c.jpg".into(),
+                    size: "".into()
+                },
             ]
         );
     }
@@ -2158,6 +1760,7 @@ mod tests {
     /// tt-rss/tests_functional/UrlHelperTest.php, ported 1:1.
     #[test]
     fn validate_cases() {
+        let validate = |u: &str| crate::urlhelper::validate(u, false);
         // Ported from the PHP UrlHelper::validate expectations (no trailing
         // slash is added; scheme/host case is preserved, as in PHP).
         assert_eq!(
@@ -2228,6 +1831,7 @@ mod tests {
 
     #[test]
     fn rewrite_relative_cases() {
+        let rewrite_relative = rewrite_relative_for;
         // Ground-truth values from the PHP oracle (base http://domain.invalid/).
         let base = "http://domain.invalid/";
         assert_eq!(

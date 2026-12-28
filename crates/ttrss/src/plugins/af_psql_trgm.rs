@@ -113,7 +113,7 @@ impl AfPsqlTrgm {
         .map_err(|e| PluginError::Other(e.to_string()))?;
 
         let mut html = String::new();
-        html.push_str(&format!("<p>{}</p>", escape_html(&title)));
+        html.push_str(&format!("<p>{}</p>", crate::util::htmlspecialchars(&title)));
         html.push_str("<ul class='panel panel-scrollable'>");
 
         for (_aid, _feed_id, a_title, a_link, feed_title, sm) in &rows {
@@ -124,15 +124,18 @@ impl AfPsqlTrgm {
             let feed_link = if feed_title.is_empty() {
                 String::new()
             } else {
-                format!("<a href=\"#\">{}</a>", escape_html(feed_title))
+                format!(
+                    "<a href=\"#\">{}</a>",
+                    crate::util::htmlspecialchars(feed_title)
+                )
             };
             html.push_str(&format!(
                 "<li style='display : flex'><i class='material-icons'>bookmark_outline</i> \
                  <div style='flex-grow : 2'> \
                  <a target=\"_blank\" rel=\"noopener noreferrer\" href=\"{}\">{}</a> \
                  ({}) &mdash; {}</div></li>",
-                escape_html(link),
-                escape_html(a_title),
+                crate::util::htmlspecialchars(link),
+                crate::util::htmlspecialchars(a_title),
                 feed_link,
                 sm_str,
             ));
@@ -217,6 +220,86 @@ impl AfPsqlTrgm {
     }
 }
 
+struct TrgmPrefs {
+    enable_globally: bool,
+    enabled_feeds: Vec<i32>,
+    similarity: f64,
+    min_title_length: i32,
+}
+
+async fn load_enabled_feeds(host: &mut HostCtx) -> Vec<i32> {
+    use crate::core::phpser::Value as PValue;
+    host.storage_get(&AfPsqlTrgm, "enabled_feeds", PValue::Array(vec![]))
+        .await
+        .ok()
+        .and_then(|v| match v {
+            PValue::Array(arr) => Some(
+                arr.into_iter()
+                    .filter_map(|(_, val)| match val {
+                        PValue::Int(i) => Some(i as i32),
+                        _ => None,
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+async fn save_enabled_feeds(host: &mut HostCtx, feeds: &[i32]) {
+    use crate::core::phpser::{Key, Value as PValue};
+    let arr: Vec<(Key, PValue)> = feeds
+        .iter()
+        .enumerate()
+        .map(|(i, &id)| (Key::Int(i as i64), PValue::Int(id as i64)))
+        .collect();
+    let _ = host
+        .storage_set(&AfPsqlTrgm, "enabled_feeds", PValue::Array(arr))
+        .await;
+}
+
+async fn load_trgm_prefs(host: &mut HostCtx) -> TrgmPrefs {
+    use crate::core::phpser::Value as PValue;
+    let enable_globally = host
+        .storage_get(&AfPsqlTrgm, "enable_globally", PValue::Bool(false))
+        .await
+        .ok()
+        .and_then(|v| match v {
+            PValue::Bool(b) => Some(b),
+            _ => None,
+        })
+        .unwrap_or(false);
+    let enabled_feeds = load_enabled_feeds(host).await;
+    let similarity = host
+        .storage_get(&AfPsqlTrgm, "similarity", PValue::Float(DEFAULT_SIMILARITY))
+        .await
+        .ok()
+        .and_then(|v| match v {
+            PValue::Float(f) => Some(f),
+            _ => None,
+        })
+        .unwrap_or(DEFAULT_SIMILARITY);
+    let min_title_length = host
+        .storage_get(
+            &AfPsqlTrgm,
+            "min_title_length",
+            PValue::Int(DEFAULT_MIN_LENGTH as i64),
+        )
+        .await
+        .ok()
+        .and_then(|v| match v {
+            PValue::Int(i) => Some(i as i32),
+            _ => None,
+        })
+        .unwrap_or(DEFAULT_MIN_LENGTH);
+    TrgmPrefs {
+        enable_globally,
+        enabled_feeds,
+        similarity,
+        min_title_length,
+    }
+}
+
 #[async_trait]
 impl Plugin for AfPsqlTrgm {
     fn name(&self) -> &'static str {
@@ -298,66 +381,18 @@ Plugins.Psql_Trgm = {
             .and_then(Value::as_i64)
             .unwrap_or(0) as i32;
 
-        // Read the prefs from the plugin storage (PHP: host->get).
-        use crate::core::phpser::Value as PValue;
-        let enable_globally: bool = host
-            .storage_get(&AfPsqlTrgm, "enable_globally", PValue::Bool(false))
-            .await
-            .ok()
-            .and_then(|v| match v {
-                PValue::Bool(b) => Some(b),
-                _ => None,
-            })
-            .unwrap_or(false);
-        let enabled_feeds: Vec<i32> = host
-            .storage_get(&AfPsqlTrgm, "enabled_feeds", PValue::Array(vec![]))
-            .await
-            .ok()
-            .and_then(|v| match v {
-                PValue::Array(arr) => Some(
-                    arr.into_iter()
-                        .filter_map(|(_, val)| match val {
-                            PValue::Int(i) => Some(i as i32),
-                            _ => None,
-                        })
-                        .collect(),
-                ),
-                _ => None,
-            })
-            .unwrap_or_default();
-        let similarity: f64 = host
-            .storage_get(&AfPsqlTrgm, "similarity", PValue::Float(DEFAULT_SIMILARITY))
-            .await
-            .ok()
-            .and_then(|v| match v {
-                PValue::Float(f) => Some(f),
-                _ => None,
-            })
-            .unwrap_or(DEFAULT_SIMILARITY);
-        let min_title_length: i32 = host
-            .storage_get(
-                &AfPsqlTrgm,
-                "min_title_length",
-                PValue::Int(DEFAULT_MIN_LENGTH as i64),
-            )
-            .await
-            .ok()
-            .and_then(|v| match v {
-                PValue::Int(i) => Some(i as i32),
-                _ => None,
-            })
-            .unwrap_or(DEFAULT_MIN_LENGTH);
+        let prefs = load_trgm_prefs(host).await;
 
         let should_catchup = AfPsqlTrgm::filter(
             host.pool(),
             &title,
             &guid_hashed,
             owner_uid,
-            enable_globally,
-            &enabled_feeds,
+            prefs.enable_globally,
+            &prefs.enabled_feeds,
             feed_id,
-            similarity,
-            min_title_length,
+            prefs.similarity,
+            prefs.min_title_length,
         )
         .await;
 
@@ -398,43 +433,12 @@ Plugins.Psql_Trgm = {
         }
 
         use crate::controls;
-        use crate::core::phpser::{Key, Value as PValue};
 
         // The stored prefs (PHP: `$this->host->get(…, default)`).
-        let similarity: f64 = host
-            .storage_get(&AfPsqlTrgm, "similarity", PValue::Float(DEFAULT_SIMILARITY))
-            .await
-            .ok()
-            .and_then(|v| match v {
-                PValue::Float(f) => Some(f),
-                _ => None,
-            })
-            .unwrap_or(DEFAULT_SIMILARITY);
-        let min_title_length: i32 = host
-            .storage_get(
-                &AfPsqlTrgm,
-                "min_title_length",
-                PValue::Int(DEFAULT_MIN_LENGTH as i64),
-            )
-            .await
-            .ok()
-            .and_then(|v| match v {
-                PValue::Int(i) => Some(i as i32),
-                _ => None,
-            })
-            .unwrap_or(DEFAULT_MIN_LENGTH);
-        let enable_globally: bool = host
-            .storage_get(&AfPsqlTrgm, "enable_globally", PValue::Bool(false))
-            .await
-            .ok()
-            .and_then(|v| match v {
-                PValue::Bool(b) => Some(b),
-                _ => None,
-            })
-            .unwrap_or(false);
+        let prefs = load_trgm_prefs(host).await;
 
-        let similarity_val = format!("{similarity}");
-        let min_len_val = format!("{min_title_length}");
+        let similarity_val = format!("{}", prefs.similarity);
+        let min_len_val = format!("{}", prefs.min_title_length);
         let similarity_ph = format!("{DEFAULT_SIMILARITY}");
         let min_len_ph = format!("{DEFAULT_MIN_LENGTH}");
 
@@ -448,7 +452,7 @@ Plugins.Psql_Trgm = {
             \n\t\t\t\t\t}\
             \n\t\t\t\t</script>";
         let submit = controls::submit_tag(&__("Save"));
-        let enable_cb = controls::checkbox_tag("enable_globally", enable_globally, "", &[]);
+        let enable_cb = controls::checkbox_tag("enable_globally", prefs.enable_globally, "", &[]);
 
         host.output
             .push_str("<form dojoType=\"dijit.form.Form\">\n");
@@ -490,24 +494,8 @@ Plugins.Psql_Trgm = {
         // `/* cleanup */`: drop the enabled feeds that no longer exist
         // for this owner and store the pruned list back.
         let owner_uid = host.owner_uid.unwrap_or(0);
-        let enabled_feeds: Vec<i32> = host
-            .storage_get(&AfPsqlTrgm, "enabled_feeds", PValue::Array(vec![]))
-            .await
-            .ok()
-            .and_then(|v| match v {
-                PValue::Array(arr) => Some(
-                    arr.into_iter()
-                        .filter_map(|(_, val)| match val {
-                            PValue::Int(i) => Some(i as i32),
-                            _ => None,
-                        })
-                        .collect(),
-                ),
-                _ => None,
-            })
-            .unwrap_or_default();
         let mut pruned: Vec<i32> = Vec::new();
-        for fid in &enabled_feeds {
+        for fid in &prefs.enabled_feeds {
             let exists: Option<bool> =
                 sqlx::query_scalar("SELECT id FROM ttrss_feeds WHERE id = $1 AND owner_uid = $2")
                     .bind(*fid as i64)
@@ -520,15 +508,8 @@ Plugins.Psql_Trgm = {
                 pruned.push(*fid);
             }
         }
-        if pruned != enabled_feeds {
-            let arr: Vec<(Key, PValue)> = pruned
-                .iter()
-                .enumerate()
-                .map(|(i, f)| (Key::Int(i as i64), PValue::Int(*f as i64)))
-                .collect();
-            let _ = host
-                .storage_set(&AfPsqlTrgm, "enabled_feeds", PValue::Array(arr))
-                .await;
+        if pruned != prefs.enabled_feeds {
+            save_enabled_feeds(host, &pruned).await;
         }
 
         if !pruned.is_empty() {
@@ -551,24 +532,7 @@ Plugins.Psql_Trgm = {
     }
 
     async fn hook_prefs_edit_feed(&self, host: &mut HostCtx, feed_id: i32) -> () {
-        // Read the enabled_feeds from storage (PHP: host->get_array).
-        use crate::core::phpser::Value as PValue;
-        let enabled_feeds: Vec<i32> = host
-            .storage_get(&AfPsqlTrgm, "enabled_feeds", PValue::Array(vec![]))
-            .await
-            .ok()
-            .and_then(|v| match v {
-                PValue::Array(arr) => Some(
-                    arr.into_iter()
-                        .filter_map(|(_, val)| match val {
-                            PValue::Int(i) => Some(i as i32),
-                            _ => None,
-                        })
-                        .collect(),
-                ),
-                _ => None,
-            })
-            .unwrap_or_default();
+        let enabled_feeds = load_enabled_feeds(host).await;
 
         let checked = if enabled_feeds.contains(&feed_id) {
             "checked=\"checked\""
@@ -597,27 +561,7 @@ Plugins.Psql_Trgm = {
             .and_then(Value::as_bool)
             .unwrap_or(false);
 
-        // Read the current enabled_feeds from storage.
-        use crate::core::phpser::Value as PValue;
-        let enabled_feeds: Vec<i32> = host
-            .storage_get(&AfPsqlTrgm, "enabled_feeds", PValue::Array(vec![]))
-            .await
-            .ok()
-            .and_then(|v| match v {
-                PValue::Array(arr) => Some(
-                    arr.into_iter()
-                        .filter_map(|(_, val)| match val {
-                            PValue::Int(i) => Some(i as i32),
-                            _ => None,
-                        })
-                        .collect(),
-                ),
-                _ => None,
-            })
-            .unwrap_or_default();
-
-        // Add or remove the feed_id.
-        let mut updated = enabled_feeds;
+        let mut updated = load_enabled_feeds(host).await;
         if enable {
             if !updated.contains(&feed_id) {
                 updated.push(feed_id);
@@ -625,21 +569,7 @@ Plugins.Psql_Trgm = {
         } else {
             updated.retain(|&id| id != feed_id);
         }
-
-        // Write back to storage.
-        let arr: Vec<(crate::core::phpser::Key, PValue)> = updated
-            .into_iter()
-            .enumerate()
-            .map(|(i, id)| {
-                (
-                    crate::core::phpser::Key::Int(i as i64),
-                    PValue::Int(id as i64),
-                )
-            })
-            .collect();
-        let _ = host
-            .storage_set(&AfPsqlTrgm, "enabled_feeds", PValue::Array(arr))
-            .await;
+        save_enabled_feeds(host, &updated).await;
     }
     fn has_public_method(&self, method: &str) -> bool {
         matches!(method, "save" | "showrelated")
@@ -696,12 +626,4 @@ Plugins.Psql_Trgm = {
             _ => Err(PluginError::UnknownMethod(method.to_string())),
         }
     }
-}
-
-fn escape_html(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#039;")
 }

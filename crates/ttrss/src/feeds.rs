@@ -137,18 +137,7 @@ pub async fn getfeedtree(state: &AppState, sess: &Sess, extra: &Map<String, Valu
     let rows = prefs::load_rows(&state.db, uid, profile).await;
     let enable_cats = prefs::resolve(prefs::ENABLE_FEED_CATS, &rows, profile).as_bool();
     let fresh_max_age = prefs::resolve(prefs::FRESH_ARTICLE_MAX_AGE, &rows, profile).as_int();
-    let tz = TzCtx {
-        user_tz: prefs::resolve(prefs::USER_TIMEZONE, &rows, profile)
-            .as_str()
-            .to_string(),
-        client_tz_offset: data.get_int("clientTzOffset").unwrap_or(0),
-        short_date_format: prefs::resolve(prefs::SHORT_DATE_FORMAT, &rows, profile)
-            .as_str()
-            .to_string(),
-        long_date_format: prefs::resolve(prefs::LONG_DATE_FORMAT, &rows, profile)
-            .as_str()
-            .to_string(),
-    };
+    let tz = TzCtx::from_prefs(&rows, profile, data.get_int("clientTzOffset").unwrap_or(0));
 
     let mode_is_2 = is_mode_2(extra);
     let search = if mode_is_2 {
@@ -183,7 +172,10 @@ pub async fn getfeedtree(state: &AppState, sess: &Sess, extra: &Map<String, Valu
         let mut special = Map::new();
         special.insert("id".into(), json!(format!("CAT:{CAT_SPECIAL}")));
         special.insert("items".into(), Value::Array(Vec::new()));
-        special.insert("name".into(), json!(cat_title(CAT_SPECIAL)));
+        special.insert(
+            "name".into(),
+            json!(crate::cats::special_cat_title(CAT_SPECIAL).unwrap_or_default()),
+        );
         special.insert("type".into(), json!("category"));
         special.insert("unread".into(), json!(-1));
         special.insert("bare_id".into(), json!(CAT_SPECIAL));
@@ -231,7 +223,10 @@ pub async fn getfeedtree(state: &AppState, sess: &Sess, extra: &Map<String, Valu
                 let mut m = Map::new();
                 m.insert("id".into(), json!(format!("CAT:{CAT_LABELS}")));
                 m.insert("items".into(), Value::Array(Vec::new()));
-                m.insert("name".into(), json!(cat_title(CAT_LABELS)));
+                m.insert(
+                    "name".into(),
+                    json!(crate::cats::special_cat_title(CAT_LABELS).unwrap_or_default()),
+                );
                 m.insert("type".into(), json!("category"));
                 m.insert("unread".into(), json!(-1));
                 m.insert("bare_id".into(), json!(CAT_LABELS));
@@ -515,16 +510,6 @@ fn feeds_index_env() -> &'static Environment<'static> {
         .expect("valid feeds_index template");
         env
     })
-}
-
-/// `Feeds::_get_cat_title` for the special/uncategorized ids (real category
-/// titles come from the DB rows).
-fn cat_title(cat_id: i32) -> String {
-    match cat_id {
-        CAT_SPECIAL => __("Special"),
-        CAT_LABELS => __("Labels"),
-        _ => __("Uncategorized"),
-    }
 }
 
 /// A special-feed or label node: `feedlist_init_feed(feed_id)`.
@@ -1161,17 +1146,10 @@ pub async fn subscribe(
         // reference; the auth args are read-only) through *every* hook, so all run.
         // No shipped plugin overrides it, so this is a no-op for the stock set.
         {
-            let system: Vec<String> = cfg
-                .plugins
-                .split(',')
-                .map(|s| s.trim().to_lowercase())
-                .filter(|s| !s.is_empty())
-                .collect();
             let mut ctx = crate::pluginhost::dispatch::owner_ctx_from(
                 Arc::clone(plugins),
                 pool.clone(),
                 cfg.clone(),
-                &system,
                 self_url,
                 uid,
             )
@@ -1218,17 +1196,10 @@ pub async fn subscribe(
         // this (af_comics's `on_subscribe` returns `false`), so it's a no-op for the
         // stock set.
         {
-            let system: Vec<String> = cfg
-                .plugins
-                .split(',')
-                .map(|s| s.trim().to_lowercase())
-                .filter(|s| !s.is_empty())
-                .collect();
             let mut ctx = crate::pluginhost::dispatch::owner_ctx_from(
                 Arc::clone(plugins),
                 pool.clone(),
                 cfg.clone(),
-                &system,
                 self_url,
                 uid,
             )
@@ -1668,21 +1639,19 @@ fn render_debug_log(log: &crate::updates::FeedDebugLog, xdebug: i64) -> String {
 
 /// `Feeds::_get_cat_title($cat_id, $owner_uid)`.
 pub async fn category_title(pool: &sqlx::PgPool, cat_id: i32, owner_uid: i32) -> String {
-    match cat_id {
-        0 => __("Uncategorized"),
-        -1 => __("Special"),
-        -2 => __("Labels"),
-        _ => sqlx::query_scalar::<_, String>(
-            "SELECT title FROM ttrss_feed_categories \n             WHERE id = $1 AND owner_uid = $2 LIMIT 1",
-        )
-        .bind(cat_id)
-        .bind(owner_uid)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten()
-        .unwrap_or_else(|| "UNKNOWN".to_string()),
+    if let Some(title) = crate::cats::special_cat_title(cat_id) {
+        return title;
     }
+    sqlx::query_scalar::<_, String>(
+        "SELECT title FROM ttrss_feed_categories \n         WHERE id = $1 AND owner_uid = $2 LIMIT 1",
+    )
+    .bind(cat_id)
+    .bind(owner_uid)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or_else(|| "UNKNOWN".to_string())
 }
 /// `Feeds::_get_icon` for the virtual feeds.
 fn special_icon(feed_id: i32) -> &'static str {

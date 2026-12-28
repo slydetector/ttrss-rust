@@ -5,6 +5,8 @@
 //! `Feeds`, `Headlines`, `API`, and the counter queries. The port's `CAT_*`
 //! names are the PHP `CATEGORY_*` constants.
 
+use crate::i18n::__;
+
 pub const CAT_UNCATEGORIZED: i32 = 0;
 pub const CAT_SPECIAL: i32 = -1;
 pub const CAT_LABELS: i32 = -2;
@@ -24,3 +26,14 @@ pub const FEED_ERROR: i32 = -7;
 /// `PLUGIN_FEED_BASE_INDEX` (functions.php): virtual plugin feeds occupy
 /// `(LABEL_BASE_INDEX, PLUGIN_FEED_BASE_INDEX)`.
 pub const PLUGIN_FEED_BASE_INDEX: i32 = -128;
+
+/// Translated title for the three special/uncategorized category pseudo-ids
+/// (`Feeds::_get_cat_title`). Real category titles live in `ttrss_feed_categories`.
+pub fn special_cat_title(cat_id: i32) -> Option<String> {
+    match cat_id {
+        CAT_UNCATEGORIZED => Some(__("Uncategorized")),
+        CAT_SPECIAL => Some(__("Special")),
+        CAT_LABELS => Some(__("Labels")),
+        _ => None,
+    }
+}

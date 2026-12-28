@@ -208,7 +208,7 @@ async fn index(
             },
         )
         .await;
-    let etag = format!("\"{}\"", md5_hex(&html));
+    let etag = format!("\"{}\"", crate::util::md5_hex(&html));
     // `send_conditional_html`: 304 when the client's validator matches. The
     // header may carry several comma-separated tags and the `W/` weak marker
     // (proxies weaken ETags they compress), so compare weakly — drop the
@@ -308,7 +308,7 @@ async fn prefs_page(
         &prefs_css,
         &prefs_tabs_hooks,
     );
-    let etag = format!("W/\"{}\"", md5_hex(&html));
+    let etag = format!("W/\"{}\"", crate::util::md5_hex(&html));
     axum::http::Response::builder()
         .status(StatusCode::OK)
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
@@ -504,16 +504,6 @@ async fn user_css_style(state: &AppState, data: &core_session::Session) -> Strin
         "<style type='text/css' id='user_css_style'>{}</style>",
         value.replace("<br/>", "\n")
     )
-}
-
-/// `md5` of a byte slice, lowercase hex (for the shell ETag `"<md5>"`).
-fn md5_hex(data: &str) -> String {
-    let digest = md5::compute(data.as_bytes());
-    let mut s = String::with_capacity(32);
-    for b in digest.as_slice() {
-        s.push_str(&format!("{b:02x}"));
-    }
-    s
 }
 
 /// POST/GET `public.php` — dispatch on `op`. M1 handles `op=login` and

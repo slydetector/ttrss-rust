@@ -259,25 +259,7 @@ async fn generate_feed(
         {
             let mut row_val =
                 crate::headlines::row_to_plugin_value(r, &excerpt, Some(tags.as_slice()));
-            if !pctx
-                .hook_order(crate::pluginhost::HOOK_QUERY_HEADLINES)
-                .is_empty()
-            {
-                pctx.chain_hooks_callback(
-                    crate::pluginhost::HOOK_QUERY_HEADLINES,
-                    &mut row_val,
-                    |plugin, host, row| {
-                        Box::pin(async move {
-                            let mut local = row.clone();
-                            let res = plugin.hook_query_headlines(host, &mut local, 250).await;
-                            *row = res.clone();
-                            res
-                        })
-                    },
-                    |_r, _p| false,
-                )
-                .await;
-            }
+            crate::headlines::run_query_headlines_hook(&mut pctx, &mut row_val, 250).await;
             if !pctx
                 .hook_order(crate::pluginhost::HOOK_ARTICLE_EXPORT_FEED)
                 .is_empty()

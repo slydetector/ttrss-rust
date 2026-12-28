@@ -318,11 +318,18 @@ pub fn truncate_middle(s: &str, max_len: usize, suffix: &str) -> String {
 /// PHP `htmlspecialchars` (default `ENT_QUOTES`): escape `&`, `<`, `>`,
 /// `"`, `'` as XML/HTML entities.
 pub fn htmlspecialchars(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
-        .replace('\'', "&#039;")
+    let mut out = String::with_capacity(s.len());
+    for ch in s.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#039;"),
+            _ => out.push(ch),
+        }
+    }
+    out
 }
 
 /// `htmlspecialchars($s, double_encode: false)` — like `htmlspecialchars`,

@@ -331,7 +331,7 @@ pub async fn dry_run(pool: &sqlx::PgPool, query_part: &str, words: &[String]) ->
                 "Incorrect search syntax: %s.",
                 &[&words
                     .iter()
-                    .map(|w| php_htmlspecialchars(w))
+                    .map(|w| crate::util::htmlspecialchars(w))
                     .collect::<Vec<_>>()
                     .join(" ")],
             ),
@@ -353,22 +353,6 @@ fn pdo_quote(s: &str) -> String {
         out.push(ch);
     }
     out.push('\'');
-    out
-}
-
-/// `htmlspecialchars($s)` (default `ENT_QUOTES | ENT_SUBSTITUTE`, UTF-8).
-fn php_htmlspecialchars(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for ch in s.chars() {
-        match ch {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            '\'' => out.push_str("&#039;"),
-            _ => out.push(ch),
-        }
-    }
     out
 }
 
@@ -819,9 +803,9 @@ mod tests {
     #[test]
     fn php_htmlspecialchars_basic() {
         assert_eq!(
-            php_htmlspecialchars("a&b<c>d\"e'f"),
+            crate::util::htmlspecialchars("a&b<c>d\"e'f"),
             "a&amp;b&lt;c&gt;d&quot;e&#039;f"
         );
-        assert_eq!(php_htmlspecialchars(""), "");
+        assert_eq!(crate::util::htmlspecialchars(""), "");
     }
 }

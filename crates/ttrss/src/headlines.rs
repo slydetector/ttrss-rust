@@ -15,7 +15,7 @@ use sqlx::AssertSqlSafe;
 use sqlx::Row;
 
 use crate::AppState;
-use crate::cats::{CAT_LABELS, CAT_SPECIAL, CAT_UNCATEGORIZED};
+use crate::cats::{CAT_LABELS, CAT_UNCATEGORIZED};
 use crate::prefs;
 use crate::sanitizer;
 use crate::session::Sess;
@@ -63,6 +63,37 @@ pub(crate) const I_VF_TITLE: usize = 25;
 pub(crate) const I_VF_FAVICON: usize = 26;
 pub(crate) const I_CONTENT: usize = 25; // non-vfeed
 pub(crate) const I_VF_CONTENT: usize = 27;
+
+/// Run `HOOK_QUERY_HEADLINES` over `row_val`, returning `true` if any hook ran.
+pub(crate) async fn run_query_headlines_hook(
+    pctx: &mut crate::pluginhost::host::HostCtx,
+    row_val: &mut Value,
+    excerpt_length: i32,
+) -> bool {
+    if pctx
+        .hook_order(crate::pluginhost::HOOK_QUERY_HEADLINES)
+        .is_empty()
+    {
+        return false;
+    }
+    pctx.chain_hooks_callback(
+        crate::pluginhost::HOOK_QUERY_HEADLINES,
+        row_val,
+        |plugin, host, row| {
+            Box::pin(async move {
+                let mut local = row.clone();
+                let res = plugin
+                    .hook_query_headlines(host, &mut local, excerpt_length)
+                    .await;
+                *row = res.clone();
+                res
+            })
+        },
+        |_r, _p| false,
+    )
+    .await;
+    true
+}
 
 /// The `HOOK_QUERY_HEADLINES` row: every SELECT column as a PDO string
 /// (the PHP ORM hands plugins a string-typed row) under the ORM column
@@ -692,18 +723,7 @@ async fn format_headlines_list(
         first_id_changed,
     } = q;
 
-    let tz = TzCtx {
-        user_tz: prefs::resolve(prefs::USER_TIMEZONE, rows, profile)
-            .as_str()
-            .to_string(),
-        client_tz_offset: data.get_int("clientTzOffset").unwrap_or(0),
-        short_date_format: prefs::resolve(prefs::SHORT_DATE_FORMAT, rows, profile)
-            .as_str()
-            .to_string(),
-        long_date_format: prefs::resolve(prefs::LONG_DATE_FORMAT, rows, profile)
-            .as_str()
-            .to_string(),
-    };
+    let tz = TzCtx::from_prefs(rows, profile, data.get_int("clientTzOffset").unwrap_or(0));
 
     // `HOOK_HEADLINE_TOOLBAR_SELECT_MENU_ITEM2` / `_BUTTON` (Feeds.php:170-181):
     // each hook's HTML string is appended into the toolbar's plugin slots.
@@ -888,25 +908,7 @@ async fn format_headlines_list(
         // the replaced row.
         {
             let mut row_val = row_to_plugin_value(r, &content_preview, None);
-            if !pctx
-                .hook_order(crate::pluginhost::HOOK_QUERY_HEADLINES)
-                .is_empty()
-            {
-                pctx.chain_hooks_callback(
-                    crate::pluginhost::HOOK_QUERY_HEADLINES,
-                    &mut row_val,
-                    |plugin, host, row| {
-                        Box::pin(async move {
-                            let mut local = row.clone();
-                            let res = plugin.hook_query_headlines(host, &mut local, 250).await;
-                            *row = res.clone();
-                            res
-                        })
-                    },
-                    |_r, _p| false,
-                )
-                .await;
-
+            if run_query_headlines_hook(pctx, &mut row_val, 250).await {
                 let h_str =
                     |name: &str| row_val.get(name).and_then(Value::as_str).map(String::from);
                 let h_i =
@@ -2110,7 +2112,7 @@ async fn get_headlines(
         )
     } else if cat_view {
         (
-            cat_title(pool, uid, feed_num.unwrap_or(0)).await,
+            crate::feeds::category_title(pool, feed_num.unwrap_or(0), uid).await,
             String::new(),
             String::new(),
             None,
@@ -2378,28 +2380,6 @@ async fn get_headlines(
         is_vfeed: !vfeed_query_part.is_empty(),
         query_error_override,
         first_id_changed,
-    }
-}
-
-/// `Feeds::_get_cat_title`. The three special categories are translated
-/// (PHP `Feeds.php:1315-1319`); real category titles come from the DB.
-async fn cat_title(pool: &sqlx::PgPool, uid: i32, cat_id: i32) -> String {
-    match cat_id {
-        CAT_UNCATEGORIZED => __("Uncategorized"),
-        CAT_SPECIAL => __("Special"),
-        CAT_LABELS => __("Labels"),
-        _ => {
-            let row: Option<String> = sqlx::query_scalar::<_, String>(
-                "SELECT title FROM ttrss_feed_categories WHERE id = $1 AND owner_uid = $2",
-            )
-            .bind(cat_id)
-            .bind(uid)
-            .fetch_optional(pool)
-            .await
-            .ok()
-            .flatten();
-            row.unwrap_or_else(|| "UNKNOWN".into())
-        }
     }
 }
 

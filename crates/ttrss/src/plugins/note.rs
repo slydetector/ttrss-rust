@@ -140,9 +140,9 @@ async fn edit(host: &mut HostCtx, params: &Value) -> Result<String, PluginError>
 /// PHP). Echoes `json_encode([id, note])` — PHP's insertion order, id then
 /// note (serde_json's BTreeMap happens to sort them the same).
 async fn set_note(host: &mut HostCtx, params: &Value) -> Result<Value, PluginError> {
-    let id = php_int_cast(&clean_str(
+    let id = crate::util::php_int_cast(&clean_str(
         params.get("id").and_then(|v| v.as_str()).unwrap_or(""),
-    ));
+    )) as i32;
     let note = clean_str(params.get("note").and_then(|v| v.as_str()).unwrap_or(""));
     let owner = host.owner_uid.unwrap_or(0);
 
@@ -155,35 +155,4 @@ async fn set_note(host: &mut HostCtx, params: &Value) -> Result<Value, PluginErr
         .map_err(|e| PluginError::Other(e.to_string()))?;
 
     Ok(json!({ "id": id, "note": note }))
-}
-
-/// PHP's `(int)` cast: the leading numeric run (sign + digits), else 0
-/// (`(int)"12abc"` == 12, `(int)"abc"` == 0).
-fn php_int_cast(s: &str) -> i32 {
-    let b = s.as_bytes();
-    let mut end = 0;
-    if b.first().is_some_and(|c| *c == b'-' || *c == b'+') {
-        end = 1;
-    }
-    while end < b.len() && b[end].is_ascii_digit() {
-        end += 1;
-    }
-    s.get(..end)
-        .and_then(|p| p.parse::<i32>().ok())
-        .unwrap_or(0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn php_int_cast_matches_php() {
-        assert_eq!(php_int_cast("12"), 12);
-        assert_eq!(php_int_cast("12abc"), 12);
-        assert_eq!(php_int_cast("-5x"), -5);
-        assert_eq!(php_int_cast("abc"), 0);
-        assert_eq!(php_int_cast("1.5"), 1);
-        assert_eq!(php_int_cast(""), 0);
-    }
 }

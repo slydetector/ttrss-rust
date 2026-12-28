@@ -325,7 +325,6 @@ pub async fn get_filter_tree(state: &AppState, sess: &Sess) -> Value {
     let pool = state.db.pool();
     let data = sess.data();
     let uid = data.uid().unwrap_or(0);
-    let profile = data.profile().map(|p| p as i32);
     let filter_search = data
         .get_str("prefs_filter_search")
         .unwrap_or("")
@@ -364,19 +363,7 @@ pub async fn get_filter_tree(state: &AppState, sess: &Sess) -> Value {
 
         let last_triggered_json = match last_triggered.as_deref().filter(|t| !t.is_empty()) {
             Some(ts) => {
-                let rows = prefs::load_rows(&state.db, uid, profile).await;
-                let tz = TzCtx {
-                    user_tz: prefs::resolve(prefs::USER_TIMEZONE, &rows, profile)
-                        .as_str()
-                        .to_string(),
-                    client_tz_offset: data.get_int("clientTzOffset").unwrap_or(0),
-                    short_date_format: prefs::resolve(prefs::SHORT_DATE_FORMAT, &rows, profile)
-                        .as_str()
-                        .to_string(),
-                    long_date_format: prefs::resolve(prefs::LONG_DATE_FORMAT, &rows, profile)
-                        .as_str()
-                        .to_string(),
-                };
+                let tz = TzCtx::for_session(state, &data).await;
                 Value::String(make_local_datetime(Some(ts), false, &tz))
             }
             None => Value::Null,

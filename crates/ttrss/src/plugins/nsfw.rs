@@ -203,7 +203,7 @@ impl Plugin for NsFw {
              </form>\n \
              </div>",
             tags = pluginhandler_tags("NSFW", "save"),
-            tags_escaped = escape_html(&tags),
+            tags_escaped = crate::util::htmlspecialchars(&tags),
             save = submit_tag(&__("Save")),
         ));
     }
@@ -257,18 +257,6 @@ async fn stored_tags(host: &mut HostCtx, this: &NsFw) -> Result<String, PluginEr
         .await
         .map_err(|e| PluginError::Other(e.to_string()))?;
     Ok(v.as_str().unwrap_or("").to_string())
-}
-
-/// Minimal `htmlspecialchars` for the prefs-pane textarea (PHP's `<?= $tags ?>`
-/// is an unescaped echo — a reference flaw; the textarea value needs quote
-/// escaping to be valid HTML, so the port escapes: the prefs pane is the
-/// port's only rendering of this value).
-fn escape_html(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('\'', "&#039;")
-        .replace('"', "&quot;")
 }
 
 #[cfg(test)]

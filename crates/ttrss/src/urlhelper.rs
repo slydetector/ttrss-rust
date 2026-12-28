@@ -9,16 +9,35 @@
 use crate::core::config::VERSION;
 use crate::util::clean_str;
 use crate::with_trailing_slash;
+use regex::Regex;
 use std::net::ToSocketAddrs;
+
+/// `UrlHelper::EXTRA_HREF_SCHEMES`.
+const EXTRA_HREF_SCHEMES: &[&str] = &["magnet", "mailto", "tel"];
+
+/// `UrlHelper::EXTRA_SCHEMES_BY_CONTENT_TYPE`.
+const EXTRA_SCHEMES_BY_CONTENT_TYPE: &[(&str, &[&str])] =
+    &[("application/x-bittorrent", &["magnet"])];
+
+/// Data-URI allowlist for `<img src>` (PHP regex on the URL *path*):
+/// `^image/(webp|gif|jpg|png|svg);base64,`.
+static DATA_URI_RE: std::sync::OnceLock<Regex> = std::sync::OnceLock::new();
+
+fn data_uri_re() -> &'static Regex {
+    DATA_URI_RE.get_or_init(|| Regex::new(r"^image/(webp|gif|jpg|png|svg);base64,").unwrap())
+}
+
 /// The components `parse_url` returns (the subset `build_url`/`validate` use).
 #[derive(Clone, Debug, Default)]
-struct ParsedUrl {
-    scheme: String,
-    host: String,
-    port: Option<String>,
-    path: String,
-    query: String,
-    fragment: String,
+pub(crate) struct ParsedUrl {
+    pub(crate) scheme: String,
+    pub(crate) host: String,
+    /// The authority carried `user[:pass]@` (PHP `parse_url` sets `user`/`pass`).
+    pub(crate) has_userinfo: bool,
+    pub(crate) port: Option<String>,
+    pub(crate) path: String,
+    pub(crate) query: String,
+    pub(crate) fragment: String,
 }
 
 /// PHP `UrlHelper::validate($url, $extended_filtering)`. Returns the rebuilt,
@@ -111,7 +130,14 @@ pub fn validate_with_reason(url: &str, extended: bool) -> (Option<String>, Optio
 
 /// PHP `parse_url` (the lenient form). Returns `None` only if the URL is so
 /// malformed PHP returns `false`; otherwise the components it can find.
-fn parse_url(url: &str) -> Option<ParsedUrl> {
+pub(crate) fn parse_url(url: &str) -> Option<ParsedUrl> {
+    if url
+        .chars()
+        .take_while(|&c| !matches!(c, '/' | '?' | '#'))
+        .any(|c| (c as u32) < 0x20 || c == '\u{7f}')
+    {
+        return None;
+    }
     let scheme_end = scheme_colon(url);
     let (scheme, after) = match scheme_end {
         Some(idx) => (url[..idx].to_string(), &url[idx + 1..]),
@@ -124,6 +150,7 @@ fn parse_url(url: &str) -> Option<ParsedUrl> {
         return Some(ParsedUrl {
             scheme,
             host: String::new(),
+            has_userinfo: false,
             port: None,
             path,
             query,
@@ -138,6 +165,7 @@ fn parse_url(url: &str) -> Option<ParsedUrl> {
     let authority = &after[..auth_end];
     let rest = &after[auth_end..];
 
+    let has_userinfo = authority.contains('@');
     // drop an optional `user:pass@`
     let hostport = match authority.rfind('@') {
         Some(at) => &authority[at + 1..],
@@ -150,6 +178,7 @@ fn parse_url(url: &str) -> Option<ParsedUrl> {
     Some(ParsedUrl {
         scheme,
         host,
+        has_userinfo,
         port,
         path,
         query,
@@ -562,11 +591,22 @@ fn is_ipv6(host: &str) -> bool {
 }
 
 /// PHP `UrlHelper::rewrite_relative($base_url, $rel_url)` — resolve a relative
-/// URL against a base (RFC 3986 §5.2.2). An absolute `scheme://host` URL passes
-/// through [`validate`]; a relative path is merged with the base's scheme, host,
-/// and directory. Returns the validated URL, or `None` if it cannot be resolved
-/// (mirrors the PHP `false`).
+/// URL against a base (RFC 3986 §5.2.2) with no element/content-type exceptions.
 pub(crate) fn rewrite_relative(base_url: &str, rel_url: &str) -> Option<String> {
+    rewrite_relative_for(base_url, rel_url, "", "", "")
+}
+
+/// PHP `UrlHelper::rewrite_relative($base_url, $rel_url, $owner_element,
+/// $owner_attribute, $content_type)` — resolve a relative URL against a base
+/// with the scheme/element/content-type exceptions (`mailto`/`magnet`/`tel`,
+/// inline base64 `<img src>` data URIs, bittorrent enclosures).
+pub(crate) fn rewrite_relative_for(
+    base_url: &str,
+    rel_url: &str,
+    owner_element: &str,
+    owner_attribute: &str,
+    content_type: &str,
+) -> Option<String> {
     // PHP: `if (!$rel_url) return $base_url;` — an empty relative URL is the
     // base itself (not the base's origin).
     if rel_url.is_empty() {
@@ -578,8 +618,33 @@ pub(crate) fn rewrite_relative(base_url: &str, rel_url: &str) -> Option<String> 
     if !rel_parts.host.is_empty() && !rel_parts.scheme.is_empty() {
         return validate(rel_url, false);
     }
+    if rel_url.starts_with("//") {
+        return validate(&format!("https:{rel_url}"), false);
+    }
 
-    let base_parts = parse_url(base_url)?;
+    let scheme = rel_parts.scheme.as_str();
+    // Extra schemes for <a href>.
+    if EXTRA_HREF_SCHEMES.contains(&scheme) && owner_element == "a" && owner_attribute == "href" {
+        return Some(rel_url.to_string());
+    }
+    // Extra schemes for links with a feed-specified content type (enclosures).
+    if !content_type.is_empty()
+        && EXTRA_SCHEMES_BY_CONTENT_TYPE
+            .iter()
+            .any(|(ct, ss)| *ct == content_type && ss.contains(&scheme))
+    {
+        return Some(rel_url.to_string());
+    }
+    // Limited subset of inline base64-encoded images for <img src>.
+    if scheme == "data"
+        && data_uri_re().is_match(&rel_parts.path)
+        && owner_element == "img"
+        && owner_attribute == "src"
+    {
+        return Some(rel_url.to_string());
+    }
+
+    let base_parts = parse_url(base_url).unwrap_or_default();
 
     // Inherit the base's scheme / host / port (a relative URL has none).
     rel_parts.scheme = base_parts.scheme;
@@ -613,12 +678,12 @@ pub(crate) fn rewrite_relative(base_url: &str, rel_url: &str) -> Option<String> 
 }
 
 /// PHP `dirname($path)` — the directory component (the path up to, excluding, the
-/// final `/`), matching the edge cases the URL rewriter relies on:
+/// final `/`), matching PHP's `dirname()` edge cases:
 /// `dirname("/base") == ""`, `dirname("base") == "."`, `dirname("/") == "/"`,
-/// `dirname("") == "."`.
+/// `dirname("") == ""`.
 fn php_dirname(path: &str) -> String {
     if path.is_empty() {
-        return ".".to_string();
+        return String::new();
     }
     let trimmed = path.trim_end_matches('/');
     if trimmed.is_empty() {
@@ -1683,7 +1748,7 @@ mod tests {
         assert_eq!(php_dirname("/base/dir"), "/base");
         assert_eq!(php_dirname("base"), ".");
         assert_eq!(php_dirname("/"), "/");
-        assert_eq!(php_dirname(""), ".");
+        assert_eq!(php_dirname(""), "");
     }
 
     // -- M6c.1 fetch tests -------------------------------------------------

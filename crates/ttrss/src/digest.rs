@@ -90,16 +90,8 @@ pub async fn prepare_headlines_digest(
     .expect("digest headline query");
 
     let mut articles: Vec<Row> = Vec::new();
-    let tz = TzCtx {
-        user_tz: tz_string.clone(),
-        client_tz_offset: 0,
-        short_date_format: prefs::resolve(prefs::SHORT_DATE_FORMAT, &rows, None)
-            .as_str()
-            .to_string(),
-        long_date_format: prefs::resolve(prefs::LONG_DATE_FORMAT, &rows, None)
-            .as_str()
-            .to_string(),
-    };
+    let mut tz = TzCtx::from_prefs(&rows, None, 0);
+    tz.user_tz = tz_string.clone();
     for l in lines {
         let title = l.get::<String, _>(0);
         let feed_title = l.get::<String, _>(1);
