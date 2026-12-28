@@ -388,14 +388,15 @@ fn is_disallowed_ip_str(ip: &str, is_standard_port: bool) -> bool {
     {
         bin = Some(v4.octets().to_vec());
     }
-    // Unwrap other IPv6 forms that embed an IPv4 address: NAT64 (64:ff9b::/96),
-    // IPv4-compatible (::/96), and 6to4 (2002::/16).
+    // Reject the deprecated IPv4-compatible range (::/96), which also contains
+    // `::` and `::1`, then unwrap NAT64 (64:ff9b::/96) and 6to4 (2002::/16).
     if let Some(b) = &bin
         && b.len() == 16
     {
-        let embedded = if b.starts_with(&[0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0])
-            || b.starts_with(&[0; 12])
-        {
+        if b.starts_with(&[0; 12]) {
+            return true;
+        }
+        let embedded = if b.starts_with(&[0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0]) {
             Some(b[12..16].to_vec())
         } else if b.starts_with(&[0x20, 0x02]) {
             Some(b[2..6].to_vec())
@@ -406,13 +407,16 @@ fn is_disallowed_ip_str(ip: &str, is_standard_port: bool) -> bool {
             bin = Some(v4);
         }
     }
-    // Reject cloud metadata services outside of the link-local ranges
-    // (Alibaba Cloud, AWS over IPv6).
+    // Reject cloud metadata services outside of the link-local ranges.
     if let Some(b) = &bin {
         const ALIBABA_META: [u8; 4] = [100, 100, 100, 200];
-        const AWS_V6_META: [u8; 16] =
-            std::net::Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254).octets();
-        if b.as_slice() == ALIBABA_META || b.as_slice() == AWS_V6_META {
+        const V6_METADATA: [[u8; 16]; 4] = [
+            std::net::Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254).octets(), // AWS
+            std::net::Ipv6Addr::new(0xfd00, 0x00c1, 0, 0, 0, 0, 0xa9fe, 0xa9fe).octets(), // Oracle Cloud
+            std::net::Ipv6Addr::new(0xfd20, 0x00ce, 0, 0, 0, 0, 0, 0x0254).octets(), // Google Cloud
+            std::net::Ipv6Addr::new(0xfd00, 0x0042, 0, 0, 0, 0, 0, 0x0042).octets(), // Scaleway
+        ];
+        if b.as_slice() == ALIBABA_META || V6_METADATA.iter().any(|m| b.as_slice() == m) {
             return true;
         }
     }
@@ -1440,6 +1444,9 @@ mod tests {
         assert!(check("http://100.100.100.200/latest/meta-data/"));
         assert!(check("http://[fd00:ec2::254]/latest/meta-data/"));
         assert!(check("http://[fd00:0ec2:0:0:0:0:0:0254]/"));
+        assert!(check("http://[fd00:c1::a9fe:a9fe]/opc/v1/instance/"));
+        assert!(check("http://[fd20:ce::254]/computeMetadata/v1/"));
+        assert!(check("http://[fd00:42::42]/conf"));
 
         // surrounding ranges are in legitimate use (e.g. by VPNs)
         assert!(!check("http://100.100.100.201/"));
@@ -1453,8 +1460,6 @@ mod tests {
         assert!(check("http://[64:ff9b::169.254.169.254]/"));
         assert!(check("http://[64:ff9b::7f00:1]/"));
         assert!(check("http://[64:ff9b::6464:64c8]/"));
-        // IPv4-compatible
-        assert!(check("http://[::127.0.0.1]/"));
         // 6to4
         assert!(check("http://[2002:7f00:1::]/"));
         assert!(check("http://[2002:a9fe:a9fe::1]/"));
@@ -1467,6 +1472,21 @@ mod tests {
         assert!(!check("http://[64:ff9b::8.8.8.8]/"));
         assert!(!check("http://[2002:808:808::1]/"));
         assert!(!check("http://[2606:4700::1111]/"));
+    }
+
+    #[test]
+    fn disallowed_ip_rejects_ipv4_compatible_ipv6() {
+        let check = |url: &str| has_disallowed_ip(parse_url(url).as_ref().unwrap(), false);
+        // deprecated, so refused regardless of the embedded address
+        for ip in [
+            "::127.0.0.1",
+            "::7f00:1",
+            "::10.0.0.1",
+            "::8.8.8.8",
+            "::808:808",
+        ] {
+            assert!(check(&format!("http://[{ip}]/")), "{ip}");
+        }
     }
 
     #[tokio::test]
