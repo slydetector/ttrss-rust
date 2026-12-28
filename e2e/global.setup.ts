@@ -62,14 +62,16 @@ setup('bring up the fresh e2e stack', async () => {
   //    (star banner, empty feed list).
   await dockerCompose('down', '-v', '--remove-orphans').catch(() => {});
 
-  // 3. Build the image — unless it is already in the daemon. CI builds it
-  //    with `docker buildx build --load` (docker-container builder; the
-  //    daemon's buildkit store stays empty), so an unconditional `compose
-  //    build` would recompile everything from scratch; local dev has no
-  //    image on first use and builds it here.
-  const imageInDaemon = await dockerRun(['image', 'inspect', 'ghcr.io/slydetector/ttrss-rust:latest'])
-    .then(() => true)
-    .catch(() => false);
+  // 3. Build the image unless an already-loaded image should be reused.
+  //    CI builds with `docker buildx build --load` (docker-container builder;
+  //    the daemon's buildkit store stays empty), so it leaves E2E_BUILD empty;
+  //    local `make e2e` sets E2E_BUILD=1 so a stale image is never tested.
+  const forceBuild = Boolean(process.env.E2E_BUILD);
+  const imageInDaemon =
+    !forceBuild &&
+    (await dockerRun(['image', 'inspect', 'ghcr.io/slydetector/ttrss-rust:latest'])
+      .then(() => true)
+      .catch(() => false));
   if (imageInDaemon) {
     console.log(`${elapsed()} image ghcr.io/slydetector/ttrss-rust:latest in daemon — skipping build`);
   } else {

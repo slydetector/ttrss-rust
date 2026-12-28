@@ -177,13 +177,17 @@ demo-follow: ## follow the demo server's log output (tail -f)
 
 # DEBUG=pw:api logs every Playwright call to the terminal — a hang shows its
 # stuck call live (config also records trace + video per test).
+# Rebuild locally so stale cached images are never tested; CI (CI=true) builds
+# and --loads the image in a preceding step and skips the rebuild.
+E2E_BUILD ?= $(if $(CI),,1)
+
 .PHONY: e2e
 e2e: ## run the e2e golden path (headless; fresh docker stack on :19000)
-	cd e2e && DEBUG=pw:api npx playwright test
+	cd e2e && DEBUG=pw:api E2E_BUILD=$(E2E_BUILD) npx playwright test
 
 .PHONY: e2e-headed
 e2e-headed: ## e2e with the browser visible
-	cd e2e && DEBUG=pw:api npx playwright test --headed
+	cd e2e && DEBUG=pw:api E2E_BUILD=$(E2E_BUILD) npx playwright test --headed
 
 # --- image (build + publish) -------------------------------------------------
 # The registry identity (host+namespace, user, token) comes from the
