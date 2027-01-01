@@ -489,6 +489,65 @@ async fn test_get_counters_tag_all() {
     .unwrap();
 }
 
+// Rust-only regression for upstream bb0c90e (no PHP test added): a tag
+// named '-5 stars' casts to -5, outside every virtual-feed range, so
+// `_get_counters` must fall back to looking the name up as a tag
+// (previously the query had a syntax error; the port returned 0).
+#[tokio::test]
+async fn test_get_counters_negative_cast_tag_fallback() {
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let pool = db.pool();
+        // Article 1 is unread; tag it with a negative-cast name.
+        let int_id: i32 = sqlx::query_scalar(
+            "SELECT int_id FROM ttrss_user_entries WHERE ref_id = 1 AND owner_uid = 1",
+        )
+        .fetch_one(pool)
+        .await
+        .expect("int_id");
+        sqlx::query(
+            "INSERT INTO ttrss_tags (tag_name, post_int_id, owner_uid) VALUES ('-5 stars', $1, 1)",
+        )
+        .bind(int_id)
+        .execute(pool)
+        .await
+        .expect("insert tag");
+
+        assert_eq!(
+            1,
+            counters::get_counters(
+                &db,
+                SESSION_UID,
+                FeedOrTag::Tag("-5 stars"),
+                false,
+                true,
+                None
+            )
+            .await
+        );
+        assert_eq!(
+            1,
+            counters::get_counters(
+                &db,
+                SESSION_UID,
+                FeedOrTag::Tag("-5 stars"),
+                false,
+                false,
+                None
+            )
+            .await
+        );
+        // A bare '-5' has no such tag row.
+        assert_eq!(
+            0,
+            counters::get_counters(&db, SESSION_UID, FeedOrTag::Tag("-5"), false, true, None).await
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
 // ── Label IDs ───────────────────────────────────────────────────────────────
 
 // PHP: test_get_counters_label_id

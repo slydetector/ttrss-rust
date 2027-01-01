@@ -655,6 +655,23 @@ async fn tag_counters(pool: &sqlx::PgPool, uid: i32, unread_only: bool, tag: &st
     n.unwrap_or(0)
 }
 
+/// `Feeds::_get_counters` fallback: a tag name whose `(int)` cast is a
+/// negative number outside every virtual-feed range.
+async fn tag_fallback_counters(pool: &sqlx::PgPool, uid: i32, unread_only: bool, tag: &str) -> i64 {
+    let unread_qpart = if unread_only { "unread = true" } else { "true" };
+    sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT COUNT(post_int_id) AS unread
+         FROM ttrss_tags, ttrss_user_entries, ttrss_entries
+         WHERE tag_name = $1 AND post_int_id = int_id AND ref_id = ttrss_entries.id
+           AND {unread_qpart} AND ttrss_tags.owner_uid = $2"
+    )))
+    .bind(tag)
+    .bind(uid)
+    .fetch_one(pool)
+    .await
+    .unwrap_or(0)
+}
+
 /// `Feeds::_get_counters` (public form of the PHP static; the session uid is
 /// explicit, the session profile is unavailable in this context so the
 /// `FRESH_ARTICLE_MAX_AGE` pref resolves against the default profile —
@@ -693,6 +710,17 @@ pub async fn get_counters(
         && n_feed == 0
     {
         return tag_counters(pool, owner, unread_only, s).await;
+    }
+    // Fallback for tag names whose integer cast is a negative number not
+    // handled above (e.g. '-5 stars'): look the name up as a tag.
+    if let FeedOrTag::Tag(s) = feed
+        && (LABEL_BASE_INDEX..0).contains(&n_feed)
+        && !matches!(
+            n_feed,
+            FEED_STARRED | FEED_PUBLISHED | FEED_FRESH | FEED_ALL
+        )
+    {
+        return tag_fallback_counters(pool, owner, unread_only, s).await;
     }
     let fresh_max_age = if n_feed == FEED_FRESH {
         let rows = prefs::load_rows(db, owner, None).await;
