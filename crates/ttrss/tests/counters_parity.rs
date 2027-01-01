@@ -24,7 +24,8 @@ use ttrss::core::db::Db;
 use ttrss::core::phpser::Value as PValue;
 use ttrss::core::session::Session;
 use ttrss::counters::{self, FeedOrTag};
-use ttrss::feeds::{FEED_ALL, FEED_ARCHIVED, FEED_PUBLISHED, FEED_STARRED};
+use ttrss::feeds::{FEED_ALL, FEED_ARCHIVED, FEED_FRESH, FEED_PUBLISHED, FEED_STARRED};
+use ttrss::labels::label_to_feed_id;
 use ttrss::session::Sess;
 
 /// `DbTestCase::setUp`: `$_SESSION["uid"] = 1`.
@@ -640,7 +641,7 @@ async fn test_get_counters_sum_per_feed() {
     .unwrap();
 }
 
-// ── Counters::get_feeds (via get_conditional) ───────────────────────────────
+// ── Counters::get_conditional with feed_ids ────────────────────────────────
 
 // PHP: test_counters_get_feeds_returns_array
 #[tokio::test]
@@ -1006,7 +1007,6 @@ async fn test_counters_get_all_matches_individual_counters() {
             assert_eq!(total, entry["auxcounter"], "total of feed {id}");
         }
 
-        // get_conditional() still queries feeds separately
         let feeds_of = |list: &[Value]| -> std::collections::BTreeMap<i64, Value> {
             list.iter()
                 .filter(|e| e.get("ts").is_some())
@@ -1018,6 +1018,22 @@ async fn test_counters_get_all_matches_individual_counters() {
         let feed_ids: Vec<i64> = feeds.keys().copied().collect();
         assert_eq!(vec![1, 2, 4], feed_ids);
 
+        for (id, feed) in &feeds {
+            assert_eq!(
+                counters::get_counters(
+                    &db,
+                    SESSION_UID,
+                    FeedOrTag::Feed(*id as i32),
+                    false,
+                    true,
+                    None
+                )
+                .await,
+                feed["counter"].as_i64().unwrap(),
+                "unread of feed {id}"
+            );
+        }
+
         let cond = counters::get_conditional(
             &db,
             SESSION_UID,
@@ -1027,6 +1043,72 @@ async fn test_counters_get_all_matches_individual_counters() {
         )
         .await;
         assert_eq!(feeds_of(&cond), feeds);
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_counters_get_conditional_only_limits_feeds_categories_and_labels
+#[tokio::test]
+async fn test_counters_get_conditional_only_limits_feeds_categories_and_labels() {
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let all = counters::get_all(&db, SESSION_UID, std::path::Path::new(ICON_DIR)).await;
+        let result = counters::get_conditional(
+            &db,
+            SESSION_UID,
+            Some(&[4]),
+            Some(&[1]),
+            std::path::Path::new(ICON_DIR),
+        )
+        .await;
+
+        // everything returned is the same as in get_all()
+        for entry in &result {
+            assert!(
+                all.contains(entry),
+                "conditional entry not in get_all(): {entry}"
+            );
+        }
+
+        let id_str = |v: &Value| -> String {
+            match v.get("id") {
+                Some(Value::String(s)) => s.clone(),
+                Some(other) => other.to_string(),
+                None => panic!("entry without id: {v}"),
+            }
+        };
+        let mut non_kind: Vec<String> = result
+            .iter()
+            .filter(|e| e.get("kind").is_none())
+            .map(id_str)
+            .collect();
+        non_kind.sort();
+        let mut expected_non_kind: Vec<String> = [
+            "global-unread".to_string(),
+            "subscribed-feeds".to_string(),
+            FEED_ARCHIVED.to_string(),
+            FEED_STARRED.to_string(),
+            FEED_PUBLISHED.to_string(),
+            FEED_FRESH.to_string(),
+            FEED_ALL.to_string(),
+            label_to_feed_id(1).to_string(),
+            "4".to_string(),
+        ]
+        .into_iter()
+        .collect();
+        expected_non_kind.sort();
+        assert_eq!(expected_non_kind, non_kind);
+
+        // feed 4 is in category 2, labels and uncategorized (0) are always included
+        let mut kind_ids: Vec<i64> = result
+            .iter()
+            .filter(|e| e.get("kind").is_some())
+            .map(|e| e["id"].as_i64().unwrap())
+            .collect();
+        kind_ids.sort();
+        assert_eq!(vec![ttrss::cats::CAT_LABELS as i64, 0, 2], kind_ids);
         Ok(())
     })
     .await
