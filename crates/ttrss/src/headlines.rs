@@ -2008,9 +2008,11 @@ async fn get_headlines(
             } else {
                 vfeed_query_part = "ttrss_feeds.title AS feed_title,".into();
                 ext_tables_part = "ttrss_labels2,ttrss_user_labels2,".into();
-                query_strategy_part = "ttrss_labels2.id = ttrss_user_labels2.label_id AND
+                query_strategy_part = format!(
+                    "ttrss_labels2.owner_uid = {uid} AND
+\t\t\t\t\tttrss_labels2.id = ttrss_user_labels2.label_id AND
 \t\t\t\t\tttrss_user_labels2.article_id = ref_id"
-                    .into();
+                );
             }
         }
         Some(f) if f == FEED_RECENTLY_READ => {

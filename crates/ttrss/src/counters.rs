@@ -792,7 +792,8 @@ async fn cat_unread(pool: &sqlx::PgPool, uid: i32, cat: i32, _fresh_max_age: i64
         return sqlx::query_scalar::<_, i64>(
             "SELECT COUNT(DISTINCT article_id)
              FROM ttrss_user_entries ue, ttrss_user_labels2 l
-             WHERE article_id = ref_id AND unread IS true AND ue.owner_uid = $1",
+             WHERE article_id = ref_id AND unread IS true AND ue.owner_uid = $1
+               AND l.label_id IN (SELECT id FROM ttrss_labels2 WHERE owner_uid = $1)",
         )
         .bind(uid)
         .fetch_one(pool)

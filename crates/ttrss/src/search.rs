@@ -176,11 +176,14 @@ pub async fn search_to_sql_cached(
                     let sql_start = format!(
                         "(ttrss_entries.id {not} IN (SELECT article_id FROM ttrss_user_labels2"
                     );
+                    let sql_own_labels = format!(
+                        " WHERE label_id IN (SELECT id FROM ttrss_labels2 WHERE owner_uid = {owner_uid})"
+                    );
                     let sql_end = "))";
                     if value == "true" {
-                        query_keywords.push(format!("{sql_start}{sql_end}"));
+                        query_keywords.push(format!("{sql_start}{sql_own_labels}{sql_end}"));
                     } else if value == "false" {
-                        query_keywords.push(format!("(NOT {sql_start}{sql_end})"));
+                        query_keywords.push(format!("(NOT {sql_start}{sql_own_labels}{sql_end})"));
                     } else {
                         let label_id = labels::find_id(pool, value, owner_uid).await;
                         if label_id != 0 {

@@ -772,6 +772,7 @@ pub async fn catchup_scope(
                 "UPDATE ttrss_user_entries SET unread = false, last_read = NOW()
                  WHERE (SELECT COUNT(*) FROM ttrss_user_labels2, ttrss_entries
                         WHERE article_id = ref_id AND id = ref_id
+                        AND label_id IN (SELECT id FROM ttrss_labels2 WHERE owner_uid = $1)
                         AND {date_qpart} AND {search_qpart}) > 0
                  AND unread = true AND owner_uid = $1"
             )))

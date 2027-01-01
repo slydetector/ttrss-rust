@@ -10,8 +10,13 @@
 use crate::common;
 
 use serde_json::{Map, Value, json};
+use sqlx::Row;
 use test_db::template::with_test_db;
+use ttrss::cats::CAT_LABELS;
 use ttrss::core::db::Db;
+use ttrss::counters::{self, FeedOrTag};
+use ttrss::feeds::FEED_ALL;
+use ttrss::headlines::{HeadlinesParams, get_headlines_query};
 use ttrss::labels;
 
 // ── LabelsTest (pure functions) ─────────────────────────────────────────────
@@ -763,7 +768,7 @@ async fn test_clear_cache_clears_label_cache() {
     assert!(!cache_before.is_empty());
 
     // Clear it
-    labels::clear_cache(db.pool(), 1).await;
+    labels::clear_cache(db.pool(), 1, 1).await;
 
     let cache_after = get_label_cache(&db, 1).await;
     assert_eq!("", cache_after);
@@ -777,7 +782,153 @@ async fn test_clear_cache_nonexistent_article() {
     with_test_db(|url| async move {
         let db = common::make_db_from_url(&url).await.expect("test db");
         // Should not throw even if article doesn't exist
-        labels::clear_cache(db.pool(), 99999).await;
+        labels::clear_cache(db.pool(), 99999, 1).await;
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+/// PHP helper `createOtherUserWithLabel`: a second user with a label, but
+/// no articles. Returns (user id, label id).
+async fn create_other_user_with_label(db: &Db) -> (i32, i32) {
+    let other_uid: i32 = sqlx::query_scalar(
+        "INSERT INTO ttrss_users (login, pwd_hash) VALUES ('labels-other-user', '') RETURNING id",
+    )
+    .fetch_one(db.pool())
+    .await
+    .expect("other user");
+    labels::create(db, "other-label", None, None, other_uid, Some(other_uid))
+        .await
+        .expect("create label")
+        .expect("label created");
+    let label_id = labels::find_id(db.pool(), "other-label", other_uid).await;
+    (other_uid, label_id)
+}
+
+// ── Cross-user isolation ──────────────────────────────────────────────────
+
+// PHP: test_add_article_ignores_article_of_another_user
+#[tokio::test]
+async fn test_add_article_ignores_article_of_another_user() {
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let (other_uid, other_label_id) = create_other_user_with_label(&db).await;
+        sqlx::query(
+            "UPDATE ttrss_user_entries SET label_cache = 'keep' WHERE ref_id = 1 AND owner_uid = 1",
+        )
+        .execute(db.pool())
+        .await
+        .expect("set cache");
+
+        labels::add_article(db.pool(), 1, "other-label", other_uid).await;
+
+        assert_eq!(0, count_user_labels(&db, other_label_id, 1).await);
+        assert_eq!("keep", get_label_cache(&db, 1).await);
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_label_changes_keep_cache_of_other_users_sharing_the_article
+#[tokio::test]
+async fn test_label_changes_keep_cache_of_other_users_sharing_the_article() {
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let (other_uid, other_label_id) = create_other_user_with_label(&db).await;
+        sqlx::query(
+            "INSERT INTO ttrss_user_entries (ref_id, uuid, owner_uid, tag_cache, label_cache)
+             VALUES (1, '', $1, '', '')",
+        )
+        .bind(other_uid)
+        .execute(db.pool())
+        .await
+        .expect("other user entry");
+        sqlx::query(
+            "UPDATE ttrss_user_entries SET label_cache = 'keep' WHERE ref_id = 1 AND owner_uid = 1",
+        )
+        .execute(db.pool())
+        .await
+        .expect("set cache");
+
+        labels::add_article(db.pool(), 1, "other-label", other_uid).await;
+        assert_eq!(1, count_user_labels(&db, other_label_id, 1).await);
+        assert_eq!("keep", get_label_cache(&db, 1).await);
+
+        labels::remove_article(db.pool(), 1, "other-label", other_uid).await;
+        assert_eq!(0, count_user_labels(&db, other_label_id, 1).await);
+        assert_eq!("keep", get_label_cache(&db, 1).await);
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+/// PHP `headline_ids` helper for `test_labels_views_ignore_labels_of_other_users`.
+async fn headline_ids(db: &Db, feed: i32, cat_view: bool, search: &str) -> Vec<i32> {
+    let mut p = HeadlinesParams::new(feed.to_string(), 1);
+    p.view_mode = String::new();
+    p.limit = 30;
+    p.cat_view = cat_view;
+    p.search = search.to_string();
+    let q = get_headlines_query(db, &p).await;
+    q.article_rows
+        .iter()
+        .map(|r| r.try_get::<i32, _>("id").unwrap())
+        .collect()
+}
+
+// PHP: test_labels_views_ignore_labels_of_other_users
+#[tokio::test]
+async fn test_labels_views_ignore_labels_of_other_users() {
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let (_, other_label_id) = create_other_user_with_label(&db).await;
+        // articles 1 and 2 are unread and belong to uid=1, who only labeled the second one
+        sqlx::query("INSERT INTO ttrss_user_labels2 (label_id, article_id) VALUES ($1, 1), (1, 2)")
+            .bind(other_label_id as i64)
+            .execute(db.pool())
+            .await
+            .expect("label rows");
+
+        assert_eq!(
+            1,
+            counters::get_counters(&db, 1, FeedOrTag::Feed(CAT_LABELS), true, true, None).await
+        );
+        assert_eq!(vec![2], headline_ids(&db, CAT_LABELS, true, "").await);
+        assert_eq!(
+            vec![2],
+            headline_ids(&db, FEED_ALL, false, "label:true").await
+        );
+        assert!(
+            headline_ids(&db, FEED_ALL, false, "label:false")
+                .await
+                .contains(&1)
+        );
+
+        let rows = ttrss::prefs::load_rows(&db, 1, None).await;
+        ttrss::feeds::catchup_scope(
+            db.pool(),
+            1,
+            None,
+            &rows,
+            &CAT_LABELS.to_string(),
+            true,
+            "",
+            "",
+            "",
+        )
+        .await;
+
+        let unread: Vec<i32> = sqlx::query_scalar(
+            "SELECT ref_id FROM ttrss_user_entries
+             WHERE owner_uid = 1 AND unread = true AND ref_id IN (1, 2) ORDER BY ref_id",
+        )
+        .fetch_all(db.pool())
+        .await
+        .expect("unread");
+        assert_eq!(vec![1], unread);
         Ok(())
     })
     .await

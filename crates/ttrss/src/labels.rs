@@ -187,7 +187,7 @@ pub async fn update_cache(
 ) {
     let pool = db.pool();
     if force {
-        clear_cache(pool, id).await;
+        clear_cache(pool, id, owner_uid).await;
     }
     let cached = if labels.is_empty() {
         // PHP: `if (!$labels) $labels = Article::_get_labels($id);` — the
@@ -283,12 +283,15 @@ pub async fn get_labels_json(pool: &sqlx::PgPool, owner_uid: i32, id: i32) -> St
     Value::Array(rv).to_string()
 }
 
-/// `Labels::clear_cache`: blank the label cache of article `id`.
-pub async fn clear_cache(pool: &sqlx::PgPool, id: i32) {
-    let _ = sqlx::query("UPDATE ttrss_user_entries SET label_cache = '' WHERE ref_id = $1")
-        .bind(id)
-        .execute(pool)
-        .await;
+/// `Labels::clear_cache`: blank the label cache of article `id` for the owner.
+pub async fn clear_cache(pool: &sqlx::PgPool, id: i32, owner_uid: i32) {
+    let _ = sqlx::query(
+        "UPDATE ttrss_user_entries SET label_cache = '' WHERE ref_id = $1 AND owner_uid = $2",
+    )
+    .bind(id)
+    .bind(owner_uid)
+    .execute(pool)
+    .await;
 }
 
 /// Write the `label_cache` denormalization for one entry (fire-and-forget).
@@ -331,13 +334,26 @@ pub async fn remove_article(pool: &sqlx::PgPool, id: i32, label: &str, owner_uid
     .bind(id)
     .execute(pool)
     .await;
-    clear_cache(pool, id).await;
+    clear_cache(pool, id, owner_uid).await;
 }
 
 /// `Labels::add_article`: attach article `id` to the label `caption`
 /// (idempotent; no-op when the label does not exist), then clear the
 /// article's cache.
 pub async fn add_article(pool: &sqlx::PgPool, id: i32, label: &str, owner_uid: i32) {
+    // Only label articles the caller owns (GHSA-jhwf-c72p-wh5r).
+    let owns: Option<i32> = sqlx::query_scalar(
+        "SELECT 1 FROM ttrss_user_entries WHERE ref_id = $1 AND owner_uid = $2 LIMIT 1",
+    )
+    .bind(id)
+    .bind(owner_uid)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+    if owns.is_none() {
+        return;
+    }
     let label_id = find_id(pool, label, owner_uid).await;
     if label_id == 0 {
         return;
@@ -362,7 +378,7 @@ pub async fn add_article(pool: &sqlx::PgPool, id: i32, label: &str, owner_uid: i
                 .execute(pool)
                 .await;
     }
-    clear_cache(pool, id).await;
+    clear_cache(pool, id, owner_uid).await;
 }
 
 /// `Labels::remove`: delete label `id` for the owner; when a row was removed
