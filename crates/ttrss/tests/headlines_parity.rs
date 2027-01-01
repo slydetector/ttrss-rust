@@ -694,3 +694,100 @@ async fn test_headlines_feed_title_is_cleaned() {
     .await
     .unwrap();
 }
+
+// PHP: test_force_update_does_not_modify_another_users_feed
+#[tokio::test]
+async fn test_force_update_does_not_modify_another_users_feed() {
+    with_test_db(|url| async move {
+        let db = common::make_db_from_url(&url).await.expect("test db");
+        let state = ttrss::AppState::new(common::test_config(), db.clone());
+        let pool = state.db.pool();
+        let other_uid: i32 = sqlx::query_scalar(
+            "INSERT INTO ttrss_users (login, pwd_hash, access_level) \
+             VALUES ('force-update-other-user', 'SHA1:invalid', 1) RETURNING id",
+        )
+        .fetch_one(pool)
+        .await
+        .expect("other user");
+        sqlx::query(
+            "INSERT INTO ttrss_feed_categories (id, owner_uid, title) VALUES (100, $1, 'Other user category')",
+        )
+        .bind(other_uid)
+        .execute(pool)
+        .await
+        .expect("category");
+        sqlx::query(
+            "INSERT INTO ttrss_feeds (id, owner_uid, title, feed_url, last_updated, last_update_started) \
+             VALUES (100, 1, 'Victim feed', 'https://example.com/victim.xml', \
+                     '2099-01-01 00:00:00', '2099-01-01 00:00:00')",
+        )
+        .execute(pool)
+        .await
+        .expect("victim feed");
+
+        let mut data = ttrss::core::session::Session::new();
+        data.set("uid", ttrss::core::phpser::Value::Int(other_uid as i64));
+        let sess = ttrss::session::Sess::new("test-sid".to_string());
+        sess.replace("test-sid".to_string(), data);
+
+        let stamps = || async {
+            let row = sqlx::query(
+                "SELECT last_updated, last_update_started FROM ttrss_feeds WHERE id = 100",
+            )
+            .fetch_one(pool)
+            .await
+            .expect("feed 100");
+            use sqlx::Row as _;
+            (
+                row.get::<chrono::NaiveDateTime, _>(0)
+                    .format("%Y-%m-%d %H:%M:%S")
+                    .to_string(),
+                row.get::<chrono::NaiveDateTime, _>(1)
+                    .format("%Y-%m-%d %H:%M:%S")
+                    .to_string(),
+            )
+        };
+
+        // cat_view (PHP's 5th argument) — gated out even before ownership.
+        let _ = ttrss::headlines::view(
+            &state,
+            &sess,
+            &common::params![
+                ("feed", serde_json::json!("100")),
+                ("m", serde_json::json!("ForceUpdate")),
+                ("view_mode", serde_json::json!("all")),
+                ("cat", serde_json::json!(true)),
+            ],
+        )
+        .await;
+        assert_eq!(
+            stamps().await,
+            (
+                "2099-01-01 00:00:00".to_string(),
+                "2099-01-01 00:00:00".to_string()
+            )
+        );
+
+        // Without cat_view, the owner gate alone must block it.
+        let _ = ttrss::headlines::view(
+            &state,
+            &sess,
+            &common::params![
+                ("feed", serde_json::json!("100")),
+                ("m", serde_json::json!("ForceUpdate")),
+                ("view_mode", serde_json::json!("all")),
+            ],
+        )
+        .await;
+        assert_eq!(
+            stamps().await,
+            (
+                "2099-01-01 00:00:00".to_string(),
+                "2099-01-01 00:00:00".to_string()
+            )
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}

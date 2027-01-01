@@ -71,9 +71,11 @@ pub async fn prepare_headlines_digest(
                 ttrss_entries.content,
                 SUBSTRING_FOR_DATE(ttrss_feeds.last_updated, 1, 19) AS last_updated
          FROM ttrss_user_entries, ttrss_entries, ttrss_feeds
-         LEFT JOIN ttrss_feed_categories ON (cat_id = ttrss_feed_categories.id)
+         LEFT JOIN ttrss_feed_categories ON (cat_id = ttrss_feed_categories.id
+             AND ttrss_feed_categories.owner_uid = $1)
          WHERE ref_id = ttrss_entries.id
            AND feed_id = ttrss_feeds.id
+           AND ttrss_feeds.owner_uid = $1
            AND include_in_digest = true
            AND ttrss_entries.date_updated > NOW() - INTERVAL '{days} day'
            AND ttrss_user_entries.owner_uid = $1
@@ -106,13 +108,13 @@ pub async fn prepare_headlines_digest(
         let link = l.get::<String, _>(5);
         let score = l.get::<i32, _>(6) as i64;
         let content = l.get::<String, _>(7);
-        let last_updated = l.get::<String, _>(8);
+        let last_updated: Option<String> = l.get(8);
 
         let mut feed_title = feed_title;
         if enable_cats {
             feed_title = format!("{cat_title} / {feed_title}");
         }
-        let updated = crate::time::make_local_datetime(Some(&last_updated), false, &tz);
+        let updated = crate::time::make_local_datetime(last_updated.as_deref(), false, &tz);
         let excerpt =
             crate::util::truncate_string(&crate::util::strip_tags(&content), 300, "&hellip;");
         // `Article::_get_labels(ref_id, user_id)` — the digest shows the

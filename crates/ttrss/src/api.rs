@@ -752,13 +752,13 @@ async fn get_categories(
     let mut cats: Vec<Value> = Vec::new();
     let q = if enable_nested {
         "SELECT c.id, c.title, c.order_id,
-                (SELECT COUNT(f.id) FROM ttrss_feeds f WHERE f.cat_id = c.id) AS num_feeds,
-                (SELECT COUNT(c2.id) FROM ttrss_feed_categories c2 WHERE c2.parent_cat = c.id) AS num_cats
+                (SELECT COUNT(f.id) FROM ttrss_feeds f WHERE f.cat_id = c.id AND f.owner_uid = c.owner_uid) AS num_feeds,
+                (SELECT COUNT(c2.id) FROM ttrss_feed_categories c2 WHERE c2.parent_cat = c.id AND c2.owner_uid = c.owner_uid) AS num_cats
          FROM ttrss_feed_categories c WHERE c.owner_uid = $1 AND c.parent_cat IS NULL"
     } else {
         "SELECT c.id, c.title, c.order_id,
-                (SELECT COUNT(f.id) FROM ttrss_feeds f WHERE f.cat_id = c.id) AS num_feeds,
-                (SELECT COUNT(c2.id) FROM ttrss_feed_categories c2 WHERE c2.parent_cat = c.id) AS num_cats
+                (SELECT COUNT(f.id) FROM ttrss_feeds f WHERE f.cat_id = c.id AND f.owner_uid = c.owner_uid) AS num_feeds,
+                (SELECT COUNT(c2.id) FROM ttrss_feed_categories c2 WHERE c2.parent_cat = c.id AND c2.owner_uid = c.owner_uid) AS num_cats
          FROM ttrss_feed_categories c WHERE c.owner_uid = $1"
     };
     let rows = sqlx::query(q)

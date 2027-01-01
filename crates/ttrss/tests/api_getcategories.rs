@@ -210,3 +210,68 @@ async fn test_special_cats_without_include_empty() {
     .await
     .unwrap();
 }
+
+// PHP: test_getCategories_ignores_foreign_children_and_feeds
+#[tokio::test]
+async fn test_get_categories_ignores_foreign_children_and_feeds() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } = setup(&url).await;
+        let p = state.db.pool();
+        let other_uid: i32 = sqlx::query_scalar(
+            "INSERT INTO ttrss_users (login, pwd_hash, access_level) \
+             VALUES ('api-other-user', 'SHA1:invalid', 1) RETURNING id",
+        )
+        .fetch_one(p)
+        .await
+        .expect("other user");
+        let category: i32 = sqlx::query_scalar(
+            "INSERT INTO ttrss_feed_categories (owner_uid, title) \
+             VALUES (1, 'Owner category') RETURNING id",
+        )
+        .fetch_one(p)
+        .await
+        .expect("owner category");
+        sqlx::query(
+            "INSERT INTO ttrss_feed_categories (owner_uid, parent_cat, title) \
+             VALUES ($1, $2, 'Foreign child')",
+        )
+        .bind(other_uid)
+        .bind(category)
+        .execute(p)
+        .await
+        .expect("foreign child");
+        sqlx::query(
+            "INSERT INTO ttrss_feeds (owner_uid, cat_id, title, feed_url) \
+             VALUES ($1, $2, 'Foreign feed', 'https://example.com/foreign-feed.xml')",
+        )
+        .bind(other_uid)
+        .bind(category)
+        .execute(p)
+        .await
+        .expect("foreign feed");
+
+        let (status, content) = api::before_and_dispatch(
+            &state,
+            &sess,
+            "getcategories",
+            &common::params![],
+            None,
+            false,
+        )
+        .await;
+        assert_eq!(status, 0);
+        let ids: Vec<i64> = content
+            .as_array()
+            .expect("array response")
+            .iter()
+            .map(|e| e.get("id").and_then(Value::as_i64).expect("id"))
+            .collect();
+        assert!(
+            !ids.contains(&(category as i64)),
+            "owner category with only foreign children/feeds is absent: {ids:?}"
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}

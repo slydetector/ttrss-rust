@@ -998,6 +998,9 @@ pub async fn batch_add_feeds(state: &AppState, sess: &Sess, extra: &Map<String, 
     }
 
     let cat_id = util::clean_int(extra.get("cat")) as i32;
+    if !is_valid_cat_id(pool, cat_id, uid).await {
+        return Value::Null;
+    }
     // `$cat_id ?: null` — an empty/`0` category means uncategorized (NULL).
     let cat_id_sql: Option<i32> = (cat_id != 0).then_some(cat_id);
     let feeds_raw = util::clean_str(extra.str_or("feeds", ""));
@@ -1031,6 +1034,24 @@ pub async fn batch_add_feeds(state: &AppState, sess: &Sess, extra: &Map<String, 
     }
 
     Value::Null
+}
+
+/// `Feeds::_is_valid_cat_id`: 0 (uncategorized) is always valid; any other
+/// id must be a category owned by `owner_uid`.
+pub(crate) async fn is_valid_cat_id(pool: &sqlx::PgPool, cat_id: i32, owner_uid: i32) -> bool {
+    if cat_id == crate::cats::CAT_UNCATEGORIZED {
+        return true;
+    }
+    sqlx::query_scalar::<_, i32>(
+        "SELECT id FROM ttrss_feed_categories WHERE id = $1 AND owner_uid = $2",
+    )
+    .bind(cat_id)
+    .bind(owner_uid)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()
+    .is_some()
 }
 
 /// `Feeds::_is_html($content)` — true if the first 8192 bytes contain `<html`
@@ -1112,6 +1133,9 @@ pub async fn subscribe(
     update_interval: i32,
     immediate_update: bool,
 ) -> Value {
+    if !is_valid_cat_id(pool, cat_id, uid).await {
+        return json!({ "code": 9, "parameters": ["cat_id"] });
+    }
     // `if (!in_array($update_interval, array_keys(Feeds::_get_update_intervals())))
     //  return ['code' => 9, 'parameters' => ['update_interval']];`
     if !update_intervals(true)
@@ -1953,6 +1977,10 @@ async fn editsaveops(
     let mark_unread_on_update = util::checkbox(extra, "mark_unread_on_update");
     let feed_language = util::clean_str(&s("feed_language"));
 
+    if !is_valid_cat_id(pool, cat_id, uid).await {
+        return 0;
+    }
+
     // Encrypt the password up front (PHP: before the single/batch branch).
     if let Some(key) = &state.config.encryption_key
         && !auth_pass.is_empty()
@@ -2575,23 +2603,26 @@ async fn process_category_order(
     while let Some((item_id, parent_id)) = stack.pop() {
         let bare_item_id = bare_id(&item_id);
         if item_id != "root" {
+            // A category the owner does not have (or an invalid parent)
+            // aborts this whole subtree: its children must not be
+            // re-parented or re-categorized under a foreign category.
+            if item_id.starts_with("CAT:") {
+                let bid = bare_item_id.parse::<i32>().unwrap_or(0);
+                if !is_valid_cat_id(pool, bid, uid).await {
+                    continue;
+                }
+            }
             let parent_qpart: Option<i32> = if !parent_id.is_empty() && parent_id != "root" {
-                Some(bare_id(&parent_id).parse().unwrap_or(0))
+                let parent_bid = bare_id(&parent_id).parse().unwrap_or(0);
+                if !is_valid_cat_id(pool, parent_bid, uid).await {
+                    continue;
+                }
+                Some(parent_bid)
             } else {
                 None
             };
             let bid = bare_item_id.parse::<i32>().unwrap_or(0);
-            let cat_exists = sqlx::query_scalar::<_, i32>(
-                "SELECT id FROM ttrss_feed_categories WHERE owner_uid = $1 AND id = $2",
-            )
-            .bind(uid)
-            .bind(bid)
-            .fetch_optional(pool)
-            .await
-            .ok()
-            .flatten()
-            .is_some();
-            if cat_exists {
+            if item_id.starts_with("CAT:") {
                 sqlx::query(
                     "UPDATE ttrss_feed_categories SET parent_cat = $1 \
                      WHERE owner_uid = $2 AND id = $3",

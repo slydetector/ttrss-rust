@@ -156,3 +156,74 @@ async fn test_digest_escapes_feed_values() {
     .await
     .unwrap();
 }
+
+// PHP: test_digest_does_not_expose_foreign_category_title
+#[tokio::test]
+async fn test_digest_does_not_expose_foreign_category_title() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, .. } = common::TestEnv::uid(url, SESSION_UID)
+            .with_pref("ENABLE_FEED_CATS", "true")
+            .with_self_url()
+            .build()
+            .await;
+        let p = state.db.pool();
+        let other_uid: i32 = sqlx::query_scalar(
+            "INSERT INTO ttrss_users (login, pwd_hash, access_level) \
+             VALUES ('digest-other-user', 'SHA1:invalid', 1) RETURNING id",
+        )
+        .fetch_one(p)
+        .await
+        .expect("other user");
+        let foreign_cat: i32 = sqlx::query_scalar(
+            "INSERT INTO ttrss_feed_categories (owner_uid, title) \
+             VALUES ($1, 'Private foreign category') RETURNING id",
+        )
+        .bind(other_uid)
+        .fetch_one(p)
+        .await
+        .expect("foreign category");
+        sqlx::query("UPDATE ttrss_feeds SET cat_id = $1, include_in_digest = true WHERE id = 1")
+            .bind(foreign_cat)
+            .execute(p)
+            .await
+            .expect("reassign feed");
+        sqlx::query("UPDATE ttrss_entries SET date_updated = NOW() WHERE id = 1")
+            .execute(p)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE ttrss_user_entries SET unread = true, score = 0 WHERE ref_id = 1")
+            .execute(p)
+            .await
+            .unwrap();
+
+        let res = ttrss::digest::prepare_headlines_digest(
+            &state,
+            SESSION_UID,
+            1,
+            1000,
+            "http://x/tt-rss/",
+        )
+        .await;
+        let html = res.get(0).and_then(|v| v.as_str()).unwrap_or("");
+        let text = res.get(3).and_then(|v| v.as_str()).unwrap_or("");
+        assert!(
+            res.get(1).and_then(|v| v.as_i64()).unwrap_or(0) > 0,
+            "digest count > 0, got: {res:?}"
+        );
+        assert!(
+            !html.contains("Private foreign category"),
+            "foreign category title leaked into HTML digest: {html}"
+        );
+        assert!(
+            !text.contains("Private foreign category"),
+            "foreign category title leaked into text digest: {text}"
+        );
+        assert!(
+            html.contains("Uncategorized"),
+            "falls back to Uncategorized: {html}"
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}

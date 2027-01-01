@@ -622,13 +622,15 @@ async fn format_headlines_list(
     // when re-selecting the active feed, Feeds.js:423): reset the feed's
     // update stamps so the in-process updater re-fetches it.
     if method == "ForceUpdate"
+        && !cat_view
         && let Some(f) = feed_num
         && f > 0
     {
         let _ = sqlx::query(
-                "UPDATE ttrss_feeds SET last_updated = '1970-01-01', last_update_started = '1970-01-01' WHERE id = $1",
+                "UPDATE ttrss_feeds SET last_updated = '1970-01-01', last_update_started = '1970-01-01' WHERE id = $1 AND owner_uid = $2",
             )
             .bind(f)
+            .bind(uid)
             .execute(pool)
             .await;
     }

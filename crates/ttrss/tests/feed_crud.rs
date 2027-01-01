@@ -1593,3 +1593,184 @@ async fn test_getfeedtree_mode2_cats_disabled_flattens_specials() {
     .await
     .unwrap();
 }
+
+/// A second user plus one of their categories (GHSA-g6vj-qj23-m5wq tests).
+async fn foreign_category(db: &Db) -> i32 {
+    let other_uid: i32 = sqlx::query_scalar(
+        "INSERT INTO ttrss_users (login, pwd_hash, access_level) \
+         VALUES ('other-user', 'SHA1:invalid', 1) RETURNING id",
+    )
+    .fetch_one(db.pool())
+    .await
+    .expect("other user");
+    sqlx::query_scalar(
+        "INSERT INTO ttrss_feed_categories (owner_uid, title) \
+         VALUES ($1, 'Foreign category') RETURNING id",
+    )
+    .bind(other_uid)
+    .fetch_one(db.pool())
+    .await
+    .expect("foreign category")
+}
+
+// PHP: test_category_references_must_belong_to_feed_owner
+#[tokio::test]
+async fn test_subscribe_rejects_foreign_category() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
+        let db = &state.db;
+        let foreign = foreign_category(db).await;
+
+        let rc = ttrss::feeds::subscribe(
+            &state.config,
+            state.db.pool(),
+            &state.plugins,
+            &sess.self_url(),
+            1,
+            1,
+            "https://example.com/foreign-category-feed.xml",
+            foreign,
+            "",
+            "",
+            0,
+            false,
+        )
+        .await;
+        assert_eq!(rc, json!({ "code": 9, "parameters": ["cat_id"] }));
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ttrss_feeds WHERE feed_url = $1")
+            .bind("https://example.com/foreign-category-feed.xml")
+            .fetch_one(db.pool())
+            .await
+            .expect("feed count");
+        assert_eq!(0, n);
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_edit_save_ignores_foreign_category
+#[tokio::test]
+async fn test_edit_save_ignores_foreign_category() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
+        let db = &state.db;
+        let foreign = foreign_category(db).await;
+
+        let _ = ttrss::feeds::edit_save(
+            &state,
+            &sess,
+            &common::params![
+                ("id", json!("1")),
+                ("title", json!("Hacker News")),
+                ("cat_id", json!(foreign.to_string())),
+                ("feed_url", json!("https://hnrss.org/frontpage")),
+            ],
+        )
+        .await;
+        assert_eq!(feed_row(db, 1).await.expect("feed 1").cat_id, Some(1));
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_batch_edit_save_ignores_foreign_category
+#[tokio::test]
+async fn test_batch_edit_save_ignores_foreign_category() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
+        let db = &state.db;
+        let foreign = foreign_category(db).await;
+
+        let _ = ttrss::feeds::batch_edit_save(
+            &state,
+            &sess,
+            &common::params![("ids", json!("1")), ("cat_id", json!(foreign.to_string())),],
+        )
+        .await;
+        assert_eq!(feed_row(db, 1).await.expect("feed 1").cat_id, Some(1));
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_batch_add_ignores_foreign_category
+#[tokio::test]
+async fn test_batch_add_ignores_foreign_category() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
+        let db = &state.db;
+        let foreign = foreign_category(db).await;
+
+        let _ = ttrss::feeds::batch_add_feeds(
+            &state,
+            &sess,
+            &common::params![
+                ("cat", json!(foreign.to_string())),
+                (
+                    "feeds",
+                    json!("https://example.com/batch-foreign-category.xml")
+                ),
+                ("login", json!("")),
+                ("pass", json!("")),
+            ],
+        )
+        .await;
+        let n: i64 = sqlx::query_scalar("SELECT count(*) FROM ttrss_feeds WHERE feed_url = $1")
+            .bind("https://example.com/batch-foreign-category.xml")
+            .fetch_one(db.pool())
+            .await
+            .expect("feed count");
+        assert_eq!(0, n);
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_category_order_rejects_foreign_tree_nodes
+#[tokio::test]
+async fn test_category_order_rejects_foreign_tree_nodes() {
+    with_test_db(|url| async move {
+        let common::TestEnv { state, sess, .. } =
+            common::TestEnv::uid(&url, 1).with_self_url().build().await;
+        let db = &state.db;
+        let foreign = foreign_category(db).await;
+        let own: i32 = sqlx::query_scalar(
+            "INSERT INTO ttrss_feed_categories (owner_uid, title) \
+             VALUES (1, 'Own child') RETURNING id",
+        )
+        .fetch_one(db.pool())
+        .await
+        .expect("own category");
+
+        let payload = json!({
+            "items": [
+                { "id": "root", "items": [
+                    { "id": format!("CAT:{foreign}"), "_reference": format!("CAT:{foreign}") } ] },
+                { "id": format!("CAT:{foreign}"), "items": [
+                    { "id": "FEED:1", "_reference": "FEED:1" },
+                    { "id": format!("CAT:{own}"), "_reference": format!("CAT:{own}") } ] },
+                { "id": format!("CAT:{own}"), "items": [] }
+            ]
+        });
+        let _ = ttrss::feeds::savefeedorder(
+            &state,
+            &sess,
+            &common::params![("payload", json!(payload.to_string()))],
+        )
+        .await;
+
+        assert_eq!(feed_row(db, 1).await.expect("feed 1").cat_id, Some(1));
+        assert_eq!(cat_order_parent(db, own).await.1, None);
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
