@@ -118,12 +118,12 @@ const CASES: &[(&str, &str, &[&str])] = &[
     ("-unread:false", "(NOT (unread = false))", &[]),
     (
         "label:true",
-        "(ttrss_entries.id  IN (SELECT article_id FROM ttrss_user_labels2))",
+        "(ttrss_entries.id  IN (SELECT article_id FROM ttrss_user_labels2 WHERE label_id IN (SELECT id FROM ttrss_labels2 WHERE owner_uid = 1)))",
         &[],
     ),
     (
         "label:false",
-        "(NOT (ttrss_entries.id  IN (SELECT article_id FROM ttrss_user_labels2)))",
+        "(NOT (ttrss_entries.id  IN (SELECT article_id FROM ttrss_user_labels2 WHERE label_id IN (SELECT id FROM ttrss_labels2 WHERE owner_uid = 1))))",
         &[],
     ),
     (

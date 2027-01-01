@@ -301,15 +301,20 @@ mod tests {
 
     #[test]
     fn old_date_same_year_uses_short_format() {
-        // A date from earlier this year (not today) → "j M, G:i".
-        let ts = Utc::now().timestamp() - 14 * 86400;
+        // A date from this year, not today → "j M, G:i". Fixed mid-year date
+        // (not `now - 14 days`, which falls in the previous year on Jan 1-14).
+        let today = Utc::now().date_naive();
+        let day = if today.month() == 6 && today.day() == 15 {
+            16
+        } else {
+            15
+        };
+        let target = chrono::NaiveDate::from_ymd_opt(today.year(), 6, day)
+            .unwrap()
+            .and_hms_opt(12, 0, 0)
+            .unwrap();
         let s = make_local_datetime(
-            Some(
-                &DateTime::from_timestamp(ts, 0)
-                    .unwrap()
-                    .format("%Y-%m-%d %H:%M:%S")
-                    .to_string(),
-            ),
+            Some(&target.format("%Y-%m-%d %H:%M:%S").to_string()),
             false,
             &ctx(),
         );
