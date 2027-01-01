@@ -1,12 +1,13 @@
 //! PostgreSQL access via [`sqlx`], replicating `classes/Db.php`.
 //!
-//! `Db::pdo_connect()` runs four `SET` statements on every new connection:
+//! `Db::pdo_connect()` runs five `SET` statements on every new connection:
 //!
 //! ```sql
 //! set client_encoding = 'UTF-8';
 //! set datestyle = 'ISO, european';
 //! set TIME ZONE 0;
 //! set cpu_tuple_cost = 0.5;
+//! set jit = off;
 //! ```
 //!
 //! We apply the same statements in sqlx's `after_connect` hook so every pooled
@@ -14,7 +15,7 @@
 //! which fixes timestamp interpretation to UTC exactly as PHP does). The pool
 //! never resets session GUCs on return (the idle check is a `ping`, not a
 //! `DISCARD`), so setting them once per new connection is enough; re-running
-//! them on every acquire added four redundant round-trips per query.
+//! them on every acquire added five redundant round-trips per query.
 
 use anyhow::Result;
 use sqlx::AssertSqlSafe;
@@ -42,6 +43,7 @@ pub const SESSION_SETUP: &[&str] = &[
     "set datestyle = 'ISO, european'",
     "set TIME ZONE 0",
     "set cpu_tuple_cost = 0.5",
+    "set jit = off",
 ];
 
 /// A configured Postgres pool.
