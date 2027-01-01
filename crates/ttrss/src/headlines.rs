@@ -1891,6 +1891,12 @@ async fn get_headlines(
     let fresh_max_age = prefs::resolve(prefs::FRESH_ARTICLE_MAX_AGE, rows, profile).as_int();
     let recently_read_max_age = prefs::resolve("RECENTLY_READ_MAX_AGE", rows, profile).as_int();
 
+    // `Feeds::UNREAD_FIRST_LIMIT` — categories with fewer unread articles
+    // than this get their headlines by selecting those articles first.
+    const UNREAD_FIRST_LIMIT: i64 = 10000;
+
+    let mut unread_only = view_mode == "unread" && feed_num != Some(FEED_RECENTLY_READ);
+
     // $view_query_part
     let mut view_query_part = String::new();
     if view_mode == "adaptive" {
@@ -1911,16 +1917,14 @@ async fn get_headlines(
             {
                 unread += crate::counters::cat_children_unread(pool, uid, f).await;
             }
-            if unread > 0 {
-                view_query_part = " unread = true AND ".into();
-            }
+            unread_only = unread > 0;
         }
     }
     view_query_part = match view_mode {
         "marked" => " marked = true AND ".into(),
         "has_note" => " (note IS NOT NULL AND note != '') AND ".into(),
         "published" => " published = true AND ".into(),
-        "unread" if feed_num != Some(FEED_RECENTLY_READ) => " unread = true AND ".into(),
+        _ if unread_only => " unread = true AND ".into(),
         _ => view_query_part,
     };
 
@@ -1955,6 +1959,9 @@ async fn get_headlines(
         (format!("{qpart} AND "), parts.words, override_msg)
     };
 
+    let mut unread_first = false;
+    let mut many_unread = false;
+
     // query strategy per branch
     match feed_num {
         None => {
@@ -1966,17 +1973,41 @@ async fn get_headlines(
         }
         Some(f) if f > 0 => {
             if cat_view {
+                let mut cat_ids = vec![f];
                 if include_children {
-                    let mut subcats: Vec<i32> = crate::counters::child_cats(pool, uid, f).await;
-                    subcats.push(f);
-                    let list = subcats
+                    cat_ids.extend(crate::counters::child_cats(pool, uid, f).await);
+                }
+                let feed_ids: Vec<i32> = sqlx::query_scalar(
+                    "SELECT id FROM ttrss_feeds WHERE owner_uid = $1 AND cat_id = ANY($2)",
+                )
+                .bind(uid)
+                .bind(&cat_ids)
+                .fetch_all(pool)
+                .await
+                .unwrap_or_default();
+                // The planner can only estimate matching articles if it
+                // knows the feeds.
+                query_strategy_part = if feed_ids.is_empty() {
+                    "false".into()
+                } else {
+                    let list = feed_ids
                         .iter()
-                        .map(|c| c.to_string())
+                        .map(|id| id.to_string())
                         .collect::<Vec<_>>()
                         .join(",");
-                    query_strategy_part = format!("cat_id IN ({list})");
-                } else {
-                    query_strategy_part = format!("cat_id = {f}");
+                    format!("feed_id IN ({list})")
+                };
+                if !feed_ids.is_empty() && unread_only && search.is_empty() {
+                    let n: i64 = sqlx::query_scalar(AssertSqlSafe(format!(
+                        "SELECT COUNT(*) FROM (SELECT 1 FROM ttrss_user_entries \
+                         WHERE owner_uid = '{uid}' AND unread = true AND {query_strategy_part} \
+                         LIMIT {UNREAD_FIRST_LIMIT}) AS unread_entries"
+                    )))
+                    .fetch_one(pool)
+                    .await
+                    .unwrap_or(0);
+                    unread_first = n < UNREAD_FIRST_LIMIT;
+                    many_unread = !unread_first;
                 }
                 vfeed_query_part = "ttrss_feeds.title AS feed_title,".into();
             } else {
@@ -2156,7 +2187,7 @@ async fn get_headlines(
             order_by = format!("{yyiw_order_qpart} ttrss_feeds.title, {tail}");
         }
 
-        let (from_qpart, feed_check_qpart) = if !allow_archived {
+        let (mut from_qpart, feed_check_qpart) = if !allow_archived {
             (
                 format!(
                     "{ext_tables_part}ttrss_entries LEFT JOIN ttrss_user_entries ON (ref_id = ttrss_entries.id), ttrss_feeds"
@@ -2232,6 +2263,30 @@ async fn get_headlines(
                     };
                 }
             }
+        }
+
+        if unread_first {
+            // Start from the few unread articles ('OFFSET 0' keeps this
+            // from being merged into the outer query), otherwise most of
+            // 'ttrss_entries' might get read in order until enough of them
+            // are found.
+            from_qpart = format!(
+                "{ext_tables_part}ttrss_entries JOIN (SELECT * FROM ttrss_user_entries \
+                 WHERE owner_uid = '{uid}' AND unread = true AND {query_strategy_part} \
+                 OFFSET 0) AS ttrss_user_entries ON (ref_id = ttrss_entries.id), ttrss_feeds"
+            );
+        } else if many_unread && order_by == "updated DESC" {
+            // The planner assumes every feed has the same share of unread
+            // articles, so it may expect far too few and sort them all
+            // instead of reading the newest ones in order ('COALESCE'
+            // hides the column's statistics).
+            view_query_part = " COALESCE(unread, false) AND ".into();
+        }
+
+        // Without DISTINCT the order of articles with the same date is
+        // undefined and might change between pages.
+        if cat_view && feed > 0 && distinct_qpart.is_empty() {
+            order_by.push_str(", ttrss_entries.id");
         }
 
         let query = format!(

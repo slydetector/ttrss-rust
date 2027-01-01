@@ -129,6 +129,33 @@ fn test_is_due_hourly() {
     assert!(ttrss::scheduler::is_due(&cron, last_run, now));
 }
 
+// PHP: SchedulerIntegrationTest not_due_task (@yearly) — the upstream
+// fixture uses last_run = NOW() (a486fbd): on January 1st a "yesterday"
+// last_run would already be due.
+#[test]
+fn test_is_due_yearly() {
+    let cron = Cron::from_str("@yearly").unwrap();
+    let now = Local
+        .from_local_datetime(&NaiveDateTime::new(
+            NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(),
+            NaiveTime::from_hms_opt(12, 0, 0).unwrap(),
+        ))
+        .unwrap();
+    // Just ran today → next run is next January 1st → not due.
+    let last_run = NaiveDateTime::new(
+        NaiveDate::from_ymd_opt(2027, 1, 1).unwrap(),
+        NaiveTime::from_hms_opt(0, 0, 0).unwrap(),
+    );
+    assert!(!ttrss::scheduler::is_due(&cron, last_run, now));
+
+    // Ran yesterday (Dec 31) → next run was today 00:00 → due on Jan 1st.
+    let last_run = NaiveDateTime::new(
+        NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+        NaiveTime::from_hms_opt(0, 0, 0).unwrap(),
+    );
+    assert!(ttrss::scheduler::is_due(&cron, last_run, now));
+}
+
 // ---------------------------------------------------------------------------
 // purge_orphans
 // ---------------------------------------------------------------------------

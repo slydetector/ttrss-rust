@@ -527,6 +527,261 @@ async fn test_get_headlines_cat_view() {
     .unwrap();
 }
 
+/// `category_headline_ids` helper: cat 1, cat_view, `date_entered, updated`
+/// order (PHP's `category_headline_ids`).
+async fn category_headline_ids(db: &Db, mutate: impl FnOnce(&mut HeadlinesParams)) -> Vec<i32> {
+    let mut p = params(1);
+    p.cat_view = true;
+    p.override_order = "date_entered, updated".into();
+    mutate(&mut p);
+    row_ids(&get_headlines_query(db, &p).await.article_rows)
+}
+
+// PHP: test_get_headlines_cat_view_unread
+#[tokio::test]
+async fn test_get_headlines_cat_view_unread() {
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        // 3 and 8 are read, 9 and up are in another category.
+        let expected: Vec<i32> = sqlx::query_scalar(
+            "SELECT id FROM ttrss_entries WHERE id IN (1, 2, 4, 5, 6, 7) \
+             ORDER BY date_entered, updated",
+        )
+        .fetch_all(db.pool())
+        .await
+        .expect("expected ids");
+        assert_eq!(
+            expected,
+            category_headline_ids(&db, |p| p.view_mode = "unread".into()).await
+        );
+        assert_eq!(
+            expected,
+            category_headline_ids(&db, |p| p.view_mode = "adaptive".into()).await
+        );
+        assert_eq!(
+            expected[2..5].to_vec(),
+            category_headline_ids(&db, |p| {
+                p.view_mode = "unread".into();
+                p.limit = 3;
+                p.offset = 2;
+            })
+            .await
+        );
+        assert!(
+            category_headline_ids(&db, |p| {
+                p.view_mode = "unread".into();
+                p.owner_uid = 2;
+            })
+            .await
+            .is_empty()
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_get_headlines_cat_view_adaptive_without_unread
+#[tokio::test]
+async fn test_get_headlines_cat_view_adaptive_without_unread() {
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        sqlx::query("UPDATE ttrss_user_entries SET unread = false")
+            .execute(db.pool())
+            .await
+            .expect("clear unread");
+        assert_eq!(
+            8,
+            category_headline_ids(&db, |p| p.view_mode = "adaptive".into())
+                .await
+                .len()
+        );
+        assert!(
+            category_headline_ids(&db, |p| p.view_mode = "unread".into())
+                .await
+                .is_empty()
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_get_headlines_cat_view_many_unread
+#[tokio::test]
+async fn test_get_headlines_cat_view_many_unread() {
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let expected = category_headline_ids(&db, |p| {
+            p.view_mode = "unread".into();
+            p.limit = 6;
+        })
+        .await;
+        assert_eq!(6, expected.len());
+
+        sqlx::query(
+            "INSERT INTO ttrss_entries (id, title, guid, link, updated, content, content_hash, date_entered, date_updated) \
+             SELECT id, 'many', 'many-' || id, '', NOW() - id * INTERVAL '1 second', '', '', NOW(), NOW() \
+             FROM generate_series(1001, 1000 + 10000) AS id",
+        )
+        .execute(db.pool())
+        .await
+        .expect("insert many entries");
+        sqlx::query(
+            "INSERT INTO ttrss_user_entries (ref_id, uuid, feed_id, owner_uid, unread, tag_cache, label_cache) \
+             SELECT id, '', 1, 1, id != 1002, '', '' FROM ttrss_entries WHERE title = 'many'",
+        )
+        .execute(db.pool())
+        .await
+        .expect("insert many user entries");
+
+        assert_eq!(
+            expected,
+            category_headline_ids(&db, |p| {
+                p.view_mode = "unread".into();
+                p.limit = 6;
+            })
+            .await
+        );
+
+        // Newest first is handled differently.
+        assert_eq!(
+            vec![1001, 1003, 1004],
+            category_headline_ids(&db, |p| {
+                p.view_mode = "unread".into();
+                p.limit = 3;
+                p.override_order = "updated DESC".into();
+            })
+            .await
+        );
+        assert_eq!(
+            vec![1004, 1005, 1006],
+            category_headline_ids(&db, |p| {
+                p.view_mode = "unread".into();
+                p.limit = 3;
+                p.offset = 2;
+                p.override_order = "updated DESC".into();
+            })
+            .await
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_get_headlines_cat_view_same_date_without_distinct
+#[tokio::test]
+async fn test_get_headlines_cat_view_same_date_without_distinct() {
+    with_test_db(|url| async move {
+        let db = common::TestEnv::admin(&url)
+            .with_pref("FRESH_ARTICLE_MAX_AGE", "999999")
+            .with_pref("HEADLINES_NO_DISTINCT", "true")
+            .build()
+            .await
+            .db;
+        sqlx::query("UPDATE ttrss_entries SET updated = '2026-05-25'")
+            .execute(db.pool())
+            .await
+            .expect("same updated");
+        let page = |offset: i64| {
+            let db = &db;
+            async move {
+                category_headline_ids(db, |p| {
+                    p.view_mode = "unread".into();
+                    p.limit = 2;
+                    p.offset = offset;
+                    p.override_order = "updated DESC".into();
+                })
+                .await
+            }
+        };
+        assert_eq!(vec![1, 2], page(0).await);
+        assert_eq!(vec![4, 5], page(2).await);
+        assert_eq!(vec![6, 7], page(4).await);
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: test_get_headlines_cat_view_no_feeds
+#[tokio::test]
+async fn test_get_headlines_cat_view_no_feeds() {
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        sqlx::query("UPDATE ttrss_feeds SET cat_id = 2")
+            .execute(db.pool())
+            .await
+            .expect("move all feeds");
+        assert!(
+            category_headline_ids(&db, |p| p.view_mode = "all".into())
+                .await
+                .is_empty()
+        );
+        assert!(
+            category_headline_ids(&db, |p| p.view_mode = "unread".into())
+                .await
+                .is_empty()
+        );
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
+// PHP: FeedsNestedCategoriesIntegrationTest::test_get_headlines_include_children
+#[tokio::test]
+async fn test_get_headlines_include_children() {
+    with_test_db(|url| async move {
+        let db = setup(&url).await;
+        let p = db.pool();
+        sqlx::query(
+            "INSERT INTO ttrss_feed_categories (id, owner_uid, title, parent_cat) VALUES \
+             (10, 1, 'Hardware', 1), (11, 1, 'Research', 10), (12, 1, 'Empty', 11)",
+        )
+        .execute(p)
+        .await
+        .expect("nested cats");
+        sqlx::query("UPDATE ttrss_feeds SET cat_id = 10 WHERE id = 3")
+            .execute(p)
+            .await
+            .expect("feed 3 to Hardware");
+        sqlx::query("UPDATE ttrss_feeds SET cat_id = 11 WHERE id = 4")
+            .execute(p)
+            .await
+            .expect("feed 4 to Research");
+        sqlx::query("UPDATE ttrss_user_entries SET published = true WHERE ref_id = 7")
+            .execute(p)
+            .await
+            .expect("publish 7");
+
+        let sorted = |cat: i64, view_mode: String, include_children: bool| {
+            let db = &db;
+            async move {
+                let mut p = params(cat);
+                p.cat_view = true;
+                p.view_mode = view_mode;
+                p.include_children = include_children;
+                let mut ids = row_ids(&get_headlines_query(db, &p).await.article_rows);
+                ids.sort_unstable();
+                ids
+            }
+        };
+        assert_eq!(vec![1, 2, 4, 5, 6], sorted(1, "unread".into(), false).await);
+        assert_eq!(
+            vec![1, 2, 4, 5, 6, 7, 9, 10],
+            sorted(1, "unread".into(), true).await
+        );
+        assert_eq!(vec![7, 9, 10], sorted(10, "adaptive".into(), true).await);
+        assert_eq!(vec![7, 8, 9, 10, 11], sorted(10, "all".into(), true).await);
+        assert!(sorted(12, "all".into(), true).await.is_empty());
+        Ok(())
+    })
+    .await
+    .unwrap();
+}
+
 // PHP: test_get_headlines_cat_view_uncategorized
 #[tokio::test]
 async fn test_get_headlines_cat_view_uncategorized() {
